@@ -2,49 +2,33 @@
 import argparse
 from difflib import SequenceMatcher
 import json
-import mmap
 from pathlib import Path
 import subprocess
 
 import imageio_ffmpeg
 import numpy as np
-import onnxruntime as ort
 import soundfile as sf
-from kokoro_onnx.tokenizer import Tokenizer
 from scipy import signal
 from scipy.ndimage import gaussian_filter1d
 
-from stories import DURATION, EPISODES, audio_dir, get_episode, validate
+from narration import Narrator, PROFILES
+from stories import EPISODES, audio_dir, get_episode, validate
 
-VOICES = Path('assets/voice')
 RATE = 48000
-NARRATOR = 'am_eric'
+TRANSLATE = str.maketrans({'’': "'", '“': '', '”': ''})
 
 
-def _model():
-    # Kokoro v1.0 publishes only the waveform. Expose its per-token durations
-    # in the private graph copy so caption timing comes from the same take.
-    with (VOICES / 'kokoro-v1.0.onnx').open('rb') as file, mmap.mmap(
-        file.fileno(), 0, access=mmap.ACCESS_COPY
-    ) as graph:
-        offset = graph.rfind(b'\x0a\x18/encoder/Gather_output_0') - 2
-        if offset < 0 or graph[offset:offset + 2] != b'\x6a\x2e':
-            raise ValueError('Expected Kokoro v1.0 with per-token encoder frame counts')
-        graph[offset] = 0x62
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 4
-        return ort.InferenceSession(graph[:], options, providers=['CPUExecutionProvider'])
-
-
-def _tempo(x,seconds):
-    # Only trim the difference between model delivery and the picture edit.
-    # Tempo, not sample rate: the narrator keeps his pitch across cuts.
+def _tempo(x, seconds, pitch=0):
     ratio = len(x) / (RATE * seconds)
-    if .95 <= ratio <= 1.012:
+    if not pitch and .95 <= ratio <= 1.012:
         return x
-    ratio = max(.94, ratio)
+    shifted = round(RATE * 2 ** (pitch / 12))
+    tempo = max(.94, ratio) * RATE / shifted
+    filters = f'atempo={tempo}'
+    if pitch:
+        filters = f'asetrate={shifted},aresample={RATE},' + filters
     command = [imageio_ffmpeg.get_ffmpeg_exe(), '-loglevel','error','-f','f32le',
-               '-ar',str(RATE),'-ac','1','-i','pipe:0','-af',f'atempo={ratio}',
+               '-ar',str(RATE),'-ac','1','-i','pipe:0','-af',filters,
                '-f','f32le','pipe:1']
     encoded = subprocess.run(command,input=x.tobytes(),stdout=subprocess.PIPE,check=True)
     return np.frombuffer(encoded.stdout,dtype='f4')
@@ -101,37 +85,39 @@ def _offsets(tokenizer,phones,words):
     return offsets
 
 
-def _speech(model,tokenizer,voice,lines,duration=DURATION):
-    stem=np.zeros(duration*RATE,'f4')
+def _speech(narrator, lines, duration):
+    tokenizer = narrator.tokenizer
+    stem=np.zeros(round(duration*RATE),'f4')
     captions=[]
     for i,(start,text) in enumerate(lines):
         end = lines[i+1][0] if i+1<len(lines) else duration
-        spoken=text.translate(str.maketrans({'’':"'",'“':'','”':''}))
-        phones=tokenizer.phonemize(spoken)
-        tokens=tokenizer.tokenize(phones)
-        # Slightly slower reveals, faster connective phrases, no long closing tail.
+        spoken = text.translate(TRANSLATE)
+        phones = tokenizer.phonemize(spoken)
         available = end-start-(.42 if end==duration else .16)
-        speed=np.clip(len(phones)/(available*18.5),.95,1.24)
-        waveform,durations=model.run(None,{'tokens':np.array([[0,*tokens,0]],np.int64),
-            'style':voice[len(tokens)-1],'speed':np.array([speed],np.float32)})
-        waveform=waveform.ravel()
+        if available <= 0:
+            raise ValueError(f'Not enough time for cue at {start}s')
+        speed = np.clip(len(phones)/(available*18.5), .95, 1.24)
+        waveform, durations, offsets = narrator.take(spoken, phones, speed)
+        waveform = waveform.ravel()
+        edges = durations.ravel().cumsum() * (len(waveform) / durations.sum())
+        if narrator.kitten:
+            # Kitten's appended end marker includes a non-speech tail.
+            waveform = waveform[:-5000]
         on,off=np.flatnonzero(np.abs(waveform)>.005)[[0,-1]]
         first=max(0,on-840)
         raw=signal.resample_poly(waveform[first:off+1680],2,1)
-        x=_master(_tempo(raw,available))
+        x=_master(_tempo(raw,available,narrator.pitch))
         length=len(x)/RATE
         if start+length>end:
             raise ValueError(f'Narration overruns cut at {end}: {spoken}')
         pos=round(start*RATE)
         stem[pos:pos+len(x)]=x
         # Duration[0] is the pad token. Its end is the first phone's start.
-        edges=durations.ravel().cumsum()*(len(waveform)/durations.sum())
         for group,(offset,label) in enumerate(_offsets(tokenizer,phones,spoken.split())):
-            cue=start if not group else start+(edges[offset]-first)*2*length/len(raw)-.035
+            cue=start if not group else start+(edges[offsets[offset]]-first)*2*length/len(raw)-.035
             cue=round(float(cue),3)
             if group: captions[-1][1]=cue
             captions.append([cue,round(start+length,3),label])
-        print(f'{start:5.2f} - {start+length:5.2f}   {spoken}',flush=True)
     if any(not 0<=a<b<=duration for a,b,_ in captions):
         raise ValueError('Caption outside spoken phrase')
     return stem,captions
@@ -141,18 +127,53 @@ def produce(story):
     from soundtrack import mix
     ep=get_episode(story)
     validate(ep.script,ep.duration)
-    with np.load(VOICES/'voices-v1.0.bin') as voices:
-        voice=voices[NARRATOR]
-    stem,cues=_speech(_model(),Tokenizer(),voice,ep.script,ep.duration)
+    narrator = Narrator(ep.voice)
+    stem,cues=_speech(narrator,ep.script,ep.duration)
     scored,clean=mix(story,stem)
     folder=audio_dir(story)
     folder.mkdir(parents=True,exist_ok=True)
     for name,data in [('narration',stem),('mix',scored),('clean',clean)]:
         sf.write(folder/f'{name}.wav',data,RATE,subtype='PCM_24')
     (folder/'captions.json').write_text(json.dumps(cues,indent=1),encoding='utf-8')
+    print(f'{story}: {ep.voice}, {narrator.hits}/{len(ep.script)} cached takes, {len(cues)} captions -> {folder}')
+
+
+def audition(path, wpm, profiles):
+    """One private test script, one cue per line, with equal time per word."""
+    texts = [s.strip() for s in path.read_text(encoding='utf-8-sig').splitlines() if s.strip()]
+    if not texts or not texts[0].startswith('In this town,'):
+        raise ValueError('Begin the audition with "In this town,"')
+    lines = []
+    duration = 0.
+    for text in texts:
+        lines.append((duration, text))
+        duration += len(text.split()) * 60 / wpm
+    folder = Path('work/auditions') / f'{path.stem}-{wpm}'
+    folder.mkdir(parents=True, exist_ok=True)
+    with sf.SoundFile(folder / 'comparison.wav', 'w', RATE, 1, subtype='PCM_16') as reel:
+        for i, name in enumerate(profiles):
+            narrator = Narrator(name)
+            stem, cues = _speech(narrator, lines, duration + .42)
+            stem = stem[:round(cues[-1][1] * RATE)]
+            sf.write(folder / f'{name}.wav', stem, RATE, subtype='PCM_16')
+            if i:
+                reel.write(np.zeros(round(.8 * RATE), dtype='f4'))
+            print(f'{reel.tell()/RATE:5.1f}s  {name}: {len(stem)/RATE:.2f}s, {narrator.hits}/{len(lines)} cached takes')
+            reel.write(stem)
+    print(folder / 'comparison.wav')
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('story',choices=EPISODES)
-    produce(parser.parse_args().story)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('story', nargs='?', choices=EPISODES)
+    mode.add_argument('--audition', type=Path, metavar='TEXT_FILE')
+    parser.add_argument('--wpm', type=int, default=225, help='Audition target words per minute')
+    parser.add_argument('--voices', nargs='+', choices=PROFILES, help='Audition voices in playback order')
+    args = parser.parse_args()
+    if args.audition:
+        if not 100 <= args.wpm <= 280:
+            parser.error('Audition pace must be 100 to 280 WPM')
+        audition(args.audition, args.wpm, args.voices or list(PROFILES))
+    else:
+        produce(args.story)

@@ -32,7 +32,10 @@ In this town,
 ## Clarity and review
 
 - Research note:
+- Reference timestamp, observed detail and desired effect:
+- Comparison sample, one change tested and decision:
 - Five-point audit and independent cold read:
 - Storyboard and mute-watch findings:
+- Voice profile, pace and pronunciation:
 - Audio, caption and export QA:
 - Draft folder and reviewer decision:

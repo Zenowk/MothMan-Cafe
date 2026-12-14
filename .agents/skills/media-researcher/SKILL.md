@@ -16,6 +16,12 @@ Use live web search to study 2 to 3 real works in the target genre plus 60-secon
 
 Save the extracted mechanics in `studio/Roblox Studio/research/<slug>-research.md`. Record the concrete setup, single rule, pattern break, symmetrical twist, and why the mechanics work in under 68 seconds. Invent original characters, settings, and physical props that `src/stage.py` can render cleanly. Keep zero copyrighted names, titles, or lore terms.
 
+### Reference and feedback videos
+
+- Start with any moments the creator flagged. Otherwise sample the hook, a reaction and the payoff. Save only useful observations in the private research or QA note: `timestamp | observed detail | intended effect | change to test`.
+- For pictures, compare framing, silhouette, eyes and mouth, caption size and contrast side by side at phone size. For sound, compare equal-length reads at similar loudness and note pace, pauses and emphasis. Never identify a voice provider from pitch alone.
+- If only captions, a still or metadata are available, say so. Do not claim to have seen or heard more. Turn feedback into a short numbered list of fixes and check the affected moments before another full render.
+
 ## 2. Five-point story clarity audit
 
 Every script must pass all five checks before audio synthesis or 3D scene coding begins:
@@ -24,7 +30,7 @@ Every script must pass all five checks before audio synthesis or 3D scene coding
 2. **Zero math or logic leaps:** Every cause directly produces its effect with consistent numbers and physical actions. Never stack unrelated rules or reverse basic cause and effect.
 3. **One planted payoff:** The final twist reuses only a concrete detail already shown in seconds 0 to 30, ideally with symmetrical irony.
 4. **Mute-watch legibility:** Every beat maps to an unmistakable physical change on `src/stage.py` boxes, spheres, faces, or 768x768 PIL cards so the plot reads clearly with sound muted.
-5. **Independent cold-read test:** An independent reviewer who has not read the design notes reads only the 140 to 165 word narration script and summarizes what happened in plain words. If the cold reader hesitates, asks why something happened, or misreads any beat, rewrite the script and repeat the cold read until every beat is obvious.
+5. **Independent cold-read test:** Give one fresh reader only the narration, with no outline or design notes. Ask for a plain retelling and any unclear beats. If they hesitate, ask why something happened or misread a beat, rewrite it and repeat the cold read. Choose word count from the approved pace and time available for speech. Never fill a pause just to hit a target.
 
 ## 3. Pitch sign-off and unslop
 

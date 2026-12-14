@@ -18,6 +18,7 @@ def episodes():
                 # Add all approved (start_seconds, spoken_text) cues in order.
             ],
             scene_module='productions.<module_name>', sound_key='<id>',
+            voice='eric',  # Choose after the private audition in README.md.
         ),
     }
 ```

@@ -12,3 +12,18 @@ This repository is shared between Codex (OMP) and Antigravity. Follow these rule
    Keep all scenes, characters, scores, scripts, prompts containing story details, research, vault notes, status, backups and outputs local. Never force-add ignored files, clean ignored paths or push private history. Only general-purpose tools, reusable prompts and blank templates belong in Git. Review file contents, not just names, before committing.
 8. Keep all scripts and docs free of AI filler prose (straight quotes, no em or en dashes, active verbs, concrete mechanisms).
 9. Follow `.agents/skills/media-researcher/SKILL.md` as the standard for every new episode or redo (standalone or series): start with live online media research saved in `studio/Roblox Studio/research/`, pass the 5-point Story Clarity Audit and an independent cold-read test on the script alone, and verify clear cause-and-effect logic before running audio synthesis or writing 3D scene code.
+
+## Creative review
+
+- Before creative work, read only the **Creative direction** section of `studio/Roblox Studio/Welcome.md` if present. Keep stable creator preferences there, not in Git. Save episode-specific decisions in the matching note. Replace superseded preferences instead of appending a history.
+- Keep the creator's exact constraints. On a miss, name the requested result and what differed. When a real choice blocks work, show the smallest useful comparison and ask one focused question.
+- Start with the hook, voice and visible story rule. Compare the same excerpt or camera angle before polishing a full cut. Change one thing per pass. Reuse that sample to evaluate future models; document what improved and what got worse.
+- For references and feedback videos, use the timestamp procedure in the media researcher skill. Study pacing, legibility and staging. Create original scenes, characters and performances.
+
+## Usage budget
+
+- One lead owns direction, story logic and integration. Read the handoff and relevant note, not the project history. Reuse cited mechanics, rigs, score helpers and QA results for unchanged work. On a new story or redo, do the required live research once, not once per specialist.
+- Give one fresh reader only the narration and ask for a plain retelling and unclear beats. Use a lightweight reader or a human. Repeat only after story changes.
+- For new production, assign casting, audio and editing specialists distinct deliverables. For a revision, involve only the affected roles. Give each the approved cue sheet, interfaces and owned files, not the whole conversation. Request paths, issues and evidence in five lines or fewer. No recursive delegation or parallel competing drafts.
+- Use lightweight models when available for mechanical work. Reserve deeper reasoning for creative decisions, failed checks and ambiguous continuity. Do not launch a model to check file formats, count words or retype logs.
+- Run `studio.cmd src/check.py ID` before synthesis and add `--audio` after it. Reuse existing audio for visual-only changes. Review the storyboard before a full render. The lead runs integration checks once. Listen for pronunciation and inspect the actual picture; a passing command cannot judge either.

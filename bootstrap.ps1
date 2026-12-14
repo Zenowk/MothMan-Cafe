@@ -1,4 +1,5 @@
 # Called by studio.cmd bootstrap with project-local temp, home and cache directories.
+param([switch]$Kitten)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
@@ -18,7 +19,13 @@ function Download($Url, $Path, $Hash) {
 $temp = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
 try {
     $uvHash = '45c687af6312f73abf226c5ac9f5cb982511106ffd129e1116126db670feb607'
-    if (Test-Path -LiteralPath '.tools\uv.exe') {
+    if ($Kitten) {
+        $release = 'https://huggingface.co/KittenML/kitten-tts-mini-0.8/resolve/c02725660cea441db4c383af69f1f26f5cd00947'
+        $models = @{
+            'kitten_tts_mini_v0_8.onnx' = '0f5bbae4fc4800c98dbc544a87ecfa79510de2fb8222db30d12e5bfe9177df91'
+            'voices.npz' = '40ad2638952b77b7b2f30127e2608e169fc69dd256b53bd8aaa3409a33193c42'
+        }
+    } elseif (Test-Path -LiteralPath '.tools\uv.exe') {
         Assert-Hash '.tools\uv.exe' $uvHash
     } else {
         $zip = Join-Path $temp.FullName 'uv.zip'
@@ -29,10 +36,12 @@ try {
         Move-Item -LiteralPath $exe -Destination '.tools\uv.exe'
     }
 
-    $release = 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0'
-    $models = @{
-        'kokoro-v1.0.onnx' = '7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5'
-        'voices-v1.0.bin' = 'bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d'
+    if (!$Kitten) {
+        $release = 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0'
+        $models = @{
+            'kokoro-v1.0.onnx' = '7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5'
+            'voices-v1.0.bin' = 'bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d'
+        }
     }
     New-Item -ItemType Directory -Force -Path 'assets\voice' | Out-Null
     foreach ($name in $models.Keys) {

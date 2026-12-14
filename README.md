@@ -16,6 +16,22 @@ studio.cmd src/publish.py list
 
 An empty episode list is correct. `bootstrap` downloads and verifies portable uv and the two Kokoro voice files, installs Python 3.12 locally and builds `.venv`. After moving this folder, `studio.cmd install` rebuilds the environment. Always use `studio.cmd` for Python.
 
+## Compare free narrators
+
+Kokoro runs locally after bootstrap. Eric is the unchanged default. Fenrir and Puck raise pitch by one and two semitones respectively. For Jasper and Bruno, run `studio.cmd voices` once to install [KittenTTS Mini 0.8](https://huggingface.co/KittenML/kitten-tts-mini-0.8) in `assets/voice/` (about 82 MB). No account, API key or per-take fee.
+
+Create `work/read.txt` privately. Start with `In this town,` and put one short spoken phrase on each line. Use the same words for each voice. For Kokoro alone, use the first command. For both engines, run the second and third.
+
+```bat
+studio.cmd src/audio.py --audition work/read.txt --wpm 225 --voices eric fenrir puck
+studio.cmd voices
+studio.cmd src/audio.py --audition work/read.txt --wpm 225
+```
+
+Listen to `work/auditions/read-225/comparison.wav` or the individual WAVs. The default order is Eric, Fenrir, Puck, Jasper, Bruno. Compare the first sentence, pauses and final consonants. WPM sets a time budget, not a guarantee. Set `voice='jasper'` or another listed lowercase name on a private `Episode` to use it. Episode cue times set production pace, not the audition flag. Regenerate audio after changing the voice.
+
+Unchanged speech takes are cached locally in `work/voice-cache/`. Delete that folder to reclaim space or force fresh synthesis. To remove KittenTTS, delete `assets/voice/kitten_tts_mini_v0_8.onnx` and `assets/voice/voices.npz` after switching back to a Kokoro voice.
+
 ## Prompts to give your coding agent
 
 Open the clone as your agent's workspace. Run each prompt separately. Replace the bracketed choices, not the shared files.
@@ -26,22 +42,28 @@ Open the clone as your agent's workspace. Run each prompt separately. Replace th
 
 **2. Plan the selected pitch.**
 
-> Turn my selection into a self-contained story of at least 60 seconds. Start the narration exactly with "In this town," at zero. Aim for 140 to 165 words over 68 seconds. Use concrete first-person language. Give each timed beat a visible action, camera angle, facial reaction and sound cue. Resolve the main question. Only plan further parts if there is a new question worth answering. Complete the clarity audit and get an independent reader to explain the narration without seeing the outline. Fix unclear beats. Save the private episode note and show me the script before production.
+> Turn my selection into a self-contained story of at least 60 seconds. Start the narration exactly with "In this town," at zero. Use my chosen audition pace for the hook. Let reactions and reveals breathe. For a fast read, aim for 210 to 235 words per minute during speech, not across silent beats. Use concrete first-person language. Give each timed beat a visible action, camera angle, facial reaction and sound cue. Resolve the main question. Only plan further parts if there is a new question worth answering. Complete the clarity audit and get an independent reader to explain the narration without seeing the outline. Fix unclear beats. Save the private episode note and show me the script before production.
 
 **3. Produce the approved script.**
 
-> Follow templates/production.md. Use separate casting, audio and editing agents when available. Work only in private production files, not shared modules. Give each character a readable block silhouette and simple expressive face. Animate the camera and body language around the timed actions. Use the local narrator, duck original music under dialogue and synchronize effects. Generate audio and a storyboard. Inspect every panel for continuity, readable captions, framing and mute-watch clarity. Show me the storyboard before rendering the cuts.
+> Follow templates/production.md and the usage budget in AGENTS.md. Assign only changed work to casting, audio and editing specialists. Reuse the approved cue sheet, rigs and effects. Work only in private production files. Give each character a readable block silhouette and expressive face. Animate camera and body language around timed actions. Use the selected local voice, duck original music and synchronize effects. Run the local checks. Inspect the storyboard for continuity, readable captions, framing and mute-watch clarity. Show me the storyboard before rendering the cuts.
 
 **4. Render and check.**
 
 > Render both cuts of the selected ID, inspect decoded frames and verify runtime, sound, caption timing and the opening phrase. Save QA and update the local handoff. Report paths and any issues. Leave both cuts in review. Do not approve, upload or commit anything.
+
+**For a reference or revision:**
+
+> Review [link or file] at [timestamps]. Compare the hook, expression, framing or vocal delivery I flagged with our current sample. Tell me what differs, in priority order. Show a matched frame or the same short read with one change before reworking the full episode. Keep my recurring preferences under Creative direction in the private vault's Welcome.md and episode decisions in the episode note.
 
 ## From storyboard to review
 
 The [production template](templates/production.md) covers local registration, cast, scenes and sound. The [episode note](templates/episode.md) is a blank worksheet. For an existing local ID, replace `ID` below:
 
 ```bat
+studio.cmd src/check.py ID
 studio.cmd src/audio.py ID
+studio.cmd src/check.py ID --audio
 studio.cmd src/render.py ID --preview
 ```
 

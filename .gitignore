@@ -22,6 +22,8 @@
 
 !/src/
 !/src/audio.py
+!/src/check.py
+!/src/narration.py
 !/src/avatars.py
 !/src/editor.py
 !/src/faces.py
