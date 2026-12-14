@@ -1,0 +1,39 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+set "ROOT=%CD%"
+set "TEMP=%ROOT%\.tools\temp"
+set "TMP=%TEMP%"
+set "UV_CACHE_DIR=%ROOT%\.tools\cache\uv"
+set "UV_PYTHON_INSTALL_DIR=%ROOT%\.tools\python-managed"
+set "UV_PYTHON_DOWNLOADS=never"
+set "UV_LINK_MODE=copy"
+set "UV_NO_CONFIG=1"
+set "PYTHONNOUSERSITE=1"
+set "PYTHONDONTWRITEBYTECODE=1"
+set "PYTHONUTF8=1"
+set "HOME=%ROOT%\.tools\home"
+set "USERPROFILE=%HOME%"
+set "APPDATA=%HOME%\Roaming"
+set "LOCALAPPDATA=%HOME%\Local"
+set "XDG_CACHE_HOME=%ROOT%\.tools\cache"
+set "PATH=%ROOT%\.venv\Scripts;%ROOT%\.tools;%PATH%"
+for %%D in ("%TEMP%" "%APPDATA%" "%LOCALAPPDATA%" "%XDG_CACHE_HOME%") do if not exist %%D mkdir %%D
+if /i "%~1"=="bootstrap" goto bootstrap
+if /i "%~1"=="install" goto install
+.venv\Scripts\python.exe %*
+exit /b
+
+:bootstrap
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\bootstrap.ps1" || exit /b 1
+if exist .tools\python\python.exe goto install
+set "UV_PYTHON_DOWNLOADS=automatic"
+.tools\uv.exe python install 3.12.16 --no-bin --no-registry || exit /b 1
+set "UV_PYTHON_DOWNLOADS=never"
+
+:install
+set "RUNTIME=--managed-python --python 3.12.16"
+if exist .tools\python\python.exe set "RUNTIME=--python .tools\python\python.exe"
+.tools\uv.exe venv --clear %RUNTIME% .venv || exit /b 1
+.tools\uv.exe pip install --python .venv\Scripts\python.exe -r requirements.txt
+exit /b

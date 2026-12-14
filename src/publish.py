@@ -1,0 +1,344 @@
+"""Review staging, hash verification, and human approval promotion for TikTok uploads."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import sys
+
+from stories import CATALOG, EPISODES, Episode, get_episode, publish_dir, review_dir
+
+VAULT_ROOT = Path('studio/Roblox Studio')
+EPISODE_NOTES_DIR = VAULT_ROOT / 'episodes'
+STATUS_FILE = Path('STATUS.md')
+TRACKED_ARTIFACTS = ('Scored.mp4', 'TikTok.mp4', 'storyboard.jpg')
+CUT_FILES = {
+    'tiktok': ('TikTok.mp4',),
+    'scored': ('Scored.mp4',),
+    'both': ('TikTok.mp4', 'Scored.mp4'),
+}
+TABLE_START = '<!-- STATUS_TABLE_START -->'
+TABLE_END = '<!-- STATUS_TABLE_END -->'
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _source_files(ep: Episode) -> dict[str, float]:
+    scene = Path('src', *ep.scene_module.split('.')).with_suffix('.py')
+    files = [CATALOG.relative_to(Path.cwd()), scene]
+    return {str(p).replace('\\', '/'): p.stat().st_mtime for p in files if p.exists()}
+
+
+def _is_stale(ep: Episode, manifest: dict) -> list[str]:
+    recorded = manifest.get('source_mtimes', {})
+    # Existing review manifests predate extraction of the local catalog.
+    if 'src/stories.py' in recorded:
+        recorded = {CATALOG.relative_to(Path.cwd()).as_posix(): recorded['src/stories.py'], **recorded}
+    stale = []
+    for rel, mtime in _source_files(ep).items():
+        prev = recorded.get(rel)
+        if prev is not None and mtime > prev + 1e-6:
+            stale.append(rel)
+    return stale
+
+
+def _read_manifest(folder: Path) -> dict | None:
+    path = folder / 'manifest.json'
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def _note_path_for_slug(slug: str) -> Path:
+    return EPISODE_NOTES_DIR / f'{slug}.md'
+
+
+def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
+    m = re.match(r'^---\s*\n(.*?)\n---\s*\n(.*)$', text, re.S)
+    if not m:
+        return {}, text
+    fm: dict[str, str] = {}
+    for line in m.group(1).splitlines():
+        if ':' in line:
+            k, v = line.split(':', 1)
+            fm[k.strip()] = v.strip()
+    return fm, m.group(2)
+
+
+def _update_note_frontmatter(slug: str, updates: dict[str, str]) -> None:
+    path = _note_path_for_slug(slug)
+    if not path.exists():
+        return
+    raw = path.read_text(encoding='utf-8')
+    fm, body = _parse_frontmatter(raw)
+    if not fm:
+        return
+    fm.update(updates)
+    fm_lines = [f'{k}: {v}' for k, v in fm.items()]
+    path.write_text('---\n' + '\n'.join(fm_lines) + '\n---\n' + body, encoding='utf-8')
+
+
+def record_render(story: str) -> Path:
+    """Hash present review artifacts for a story, write manifest.json, and sync vault."""
+    ep = get_episode(story)
+    rev = review_dir(story)
+    rev.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for name in TRACKED_ARTIFACTS:
+        target = rev / name
+        if target.exists():
+            files[name] = {
+                'size': target.stat().st_size,
+                'sha256': _sha256(target),
+            }
+    manifest = {
+        'id': ep.id,
+        'slug': ep.slug,
+        'title': ep.title,
+        'part': ep.part,
+        'type': 'series' if ep.part is not None else 'standalone',
+        'duration': ep.duration,
+        'status': 'pending',
+        'rendered_at': _now_iso(),
+        'source_mtimes': _source_files(ep),
+        'files': files,
+    }
+    manifest_path = rev / 'manifest.json'
+    manifest_path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+    _update_note_frontmatter(ep.slug, {'status': 'review'})
+    sync_vault()
+    return manifest_path
+
+
+def _episode_rows() -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    seen_slugs: set[str] = set()
+
+    for ep_id, ep in EPISODES.items():
+        seen_slugs.add(ep.slug)
+        rev = review_dir(ep_id)
+        pub = publish_dir(ep_id)
+        rev_m = _read_manifest(rev)
+        pub_m = _read_manifest(pub)
+        cuts = []
+        for folder in (pub, rev):
+            for name in ('TikTok.mp4', 'Scored.mp4'):
+                if (folder / name).exists() and name not in cuts:
+                    cuts.append(name)
+
+        if pub_m and any((pub / name).exists() for name in ('TikTok.mp4', 'Scored.mp4')):
+            stage = 'ready-to-publish'
+        elif rev_m and _is_stale(ep, rev_m):
+            stage = 'stale'
+        elif any((rev / name).exists() for name in ('TikTok.mp4', 'Scored.mp4', 'storyboard.jpg')):
+            stage = 'in-review'
+        else:
+            stage = 'script'
+
+        rows.append({
+            'id': ep.id,
+            'slug': ep.slug,
+            'type': f'series (part {ep.part})' if ep.part is not None else 'standalone',
+            'stage': stage,
+            'cuts': ', '.join(cuts) if cuts else 'none',
+            'note': f'studio/Roblox Studio/episodes/{ep.slug}.md',
+        })
+
+    if EPISODE_NOTES_DIR.exists():
+        for note in sorted(EPISODE_NOTES_DIR.glob('*.md')):
+            slug = note.stem
+            if slug in seen_slugs:
+                continue
+            fm, _ = _parse_frontmatter(note.read_text(encoding='utf-8'))
+            part = fm.get('part', 'null')
+            kind = fm.get('type', 'standalone')
+            type_label = f'series (part {part})' if kind == 'series' and part != 'null' else 'standalone'
+            rows.append({
+                'id': fm.get('id', slug),
+                'slug': slug,
+                'type': type_label,
+                'stage': fm.get('status', 'idea'),
+                'cuts': 'none',
+                'note': f'studio/Roblox Studio/episodes/{slug}.md',
+            })
+    return rows
+
+
+def sync_vault() -> None:
+    """Update episode note frontmatter statuses and refresh STATUS.md table."""
+    rows = _episode_rows()
+    for row in rows:
+        stage = row['stage']
+        if stage == 'ready-to-publish':
+            _update_note_frontmatter(row['slug'], {'status': 'ready-to-publish'})
+        elif stage in ('in-review', 'stale'):
+            _update_note_frontmatter(row['slug'], {'status': 'review'})
+
+    table_lines = [
+        TABLE_START,
+        '| ID | Episode | Type | Stage | Cuts present | Note |',
+        '| --- | --- | --- | --- | --- | --- |',
+    ]
+    for r in rows:
+        table_lines.append(
+            f"| `{r['id']}` | {r['slug']} | {r['type']} | `{r['stage']}` | {r['cuts']} | [{r['slug']}.md]({r['note'].replace(' ', '%20')}) |"
+        )
+    table_lines.append(TABLE_END)
+    block = '\n'.join(table_lines)
+
+    if STATUS_FILE.exists():
+        content = STATUS_FILE.read_text(encoding='utf-8')
+        if TABLE_START in content and TABLE_END in content:
+            updated = re.sub(
+                re.escape(TABLE_START) + r'.*?' + re.escape(TABLE_END),
+                block,
+                content,
+                flags=re.S,
+            )
+            STATUS_FILE.write_text(updated, encoding='utf-8')
+            return
+    STATUS_FILE.write_text(
+        '# Mothman Cafe Studio Status\n\n' + block + '\n\n## Active handoff\n',
+        encoding='utf-8',
+    )
+
+
+def approve(story: str, cut: str, copy_mode: bool, force: bool) -> None:
+    """Verify review hashes and promote approved cut(s) into ready-to-publish/."""
+    ep = get_episode(story)
+    rev = review_dir(story)
+    pub = publish_dir(story)
+    manifest = _read_manifest(rev)
+    if manifest is None:
+        raise FileNotFoundError(f'Missing {rev / "manifest.json"}. Render or run init-manifest first.')
+
+    if not force:
+        stale = _is_stale(ep, manifest)
+        if stale:
+            raise RuntimeError(
+                f'Review render for {ep.slug} is stale (modified source: {", ".join(stale)}). '
+                'Re-render or pass --force.'
+            )
+
+    wanted = CUT_FILES[cut]
+    recorded_files = manifest.get('files', {})
+    for name in wanted:
+        src = rev / name
+        if not src.exists():
+            raise FileNotFoundError(f'Missing {src}. Run studio.cmd src/render.py {story} first.')
+        expected_hash = recorded_files.get(name, {}).get('sha256')
+        if expected_hash and _sha256(src) != expected_hash:
+            raise ValueError(f'SHA-256 mismatch on {src}. Re-run init-manifest or re-render.')
+
+    pub.mkdir(parents=True, exist_ok=True)
+    promoted = {}
+    for name in wanted:
+        src = rev / name
+        dst = pub / name
+        if copy_mode:
+            shutil.copy2(src, dst)
+        else:
+            shutil.move(str(src), str(dst))
+        promoted[name] = {'size': dst.stat().st_size, 'sha256': _sha256(dst)}
+
+    board = rev / 'storyboard.jpg'
+    if board.exists():
+        shutil.copy2(board, pub / 'storyboard.jpg')
+
+    approved_at = _now_iso()
+    hook = ep.script[0][1] if ep.script else ''
+    upload_notes = [
+        f'Episode: {ep.slug}',
+        f'Runtime: {ep.duration}s (30 fps, 1080x1920)',
+        f'Opening hook: {hook}',
+        f'Approved cuts: {", ".join(wanted)}',
+        f'Approved at: {approved_at}',
+        '',
+    ]
+    if 'TikTok.mp4' in wanted:
+        upload_notes.extend([
+            'TikTok audio tip:',
+            'Use TikTok.mp4 when adding "Numbers" by TEMPOREX in TikTok Add sound (5 to 10% volume, keep narration clear).',
+            'If the track is unavailable in your region, use Scored.mp4 directly.',
+            '',
+        ])
+    (pub / 'tiktok-upload.txt').write_text('\n'.join(upload_notes), encoding='utf-8')
+
+    pub_manifest = {
+        'id': ep.id,
+        'slug': ep.slug,
+        'status': 'ready-to-publish',
+        'approved_at': approved_at,
+        'mode': 'copied' if copy_mode else 'moved',
+        'files': promoted,
+    }
+    (pub / 'manifest.json').write_text(json.dumps(pub_manifest, indent=2) + '\n', encoding='utf-8')
+
+    manifest['status'] = 'approved'
+    manifest['approved_at'] = approved_at
+    (rev / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+
+    _update_note_frontmatter(
+        ep.slug,
+        {'status': 'ready-to-publish', 'approved_at': approved_at},
+    )
+    sync_vault()
+    print(f'Approved {ep.slug} -> {pub} ({", ".join(wanted)}, {pub_manifest["mode"]})')
+
+
+def cmd_list() -> None:
+    rows = _episode_rows()
+    if not rows:
+        print('No local episodes. Start with the prompts and templates in README.md.')
+    for r in rows:
+        print(f"{r['id']:16s} | {r['slug']:26s} | {r['type']:17s} | {r['stage']:16s} | {r['cuts']}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='cmd', required=True)
+
+    sub.add_parser('list', help='List episode pipeline stages')
+    sub.add_parser('sync', help='Sync Obsidian notes and STATUS.md')
+
+    init_p = sub.add_parser('init-manifest', help='Record SHA-256 manifest for an existing review folder')
+    init_p.add_argument('story', help='Registered story ID')
+
+    app_p = sub.add_parser('approve', help='Promote verified review MP4(s) to ready-to-publish/')
+    app_p.add_argument('story', help='Registered story ID')
+    app_p.add_argument('--cut', choices=CUT_FILES, default='both', help='Which cut(s) to promote (default: both)')
+    app_p.add_argument('--copy', action='store_true', help='Copy instead of moving out of review/')
+    app_p.add_argument('--force', action='store_true', help='Allow approval even if source files are newer than render')
+
+    args = parser.parse_args()
+    try:
+        if args.cmd == 'list':
+            cmd_list()
+        elif args.cmd == 'sync':
+            sync_vault()
+            print('Synced Obsidian episode notes and STATUS.md')
+        elif args.cmd == 'init-manifest':
+            path = record_render(args.story)
+            print(f'Recorded {path}')
+        elif args.cmd == 'approve':
+            approve(args.story, args.cut, args.copy, args.force)
+    except Exception as exc:
+        print(f'ERROR: {exc}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

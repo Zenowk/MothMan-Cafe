@@ -1,0 +1,62 @@
+"""Episode registry and shooting scripts. Seconds mark hard sync points, not speech pauses."""
+from dataclasses import dataclass
+from pathlib import Path
+
+DURATION = 68
+FPS = 30
+CATALOG = Path(__file__).with_name('productions') / 'catalog.py'
+
+
+@dataclass(frozen=True)
+class Episode:
+    """Metadata and pipeline hooks for a single standalone or multi-part episode."""
+
+    id: str
+    title: str
+    part: int | None
+    duration: int
+    script: list[tuple[float, str]] | tuple[tuple[float, str], ...]
+    scene_module: str
+    sound_key: str
+    extra_textures: int = 0
+
+    @property
+    def slug(self) -> str:
+        if self.part is not None:
+            return f'{self.title}-Part-{self.part}'
+        return self.title
+
+
+EPISODES: dict[str, Episode] = {}
+if CATALOG.is_file():
+    from productions.catalog import episodes
+
+    EPISODES = episodes()
+
+
+def get_episode(story: str) -> Episode:
+    if story not in EPISODES:
+        raise KeyError(f'Unknown story id: {story!r}')
+    return EPISODES[story]
+
+
+def validate(lines, duration):
+    if duration < 60 or not lines or lines[0][0] != 0 or not lines[0][1].startswith('In this town,'):
+        raise ValueError('Episodes must run at least one minute and open at zero with “In this town,”')
+    end = duration
+    for start, text in reversed(lines):
+        if not 0 <= start < end or not text.strip():
+            raise ValueError(f'Invalid narration cue at {start}s')
+        end = start
+
+
+def audio_dir(story):
+    return Path('work/audio') / story
+
+
+def review_dir(story):
+    return Path('review') / get_episode(story).slug
+
+
+def publish_dir(story):
+    return Path('ready-to-publish') / get_episode(story).slug
