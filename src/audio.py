@@ -11,7 +11,7 @@ import soundfile as sf
 from scipy import signal
 from scipy.ndimage import gaussian_filter1d
 
-from narration import Narrator, PROFILES
+from narration import Narrator, PLAYBACK, PROFILES
 from stories import EPISODES, audio_dir, get_episode, validate
 
 RATE = 48000
@@ -85,36 +85,48 @@ def _offsets(tokenizer,phones,words):
     return offsets
 
 
+def _clip(narrator, spoken, available=None):
+    """Return the mastered cue and its phone timing on the final playback clock."""
+    phones = narrator.tokenizer.phonemize(spoken)
+    speed = 1.0 if narrator.playback else np.clip(len(phones)/(available*18.5), .95, 1.24)
+    waveform, durations, offsets = narrator.take(spoken, phones, speed)
+    waveform = waveform.ravel()
+    samples_per_frame = len(waveform) / durations.sum()
+    if narrator.kitten:
+        waveform = waveform[:-5000]  # Non-speech tail after Kitten's end marker.
+    on, off = np.flatnonzero(np.abs(waveform) > .005)[[0, -1]]
+    first = max(0, on - 840)
+    trimmed = waveform[first:off + 1680]
+    if narrator.playback:
+        # One resample from 24 to 48 kHz, raising both pitch and speed. No atempo.
+        x = signal.resample_poly(trimmed, 200, narrator.playback)
+    else:
+        x = _tempo(signal.resample_poly(trimmed, 2, 1), available, narrator.pitch)
+    # Duration[0] is the pad token. Its end is the first phone's start.
+    edges = (durations.ravel().cumsum() * samples_per_frame - first) * (len(x) / RATE / len(trimmed))
+    return _master(x), phones, edges, offsets
+
+
 def _speech(narrator, lines, duration):
-    tokenizer = narrator.tokenizer
     stem=np.zeros(round(duration*RATE),'f4')
     captions=[]
     for i,(start,text) in enumerate(lines):
         end = lines[i+1][0] if i+1<len(lines) else duration
         spoken = text.translate(TRANSLATE)
-        phones = tokenizer.phonemize(spoken)
         available = end-start-(.42 if end==duration else .16)
         if available <= 0:
             raise ValueError(f'Not enough time for cue at {start}s')
-        speed = np.clip(len(phones)/(available*18.5), .95, 1.24)
-        waveform, durations, offsets = narrator.take(spoken, phones, speed)
-        waveform = waveform.ravel()
-        edges = durations.ravel().cumsum() * (len(waveform) / durations.sum())
-        if narrator.kitten:
-            # Kitten's appended end marker includes a non-speech tail.
-            waveform = waveform[:-5000]
-        on,off=np.flatnonzero(np.abs(waveform)>.005)[[0,-1]]
-        first=max(0,on-840)
-        raw=signal.resample_poly(waveform[first:off+1680],2,1)
-        x=_master(_tempo(raw,available,narrator.pitch))
+        x, phones, edges, offsets = _clip(narrator, spoken, available)
         length=len(x)/RATE
+        if narrator.playback and length > available:
+            raise ValueError(f'Cue at {start}s needs {length:.3f}s of speech, has {available:.3f}s. '
+                             f'Shorten the line or move the cut: {spoken}')
         if start+length>end:
             raise ValueError(f'Narration overruns cut at {end}: {spoken}')
         pos=round(start*RATE)
         stem[pos:pos+len(x)]=x
-        # Duration[0] is the pad token. Its end is the first phone's start.
-        for group,(offset,label) in enumerate(_offsets(tokenizer,phones,spoken.split())):
-            cue=start if not group else start+(edges[offsets[offset]]-first)*2*length/len(raw)-.035
+        for group,(offset,label) in enumerate(_offsets(narrator.tokenizer,phones,spoken.split())):
+            cue=start if not group else start+edges[offsets[offset]]-.035
             cue=round(float(cue),3)
             if group: captions[-1][1]=cue
             captions.append([cue,round(start+length,3),label])
@@ -139,26 +151,33 @@ def produce(story):
 
 
 def audition(path, wpm, profiles):
-    """One private test script, one cue per line, with equal time per word."""
+    """Read one private script at fixed playback rates or fit it to a WPM target."""
     texts = [s.strip() for s in path.read_text(encoding='utf-8-sig').splitlines() if s.strip()]
     if not texts or not texts[0].startswith('In this town,'):
         raise ValueError('Begin the audition with "In this town,"')
     lines = []
-    duration = 0.
+    words = 0
+    fixed = all(name in PLAYBACK for name in profiles)
     for text in texts:
-        lines.append((duration, text))
-        duration += len(text.split()) * 60 / wpm
-    folder = Path('work/auditions') / f'{path.stem}-{wpm}'
+        if not fixed:
+            lines.append((words * 60 / wpm, text))
+        words += len(text.split())
+    suffix = 'playback' if fixed else wpm
+    folder = Path('work/auditions') / f'{path.stem}-{suffix}'
     folder.mkdir(parents=True, exist_ok=True)
     with sf.SoundFile(folder / 'comparison.wav', 'w', RATE, 1, subtype='PCM_16') as reel:
         for i, name in enumerate(profiles):
             narrator = Narrator(name)
-            stem, cues = _speech(narrator, lines, duration + .42)
-            stem = stem[:round(cues[-1][1] * RATE)]
+            if narrator.playback:
+                stem = np.concatenate([_clip(narrator, text.translate(TRANSLATE))[0] for text in texts])
+            else:
+                stem, cues = _speech(narrator, lines, words * 60 / wpm + .42)
+                stem = stem[:round(cues[-1][1] * RATE)]
             sf.write(folder / f'{name}.wav', stem, RATE, subtype='PCM_16')
             if i:
                 reel.write(np.zeros(round(.8 * RATE), dtype='f4'))
-            print(f'{reel.tell()/RATE:5.1f}s  {name}: {len(stem)/RATE:.2f}s, {narrator.hits}/{len(lines)} cached takes')
+            print(f'{reel.tell()/RATE:5.1f}s  {name}: {len(stem)/RATE:.2f}s, '
+                  f'{words*60*RATE/len(stem):.0f} WPM, {narrator.hits}/{len(texts)} cached takes')
             reel.write(stem)
     print(folder / 'comparison.wav')
 
@@ -168,12 +187,12 @@ if __name__=='__main__':
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('story', nargs='?', choices=EPISODES)
     mode.add_argument('--audition', type=Path, metavar='TEXT_FILE')
-    parser.add_argument('--wpm', type=int, default=225, help='Audition target words per minute')
+    parser.add_argument('--wpm', type=int, default=225, help='Target pace for timed voices only; Adam and Classic have fixed playback rates')
     parser.add_argument('--voices', nargs='+', choices=PROFILES, help='Audition voices in playback order')
     args = parser.parse_args()
     if args.audition:
         if not 100 <= args.wpm <= 280:
             parser.error('Audition pace must be 100 to 280 WPM')
-        audition(args.audition, args.wpm, args.voices or list(PROFILES))
+        audition(args.audition, args.wpm, args.voices or [p for p in PROFILES if p not in PLAYBACK])
     else:
         produce(args.story)

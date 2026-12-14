@@ -22,7 +22,12 @@ PROFILES = {
     'puck': (KOKORO, 'am_puck', 2),
     'jasper': (KITTEN, 'expr-voice-2-m', 0),
     'bruno': (KITTEN, 'expr-voice-3-m', 0),
+    'adam': (KOKORO, 'am_adam', 0),
+    'classic': (KOKORO, 'am_adam', 0),
 }
+# Percent of natural playback speed. Both use the same cached, unshifted take.
+PLAYBACK = {'adam': 100, 'classic': 130}
+
 # KittenTTS 0.8 TextCleaner indices, including the repeated punctuation slots.
 _KITTEN_SYMBOLS = (
     '$;:,.!?¡¿—…"«»"" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
@@ -48,6 +53,7 @@ def load_model(name):
 class Narrator:
     def __init__(self, profile):
         self.name, self.style, self.pitch = PROFILES[profile]
+        self.playback = PLAYBACK.get(profile)
         self.kitten = self.name == KITTEN
         self.bank = VOICES / ('voices.npz' if self.kitten else 'voices-v1.0.bin')
         if self.kitten and not all(p.is_file() for p in (self.bank, VOICES / self.name)):

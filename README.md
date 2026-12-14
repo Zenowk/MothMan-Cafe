@@ -18,9 +18,17 @@ An empty episode list is correct. `bootstrap` downloads and verifies portable uv
 
 ## Compare free narrators
 
-Kokoro runs locally after bootstrap. Eric is the unchanged default. Fenrir and Puck raise pitch by one and two semitones respectively. For Jasper and Bruno, run `studio.cmd voices` once to install [KittenTTS Mini 0.8](https://huggingface.co/KittenML/kitten-tts-mini-0.8) in `assets/voice/` (about 82 MB). No account, API key or per-take fee.
+New productions use `voice='classic'` in the template. This follows the [Classic voice recipe](https://inthistown.io/in-this-town-ai-voice): generate speech at normal speed, then play it at 1.3x so speed and pitch rise together. We use Kokoro `am_adam` as a local approximation. The site does not name its exact preset.
 
-Create `work/read.txt` privately. Start with `In this town,` and put one short spoken phrase on each line. Use the same words for each voice. For Kokoro alone, use the first command. For both engines, run the second and third.
+Create `work/read.txt` privately. Begin with `In this town,` and write one short spoken line per scene. Compare the same take at normal speed and 1.3x:
+
+```bat
+studio.cmd src/audio.py --audition work/read.txt --voices adam classic
+```
+
+Open `work/auditions/read-playback/comparison.wav` or `classic.wav`. The fixed-rate profiles ignore `--wpm`. The actual pace depends on the words and punctuation. Leave room for each line plus 0.16 seconds between cuts and 0.42 at the end. If a line overruns, shorten it or move the cut. Captions follow the final audio. Existing registrations without a voice keep Eric.
+
+For timed alternatives, use the first command for Kokoro alone. For both engines, run the second and third to install [KittenTTS Mini 0.8](https://huggingface.co/KittenML/kitten-tts-mini-0.8) locally (about 82 MB) and audition all five timed voices.
 
 ```bat
 studio.cmd src/audio.py --audition work/read.txt --wpm 225 --voices eric fenrir puck
@@ -42,7 +50,7 @@ Open the clone as your agent's workspace. Run each prompt separately. Replace th
 
 **2. Plan the selected pitch.**
 
-> Turn my selection into a self-contained story of at least 60 seconds. Start the narration exactly with "In this town," at zero. Use my chosen audition pace for the hook. Let reactions and reveals breathe. For a fast read, aim for 210 to 235 words per minute during speech, not across silent beats. Use concrete first-person language. Give each timed beat a visible action, camera angle, facial reaction and sound cue. Resolve the main question. Only plan further parts if there is a new question worth answering. Complete the clarity audit and get an independent reader to explain the narration without seeing the outline. Fix unclear beats. Save the private episode note and show me the script before production.
+> Turn my selection into a self-contained story of at least 60 seconds. Start the narration exactly with "In this town," at zero. Plan short lines for Classic at 1.3x, roughly 264 spoken words per minute. Time the actual read before locking cuts. Leave room for reactions and reveals. Use concrete first-person language. Give each timed beat a visible action, camera angle, facial reaction and sound cue. Resolve the main question. Only plan further parts if there is a new question worth answering. Complete the clarity audit and get an independent reader to explain the narration without seeing the outline. Fix unclear beats. Save the private episode note and show me the script before production.
 
 **3. Produce the approved script.**
 
