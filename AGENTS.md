@@ -2,7 +2,7 @@
 
 This repository is usable with any AI coding harness or model. In our studio workflow we currently build with OMP, Astra, Neon, Codex, and Antigravity; follow these rules across every session and agent so handoffs stay clean.
 
-1. Read the local `STATUS.md` before editing or rendering. On a new clone, run `studio.cmd bootstrap` and `studio.cmd src/publish.py sync` to create it.
+1. Read the local `STATUS.md` and run `studio.cmd src/review_app.py --inbox` at session start to pick up approved scripts, open cue or timecode edit notes, and scrapped items before starting new work. On a new clone, run `studio.cmd bootstrap` and `studio.cmd src/publish.py sync` first.
 2. Run all Python commands through `studio.cmd` in this root directory, never a global Python installation.
 3. Register each episode through the private `src/productions/catalog.py` and `src/productions/scores.py` hooks in [the production template](templates/production.md). They populate `src/stories.py` (`EPISODES`) and `src/soundtrack.py` (`SOUND_SPECS`). Never put production data or special cases in shared modules.
 4. Use `part=None` in `Episode` for standalone one-off videos (`review/<Title>/`) and `part=N` only when a script earns multiple parts (`<Title>-Part-<N>`).

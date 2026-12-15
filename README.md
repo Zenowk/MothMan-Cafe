@@ -36,7 +36,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | `src/avatars.py`, `src/faces.py`, `src/typography.py` | Solid block-arm character rig, 8 reusable 3D hairstyles, swappable 2D facial expressions, and pill badges |
 | `src/narration.py`, `src/audio.py`, `src/soundtrack.py` | Cached local Kokoro (`classic` and `adam`) speech synthesis, foley mixer, and animated caption timing (`captions.json`) |
 | `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py` | Pre-render validation, 20-panel storyboards, H.264 vertical MP4 encoding, and clean `1080x1920` cover generation |
-| `src/stories.py`, `src/publish.py`, `src/review_app.py` | Private `src/productions/` loader, SHA-256 review manifests, localhost script and dailies review web app (`127.0.0.1`), and Obsidian status sync |
+| `src/stories.py`, `src/publish.py`, `src/review_app.py` | Private `src/productions/` loader, SHA-256 review manifests, localhost script/dailies/scrap review gate, agent `--inbox`, and `/media-researcher` Prompt Creator |
 | `AGENTS.md`, `templates/`, `.agents/skills/` | Shared workspace rules, episode/production templates, and media research playbook for AI agents |
 | `studio.cmd`, `bootstrap.ps1`, `requirements.txt` | Portable `uv` bootstrapper and Python 3.12 virtual environment runner |
 
@@ -103,10 +103,11 @@ studio.cmd src/publish.py list
 - `studio.cmd src/render.py ID` writes voice-plus-effects `TikTok.mp4` (`1080x1920`, `30 fps`, `48 kHz` stereo) so licensed TikTok music never clashes with background stems.
 - Pass `--scored` when you also want `Scored.mp4` with original instrumental audio.
 - `studio.cmd src/thumbnail.py` captures a clean caption-free frame at `--time` and composites crisp title typography inside the safe top area for both 9:16 feeds and 3:4 profile grids.
-- When ready to review scripts, cuts, and thumbnails in your browser, start the local review gate (`http://127.0.0.1:8765`), or run `publish.py approve` directly from Command Prompt:
+- When ready to plan new pitches, inspect scripts, review cuts, or feed retake notes back to Antigravity, OMP, Astra, Neon, or any coding agent, use `review_app.py` (`--inbox` gives agents all pending approvals and edit notes at session start):
 
 ```bat
 studio.cmd src/review_app.py
+studio.cmd src/review_app.py --inbox
 studio.cmd src/publish.py approve ID --cut tiktok --copy
 ```
 

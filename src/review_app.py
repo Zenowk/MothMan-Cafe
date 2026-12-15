@@ -19,6 +19,8 @@ import stories
 
 NOTES_DIR = Path('work/review-notes')
 SCRAPPED_DIR = Path('work/scrapped')
+RESEARCH_DIR = Path('studio/Roblox Studio/research')
+PITCHES_FILE = Path('work/pitch-options.json')
 REVIEW_BLOCK_START = '<!-- REVIEW_NOTES_START -->'
 REVIEW_BLOCK_END = '<!-- REVIEW_NOTES_END -->'
 _STATE_LOCK = threading.Lock()
@@ -269,6 +271,158 @@ def _episode_payload(ep) -> dict:
 def build_snapshot() -> dict:
     episodes = [_episode_payload(ep) for ep in stories.EPISODES.values()]
     return {'generated_at': _now_iso(), 'episodes': episodes}
+
+
+def build_inbox() -> dict:
+    """Summarize actionable approvals, open retake notes, and scrapped items for any AI harness."""
+    episodes = build_snapshot()['episodes']
+    scripts_approved = []
+    scripts_retake = []
+    videos_retake = []
+    scrapped = []
+
+    for ep in episodes:
+        if ep['is_scrapped']:
+            scrapped.append({
+                'id': ep['id'],
+                'slug': ep['slug'],
+                'script_status': ep['script_status'],
+                'review_status': ep['review_status'],
+                'scrapped_archives': ep['scrapped_archives'],
+            })
+            continue
+        if ep['script_status'] == 'approved' and not ep['has_ready']:
+            scripts_approved.append({
+                'id': ep['id'],
+                'slug': ep['slug'],
+                'duration': ep['duration'],
+                'voice': ep['voice'],
+                'has_review': ep['has_review'],
+                'audio_ok': ep['audio_ok'],
+            })
+        if ep['script_status'] == 'retake':
+            open_script_notes = [n for n in ep['notes'] if n.get('kind') == 'script' and n.get('status') == 'open']
+            scripts_retake.append({'id': ep['id'], 'slug': ep['slug'], 'notes': open_script_notes})
+        if ep['review_status'] == 'retake':
+            open_video_notes = [n for n in ep['notes'] if n.get('kind') == 'video' and n.get('status') == 'open']
+            videos_retake.append({'id': ep['id'], 'slug': ep['slug'], 'notes': open_video_notes})
+
+    return {
+        'generated_at': _now_iso(),
+        'scripts_approved': scripts_approved,
+        'scripts_retake': scripts_retake,
+        'videos_retake': videos_retake,
+        'scrapped': scrapped,
+    }
+
+
+def format_inbox(inbox: dict) -> str:
+    lines = ['Studio Review Inbox:']
+    if not any(inbox[k] for k in ('scripts_approved', 'scripts_retake', 'videos_retake', 'scrapped')):
+        lines.append('- No pending script approvals, retakes, or scrapped items.')
+        return '\n'.join(lines)
+    if inbox['scripts_approved']:
+        lines.append('Approved scripts ready for audio/scene build:')
+        for item in inbox['scripts_approved']:
+            lines.append(f"  - {item['id']} ({item['slug']}, {item['duration']}s, {item['voice']}, audio_ok={item['audio_ok']})")
+    if inbox['scripts_retake']:
+        lines.append('Scripts needing edits:')
+        for item in inbox['scripts_retake']:
+            lines.append(f"  - {item['id']} ({item['slug']})")
+            for n in item['notes']:
+                lines.append(f"      * [{n['anchor']}] {n['text']}")
+    if inbox['videos_retake']:
+        lines.append('Videos needing edits:')
+        for item in inbox['videos_retake']:
+            lines.append(f"  - {item['id']} ({item['slug']})")
+            for n in item['notes']:
+                lines.append(f"      * [{n['anchor']}] {n['text']}")
+    if inbox['scrapped']:
+        lines.append('Scrapped (skip unless explicitly restored):')
+        for item in inbox['scrapped']:
+            lines.append(f"  - {item['id']} ({item['slug']})")
+    return '\n'.join(lines)
+
+
+def _list_research() -> list[dict]:
+    if not RESEARCH_DIR.is_dir():
+        return []
+    out = []
+    for path in sorted(RESEARCH_DIR.glob('*.md')):
+        raw = path.read_text(encoding='utf-8')
+        title = path.stem.replace('-', ' ')
+        summary_parts = []
+        for line in raw.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            if stripped.startswith('# ') and title == path.stem.replace('-', ' '):
+                title = stripped[2:].strip()
+                continue
+            if not stripped.startswith('#'):
+                summary_parts.append(stripped)
+            if sum(len(x) for x in summary_parts) >= 240:
+                break
+        summary = ' '.join(summary_parts)[:240]
+        try:
+            rel = path.relative_to(Path.cwd()).as_posix()
+        except ValueError:
+            rel = path.as_posix()
+        out.append({'name': path.name, 'rel_path': rel, 'title': title, 'summary': summary})
+    return out
+
+
+def _load_pitches() -> list[dict]:
+    if not PITCHES_FILE.is_file():
+        return []
+    data = json.loads(PITCHES_FILE.read_text(encoding='utf-8'))
+    return data if isinstance(data, list) else []
+
+
+def _save_pitches(pitches: list[dict]) -> None:
+    PITCHES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PITCHES_FILE.write_text(json.dumps(pitches, indent=2) + '\n', encoding='utf-8')
+
+
+def handle_upsert_pitch(body: dict) -> tuple[int, dict]:
+    title = str(body.get('title', '')).strip()
+    if not title:
+        return _json_error(400, 'Pitch title is required.')
+    pitches = _load_pitches()
+    pid = str(body.get('id', '')).strip() or hashlib.sha1(f'{_now_iso()}-{title}'.encode('utf-8')).hexdigest()[:8]
+    entry = {
+        'id': pid,
+        'title': title,
+        'hook': str(body.get('hook', '')).strip(),
+        'genre': str(body.get('genre', '')).strip(),
+        'source_mode': str(body.get('source_mode', 'original')).strip(),
+        'media_refs': str(body.get('media_refs', '')).strip(),
+        'one_sentence_rule': str(body.get('one_sentence_rule', '')).strip(),
+        'beats': str(body.get('beats', '')).strip(),
+        'twist': str(body.get('twist', '')).strip(),
+        'research_file': str(body.get('research_file', '')).strip(),
+        'notes': str(body.get('notes', '')).strip(),
+        'updated_at': _now_iso(),
+    }
+    replaced = False
+    for idx, cur in enumerate(pitches):
+        if cur.get('id') == pid:
+            pitches[idx] = entry
+            replaced = True
+            break
+    if not replaced:
+        pitches.append(entry)
+    _save_pitches(pitches)
+    return 200, {'ok': True, 'pitch': entry, 'pitches': pitches}
+
+
+def handle_delete_pitch(pitch_id: str) -> tuple[int, dict]:
+    pitches = _load_pitches()
+    kept = [p for p in pitches if p.get('id') != pitch_id]
+    if len(kept) == len(pitches):
+        return _json_error(404, f'Unknown pitch id: {pitch_id}')
+    _save_pitches(kept)
+    return 200, {'ok': True, 'pitches': kept}
 
 
 def _json_error(status: int, message: str, **extra) -> tuple[int, dict]:
@@ -531,6 +685,13 @@ textarea,input[type=text],select{width:100%;background:var(--panel2);border:1px 
 .toast{position:fixed;right:18px;bottom:18px;background:var(--panel2);border:1px solid var(--accent);padding:10px 14px;border-radius:9px;font-size:13px;z-index:50;display:none}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:60;padding:24px}
 .modal img{max-width:95vw;max-height:92vh;border-radius:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.chip{background:var(--panel2);border:1px solid var(--line);color:var(--muted);padding:5px 10px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:600}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.field{margin-bottom:10px}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px;font-weight:600}
+.split-wide{display:grid;grid-template-columns:1fr 1.15fr;gap:16px;align-items:start}
+@media(max-width:1040px){.split-wide{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -541,6 +702,7 @@ textarea,input[type=text],select{width:100%;background:var(--panel2);border:1px 
     <button class="tab" data-tab="review">Dailies Review <span class="badge" id="cnt-review">0</span></button>
     <button class="tab" data-tab="ready">Ready to Publish <span class="badge" id="cnt-ready">0</span></button>
     <button class="tab" data-tab="scrapped">Scrapped <span class="badge" id="cnt-scrapped">0</span></button>
+    <button class="tab" data-tab="creator">Prompt Creator <span class="badge" id="cnt-creator">0</span></button>
   </div>
   <button class="btn" id="btn-refresh">Refresh</button>
 </header>
@@ -551,7 +713,18 @@ textarea,input[type=text],select{width:100%;background:var(--panel2);border:1px 
 <div class="toast" id="toast"></div>
 <div class="modal" id="modal" onclick="this.style.display='none'"><img id="modal-img" alt="Preview"></div>
 <script>
-const S={tab:'scripts',id:null,data:{episodes:[]},layout:'side-by-side',safe:false,cue:null,sec:0};
+const S={
+  tab:'scripts',id:null,data:{episodes:[]},research:[],pitches:[],pitchId:null,
+  layout:'side-by-side',safe:false,cue:null,sec:0,
+  pc:{
+    starter:'In this town,',customStarter:'',premise:'',format:'standalone',parts:3,voice:'classic',
+    genres:['Horror anthology'],customGenre:'',sourceMode:'original',
+    mediaTypes:['Video games','Creepypastas'],mediaTitles:'',manualIdea:'',attachedResearch:[],
+    draftPitch:null
+  }
+};
+const GENRE_OPTS=['Horror anthology','Psychological dread','Cultivation / Martial arts','LitRPG / Progression fantasy','Rule-driven anime','Sci-fi mystery'];
+const MEDIA_OPTS=['Video games','Creepypastas','Books / Novels','TV shows','Anime / Manhwa','Movies'];
 const el=id=>document.getElementById(id);
 function toast(msg,err){const t=el('toast');t.textContent=msg;t.style.borderColor=err?'var(--bad)':'var(--accent)';t.style.display='block';clearTimeout(t._id);t._id=setTimeout(()=>t.style.display='none',3600);}
 async function api(url,body){
@@ -565,6 +738,7 @@ function listForTab(){
   if(S.tab==='review') return all.filter(e=>e.has_review && e.review_status!=='scrapped');
   if(S.tab==='ready') return all.filter(e=>e.has_ready);
   if(S.tab==='scrapped') return all.filter(e=>e.is_scrapped);
+  if(S.tab==='creator') return [];
   return all.filter(e=>e.script_status!=='scrapped');
 }
 function pill(cls,txt){return `<span class="pill ${cls}">${txt}</span>`;}
@@ -572,20 +746,38 @@ function fmtSec(s){const m=Math.floor(s/60),r=(s%60).toFixed(2).padStart(5,'0');
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 async function load(keepId=true){
-  S.data=await api('/api/episodes');
+  const [epRes,resList,pitchRes]=await Promise.all([api('/api/episodes'),api('/api/research'),api('/api/pitches')]);
+  S.data=epRes;
+  S.research=resList.research||[];
+  S.pitches=pitchRes.pitches||[];
+  if(!keepId || !S.pitches.some(p=>p.id===S.pitchId)){
+    S.pitchId=S.pitches[0]?.id||null;
+    S.pc.draftPitch=S.pitches.find(p=>p.id===S.pitchId)?{...S.pitches.find(p=>p.id===S.pitchId)}:null;
+  }
   const all=S.data.episodes||[];
   el('cnt-scripts').textContent=all.filter(e=>e.script_status!=='scrapped').length;
   el('cnt-review').textContent=all.filter(e=>e.has_review && e.review_status!=='scrapped').length;
   el('cnt-ready').textContent=all.filter(e=>e.has_ready).length;
   el('cnt-scrapped').textContent=all.filter(e=>e.is_scrapped).length;
+  el('cnt-creator').textContent=S.pitches.length;
   const list=listForTab();
   if(!keepId || !list.some(e=>e.id===S.id)) S.id=list[0]?.id||null;
   render();
 }
 
 function renderRail(){
-  const list=listForTab();
   const rail=el('rail');
+  if(S.tab==='creator'){
+    if(!S.research.length){rail.innerHTML='<div class="muted">No saved research files in studio/Roblox Studio/research/ yet.</div>';return;}
+    rail.innerHTML='<div class="muted" style="margin-bottom:4px">Available /media-researcher files:</div>'+S.research.map(r=>`
+      <div class="card-item">
+        <strong>${esc(r.title)}</strong>
+        <div class="muted">${esc(r.name)}</div>
+        <div class="muted">${esc(r.summary)}</div>
+      </div>`).join('');
+    return;
+  }
+  const list=listForTab();
   if(!list.length){rail.innerHTML='<div class="muted">No items in this view.</div>';return;}
   rail.innerHTML=list.map(ep=>{
     const st=S.tab==='scripts'?ep.script_status:(S.tab==='review'?ep.review_status:(S.tab==='scrapped'?'retake':'approved'));
@@ -635,6 +827,7 @@ function renderScriptTab(ep){
         <button class="btn bad" onclick="decideScript('${ep.id}','retake')">Mark Needs Edits</button>
         <button class="btn ok" onclick="decideScript('${ep.id}','approved')">Approve Script</button>
         <button class="btn" onclick="decideScript('${ep.id}','wfa')">Reset WFA</button>
+        <button class="btn primary" onclick="copyScriptPrompt('${ep.id}')">Copy Agent Prompt</button>
         <button class="btn bad" onclick="scrapScript('${ep.id}')">Scrap Script</button>
       </div>
       <h4 style="margin:14px 0 6px">Script Notes</h4>
@@ -684,6 +877,7 @@ function renderDailiesTab(ep){
       <div class="row" style="margin-top:10px">
         <button class="btn bad" onclick="markRetake('${ep.id}')">Mark Needs Edits</button>
         ${ep.review_status==='retake'?`<button class="btn" onclick="clearRetake('${ep.id}')">Clear Retake</button>`:''}
+        <button class="btn primary" onclick="copyVideoPrompt('${ep.id}')">Copy Agent Prompt</button>
         <button class="btn bad" onclick="scrapVideo('${ep.id}',false)">Scrap Video</button>
         <button class="btn bad" onclick="scrapVideo('${ep.id}',true)">Scrap Video &amp; Script</button>
       </div>
@@ -758,10 +952,164 @@ function renderScrappedTab(ep){
   </div>`;
 }
 
+function buildResearchPrompt(){
+  const pc=S.pc;
+  const starter=pc.starter==='Custom...'?(pc.customStarter.trim()||'In this town,'):pc.starter;
+  const hookLine=pc.premise.trim()?`${starter} ${pc.premise.trim()}`:`${starter} <core premise>`;
+  const genres=[...pc.genres,...(pc.customGenre.trim()?[pc.customGenre.trim()]:[])].join(', ')||'Horror anthology';
+  const formatTxt=pc.format==='series'?`${pc.parts}-part series (<90s per part, each playable cold)`:'Standalone video (60 to 85 seconds)';
+  const sourceDesc=pc.sourceMode==='original'?'Original idea only (no borrowed characters or lore)':
+    (pc.sourceMode==='media'?`Based on mechanics from existing media (${pc.mediaTypes.join(', ')}${pc.mediaTitles.trim()?': '+pc.mediaTitles.trim():''})`:
+    `Hybrid combining my concept with mechanics from existing media (${pc.mediaTypes.join(', ')}${pc.mediaTitles.trim()?': '+pc.mediaTitles.trim():''})`);
+  const attachTxt=pc.attachedResearch.length?`Attached existing research: ${pc.attachedResearch.join(', ')}`:'No prior research files attached yet.';
+  const manualTxt=pc.manualIdea.trim()?`Creator idea / constraints: ${pc.manualIdea.trim()}`:'';
+  return [
+    'Read AGENTS.md, STATUS.md, and .agents/skills/media-researcher/SKILL.md. Run studio.cmd src/review_app.py --inbox first.',
+    `Concept opening line: "${hookLine}"`,
+    `Format and voice: ${formatTxt}; voice='${pc.voice}'.`,
+    `Genre focus: ${genres}.`,
+    `Idea source: ${sourceDesc}.`,
+    manualTxt,
+    attachTxt,
+    'Tasks:',
+    '1. Run live online media research per .agents/skills/media-researcher/SKILL.md and save citations plus extracted story mechanics in studio/Roblox Studio/research/<slug>-research.md (zero copyrighted names or lore).',
+    '2. Write 3 distinct pitch options into work/pitch-options.json as a JSON array using keys: id, title, hook, genre, source_mode, media_refs, one_sentence_rule, beats, twist, research_file, notes.',
+    '3. Keep scripts unbuilt and wait for my pitch selection inside studio.cmd src/review_app.py (Prompt Creator tab).'
+  ].filter(Boolean).join('\n');
+}
+
+function buildFinalPrompt(){
+  const pc=S.pc;
+  const d=pc.draftPitch||{};
+  const starter=pc.starter==='Custom...'?(pc.customStarter.trim()||'In this town,'):pc.starter;
+  const formatTxt=pc.format==='series'?`${pc.parts}-part series (<90s per part, each part standalone cold)`:'Standalone episode (60 to 85 seconds)';
+  const attach=new Set(pc.attachedResearch);
+  if(d.research_file) attach.add(d.research_file);
+  const resList=[...attach];
+  return [
+    'Read AGENTS.md, STATUS.md, and Creative direction in studio/Roblox Studio/Welcome.md. Run studio.cmd src/review_app.py --inbox first.',
+    `Build scripts only for the selected pitch (${formatTxt}, voice='${pc.voice}'):`,
+    d.title?`Title: ${d.title}`:`Opening seed: ${starter} ${pc.premise||'<premise>'}`,
+    d.hook?`Opening hook: ${d.hook}`:`Hook starter: "${starter} ..." (note: src/stories.py validate requires lines[0] to start with "In this town," unless adapted).`,
+    d.one_sentence_rule?`One-sentence rule: ${d.one_sentence_rule}`:'',
+    d.beats?`Cause-and-effect beats:\n${d.beats}`:'',
+    d.twist?`Payoff / twist: ${d.twist}`:'',
+    pc.manualIdea.trim()?`Additional creator notes: ${pc.manualIdea.trim()}`:'',
+    resList.length?`Reference research notes: ${resList.join(', ')}`:'',
+    'Requirements:',
+    '1. Pass the 5-point Story Clarity Audit and an independent cold-read test on narration alone (.agents/skills/media-researcher/SKILL.md).',
+    '2. Run /unslop (straight ASCII quotes, zero em/en dashes or filler, active verbs) and verify with studio.cmd src/check.py <id>.',
+    '3. Follow the Roblox block-arm and ear-clearing 3D hairstyle visual standard when planning shot-by-shot storyboards in studio/Roblox Studio/episodes/<slug>.md.',
+    '4. Register scripts in src/productions/catalog.py, sync with studio.cmd src/publish.py sync, and stop for Script Review in studio.cmd src/review_app.py before synthesizing audio or rendering MP4s.'
+  ].filter(Boolean).join('\n\n');
+}
+
+function renderCreatorTab(){
+  const pc=S.pc, d=pc.draftPitch;
+  const starterOpts=['In this town,','In this world,','In this school,','Custom...'];
+  const showMedia=pc.sourceMode!=='original';
+  return `
+  <div class="toolbar">
+    <div><strong>Prompt Creator</strong> <span class="muted">Two-stage harness prompt builder synced with /media-researcher &amp; work/pitch-options.json</span></div>
+    <div class="row">
+      <button class="btn" onclick="newPitchCard()">+ New Idea Card</button>
+      <button class="btn" onclick="load(true)">Refresh Pitches</button>
+    </div>
+  </div>
+  <div class="split-wide">
+    <div class="box">
+      <h4 style="margin:0 0 10px">1. Concept &amp; /media-researcher Inputs</h4>
+      <div class="field">
+        <label>Opening Hook Starter &amp; Premise</label>
+        <div class="row">
+          <select style="width:150px" onchange="pcSet('starter',this.value)">
+            ${starterOpts.map(o=>`<option value="${esc(o)}" ${pc.starter===o?'selected':''}>${esc(o)}</option>`).join('')}
+          </select>
+          <input type="text" style="flex:1;min-width:210px" value="${esc(pc.premise)}" placeholder="e.g. no one opens their curtains after the siren..." oninput="pcInput('premise',this.value)">
+        </div>
+        ${pc.starter==='Custom...'?`<input type="text" style="margin-top:6px" value="${esc(pc.customStarter)}" placeholder="Custom starter (e.g. In this city,)" oninput="pcInput('customStarter',this.value)">`:''}
+        ${pc.starter!=='In this town,'?'<div class="muted" style="margin-top:4px">Note: src/stories.py validates cues open with "In this town," unless adapted for series format.</div>':''}
+      </div>
+      <div class="row field">
+        <div style="flex:1">
+          <label>Format</label>
+          <select onchange="pcSet('format',this.value)">
+            <option value="standalone" ${pc.format==='standalone'?'selected':''}>Standalone (60-85s)</option>
+            <option value="series" ${pc.format==='series'?'selected':''}>Multi-part series (&lt;90s each)</option>
+          </select>
+        </div>
+        ${pc.format==='series'?`<div style="width:110px"><label>Parts</label><select onchange="pcSet('parts',Number(this.value))">${[2,3,4].map(n=>`<option value="${n}" ${pc.parts===n?'selected':''}>${n} parts</option>`).join('')}</select></div>`:''}
+        <div style="width:140px">
+          <label>Voice</label>
+          <select onchange="pcSet('voice',this.value)">
+            <option value="classic" ${pc.voice==='classic'?'selected':''}>classic (1.3x)</option>
+            <option value="adam" ${pc.voice==='adam'?'selected':''}>adam (1.0x)</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>Genres</label>
+        <div class="chips">${GENRE_OPTS.map(g=>`<button class="chip ${pc.genres.includes(g)?'on':''}" onclick="toggleChip('genres','${esc(g)}')">${esc(g)}</button>`).join('')}</div>
+        <input type="text" value="${esc(pc.customGenre)}" placeholder="Optional extra genre or tone..." oninput="pcInput('customGenre',this.value)">
+      </div>
+      <div class="field">
+        <label>Idea Source</label>
+        <div class="chips">
+          ${[['original','Original idea'],['media','Based on existing media'],['hybrid','My idea + media research']].map(([k,lbl])=>
+            `<button class="chip ${pc.sourceMode===k?'on':''}" onclick="pcSet('sourceMode','${k}')">${lbl}</button>`
+          ).join('')}
+        </div>
+      </div>
+      ${showMedia?`
+      <div class="field">
+        <label>Media Types &amp; Specific Works</label>
+        <div class="chips">${MEDIA_OPTS.map(m=>`<button class="chip ${pc.mediaTypes.includes(m)?'on':''}" onclick="toggleChip('mediaTypes','${esc(m)}')">${esc(m)}</button>`).join('')}</div>
+        <input type="text" value="${esc(pc.mediaTitles)}" placeholder="Specific games, creepypastas, books, shows, anime..." oninput="pcInput('mediaTitles',this.value)">
+      </div>`:''}
+      <div class="field">
+        <label>Manual Idea, Rules, or Constraints</label>
+        <textarea rows="3" placeholder="Enter your own premise, key props, or visual rules..." oninput="pcInput('manualIdea',this.value)">${esc(pc.manualIdea)}</textarea>
+      </div>
+      ${S.research.length?`<div class="field"><label>Attach Saved Research Notes</label>
+        ${S.research.map(r=>`<label style="display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:4px 0"><input type="checkbox" style="margin-top:2px" ${pc.attachedResearch.includes(r.rel_path)?'checked':''} onchange="toggleResearch('${esc(r.rel_path)}')"><span>${esc(r.name)} <span class="muted">(${esc(r.title)})</span></span></label>`).join('')}
+      </div>`:''}
+      <div class="row" style="margin:10px 0 6px"><strong>Stage 1: Research &amp; Pitch Prompt</strong>
+        <button class="btn primary" onclick="copyText(el('research-prompt-box').value,'Copied research prompt')">Copy Research Prompt</button>
+      </div>
+      <textarea id="research-prompt-box" rows="7" readonly>${esc(buildResearchPrompt())}</textarea>
+    </div>
+    <div class="box">
+      <h4 style="margin:0 0 8px">2. Researched Pitch Options &amp; Edit Cards</h4>
+      <div class="chips" style="margin-bottom:10px">
+        ${S.pitches.length?S.pitches.map(p=>`<button class="chip ${p.id===S.pitchId?'on':''}" onclick="selectPitch('${p.id}')">${esc(p.title)}</button>`).join(''):'<span class="muted">No saved pitches yet. Run Stage 1 with /media-researcher or click + New Idea Card.</span>'}
+      </div>
+      ${d?`
+      <div class="box" style="background:var(--panel2);margin-bottom:12px">
+        <div class="row field"><div style="flex:1"><label>Pitch Title</label><input type="text" value="${esc(d.title)}" oninput="editPitch('title',this.value)"></div>
+          <div style="width:160px"><label>Genre</label><input type="text" value="${esc(d.genre||'')}" oninput="editPitch('genre',this.value)"></div></div>
+        <div class="field"><label>Opening Hook</label><input type="text" value="${esc(d.hook||'')}" oninput="editPitch('hook',this.value)"></div>
+        <div class="field"><label>One-Sentence Rule</label><input type="text" value="${esc(d.one_sentence_rule||'')}" oninput="editPitch('one_sentence_rule',this.value)"></div>
+        <div class="field"><label>Cause-and-Effect Beats</label><textarea rows="3" oninput="editPitch('beats',this.value)">${esc(d.beats||'')}</textarea></div>
+        <div class="row field"><div style="flex:1"><label>Payoff / Twist</label><input type="text" value="${esc(d.twist||'')}" oninput="editPitch('twist',this.value)"></div>
+          <div style="flex:1"><label>Research Note Path</label><input type="text" value="${esc(d.research_file||'')}" oninput="editPitch('research_file',this.value)"></div></div>
+        <div class="row">
+          <button class="btn ok" onclick="savePitch()">Save Pitch Changes</button>
+          ${d._unsaved?'':`<button class="btn bad" onclick="deletePitch('${d.id}')">Delete Card</button>`}
+        </div>
+      </div>`:''}
+      <div class="row" style="margin:8px 0 6px"><strong>Stage 2: Final Harness Prompt (Any AI Harness)</strong>
+        <button class="btn ok" onclick="copyText(el('final-prompt-box').value,'Copied final harness prompt')">Copy Harness Prompt</button>
+      </div>
+      <textarea id="final-prompt-box" rows="11" readonly>${esc(buildFinalPrompt())}</textarea>
+    </div>
+  </div>`;
+}
+
 function render(){
   renderRail();
-  const ep=listForTab().find(e=>e.id===S.id);
   const main=el('main');
+  if(S.tab==='creator'){main.innerHTML=renderCreatorTab();return;}
+  const ep=listForTab().find(e=>e.id===S.id);
   if(!ep){main.innerHTML='<div class="box muted">Select an episode from the left queue.</div>';return;}
   if(S.tab==='scripts') main.innerHTML=renderScriptTab(ep);
   else if(S.tab==='review') main.innerHTML=renderDailiesTab(ep);
@@ -778,7 +1126,88 @@ window.toggleSafe=()=>{
   el('btn-safe')?.classList.toggle('primary',S.safe);
 };
 window.zoomImg=u=>{el('modal-img').src=u;el('modal').style.display='flex';};
-window.copyText=async t=>{try{await navigator.clipboard.writeText(t);toast('Copied folder path');}catch{toast(t);}};
+window.copyText=async(t,msg='Copied folder path')=>{try{await navigator.clipboard.writeText(t);toast(msg);}catch{toast(t);}};
+window.copyScriptPrompt=id=>{
+  const ep=(S.data.episodes||[]).find(e=>e.id===id);if(!ep)return;
+  const open=(ep.notes||[]).filter(n=>n.kind==='script'&&n.status==='open');
+  const lines=[
+    `Read AGENTS.md and run studio.cmd src/review_app.py --inbox.`,
+    `Episode: ${ep.id} (${ep.slug}) | Script status: ${ep.script_status}`,
+    `Files: src/productions/catalog.py and studio/Roblox Studio/episodes/${ep.slug}.md`,
+    open.length?'Open script edit notes:\n'+open.map(n=>`- [${n.anchor}] ${n.text}`).join('\n'):
+      (ep.script_status==='approved'?'Script is APPROVED. Proceed to studio.cmd src/audio.py and scene build.':'Review script against /unslop and studio.cmd src/check.py.'),
+    `After changes, run studio.cmd src/check.py ${ep.id} and sync.`
+  ];
+  window.copyText(lines.join('\n'),'Copied script agent prompt');
+};
+window.copyVideoPrompt=id=>{
+  const ep=(S.data.episodes||[]).find(e=>e.id===id);if(!ep)return;
+  const open=(ep.notes||[]).filter(n=>n.kind==='video'&&n.status==='open');
+  const lines=[
+    `Read AGENTS.md and run studio.cmd src/review_app.py --inbox.`,
+    `Episode: ${ep.id} (${ep.slug}) | Review status: ${ep.review_status}`,
+    open.length?'Fix these timestamped video retakes:\n'+open.map(n=>`- [${n.anchor}] ${n.text}`).join('\n'):'No open video retake notes logged.',
+    `Keep Roblox block arms only. Verify preview storyboard, render TikTok.mp4, run FFmpeg check, and leave in review/ for Dailies Review.`
+  ];
+  window.copyText(lines.join('\n'),'Copied dailies agent prompt');
+};
+window.pcSet=(k,v)=>{S.pc[k]=v;render();};
+window.pcInput=(k,v)=>{
+  S.pc[k]=v;
+  const r=el('research-prompt-box'),f=el('final-prompt-box');
+  if(r)r.value=buildResearchPrompt();
+  if(f)f.value=buildFinalPrompt();
+};
+window.toggleChip=(k,v)=>{
+  const arr=S.pc[k], i=arr.indexOf(v);
+  if(i>=0)arr.splice(i,1);else arr.push(v);
+  render();
+};
+window.toggleResearch=p=>{
+  const arr=S.pc.attachedResearch, i=arr.indexOf(p);
+  if(i>=0)arr.splice(i,1);else arr.push(p);
+  render();
+};
+window.selectPitch=pid=>{
+  S.pitchId=pid;
+  const found=S.pitches.find(p=>p.id===pid);
+  S.pc.draftPitch=found?{...found}:null;
+  render();
+};
+window.editPitch=(k,v)=>{
+  if(!S.pc.draftPitch)return;
+  S.pc.draftPitch[k]=v;
+  const f=el('final-prompt-box');
+  if(f)f.value=buildFinalPrompt();
+};
+window.newPitchCard=()=>{
+  const pc=S.pc, starter=pc.starter==='Custom...'?(pc.customStarter.trim()||'In this town,'):pc.starter;
+  const hook=pc.premise.trim()?`${starter} ${pc.premise.trim()}`:`${starter} ...`;
+  S.pitchId='new-draft';
+  S.pc.draftPitch={
+    id:'',title:pc.premise.trim()?pc.premise.trim().slice(0,40):'New Episode Concept',
+    hook,genre:[...pc.genres,...(pc.customGenre.trim()?[pc.customGenre.trim()]:[])].join(', '),
+    source_mode:pc.sourceMode,media_refs:pc.mediaTitles,
+    one_sentence_rule:hook,beats:'',twist:'',research_file:pc.attachedResearch[0]||'',notes:pc.manualIdea,_unsaved:true
+  };
+  render();
+};
+window.savePitch=async()=>{
+  if(!S.pc.draftPitch)return;
+  try{
+    const res=await api('/api/pitches',S.pc.draftPitch);
+    S.pitchId=res.pitch.id;S.pc.draftPitch={...res.pitch};
+    toast('Saved pitch card to work/pitch-options.json');
+    await load(true);
+  }catch(e){toast(e.message,true);}
+};
+window.deletePitch=async pid=>{
+  try{
+    await api(`/api/pitches/${pid}/delete`,{});
+    toast('Deleted pitch card');S.pitchId=null;S.pc.draftPitch=null;
+    await load(false);
+  }catch(e){toast(e.message,true);}
+};
 window.pinTime=()=>{const v=el('vid');if(v){S.sec=v.currentTime||0;}const inp=el('retake-sec');if(inp)inp.value=S.sec.toFixed(2);el('video-note')?.focus();};
 
 window.decideScript=async(id,decision)=>{
@@ -931,6 +1360,17 @@ class ReviewHandler(BaseHTTPRequestHandler):
             with _STATE_LOCK:
                 self._send_json(200, build_snapshot())
             return
+        if route == '/api/inbox':
+            with _STATE_LOCK:
+                self._send_json(200, build_inbox())
+            return
+        if route == '/api/research':
+            self._send_json(200, {'research': _list_research()})
+            return
+        if route == '/api/pitches':
+            with _STATE_LOCK:
+                self._send_json(200, {'pitches': _load_pitches()})
+            return
         if route.startswith('/media/'):
             parts = route[len('/media/'):].split('/', 2)
             if len(parts) != 3:
@@ -974,6 +1414,11 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 elif route.startswith('/api/episode/') and route.endswith('/restore'):
                     ep_id = route[len('/api/episode/'):-len('/restore')].strip('/')
                     status, payload = handle_restore(ep_id, body)
+                elif route == '/api/pitches':
+                    status, payload = handle_upsert_pitch(body)
+                elif route.startswith('/api/pitches/') and route.endswith('/delete'):
+                    pid = route[len('/api/pitches/'):-len('/delete')].strip('/')
+                    status, payload = handle_delete_pitch(pid)
                 elif route.startswith('/api/notes/') and route.endswith('/toggle'):
                     inner = route[len('/api/notes/'):-len('/toggle')].strip('/').split('/', 1)
                     if len(inner) != 2:
@@ -1001,9 +1446,15 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--port', type=int, default=8765, help='Port on 127.0.0.1 (0 picks a free port)')
     cli.add_argument('--no-browser', action='store_true', help='Do not open browser automatically')
+    cli.add_argument('--inbox', action='store_true', help='Print actionable agent inbox and exit')
+    cli.add_argument('--json', action='store_true', help='Output JSON when combined with --inbox')
     args = cli.parse_args()
-    httpd = serve(port=args.port, open_browser=not args.no_browser)
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        httpd.shutdown()
+    if args.inbox:
+        inbox = build_inbox()
+        print(json.dumps(inbox, indent=2) if args.json else format_inbox(inbox))
+    else:
+        httpd = serve(port=args.port, open_browser=not args.no_browser)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            httpd.shutdown()
