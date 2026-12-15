@@ -61,3 +61,7 @@ def review_dir(story):
 
 def publish_dir(story):
     return Path('ready-to-publish') / get_episode(story).slug
+
+
+def published_dir(story):
+    return Path('published-videos') / get_episode(story).slug

@@ -218,15 +218,22 @@ def _episode_payload(ep) -> dict:
     issues = unslop_lint(ep.script)
     rev_dir = stories.review_dir(ep.id)
     pub_dir = stories.publish_dir(ep.id)
+    done_dir = stories.published_dir(ep.id)
     rev_manifest = publish._read_manifest(rev_dir)
     pub_manifest = publish._read_manifest(pub_dir)
+    done_manifest = publish._read_manifest(done_dir)
     stale_sources = publish._is_stale(ep, rev_manifest) if rev_manifest else []
     rev_files = _collect_bucket_files(rev_dir, 'review', ep.slug)
     pub_files = _collect_bucket_files(pub_dir, 'ready-to-publish', ep.slug)
+    done_files = _collect_bucket_files(done_dir, 'published-videos', ep.slug)
     pub_hashes_ok, pub_hash_errors = _verify_manifest_hashes(pub_dir, pub_manifest) if pub_manifest else (False, [])
 
     has_review_media = any(k in rev_files for k in ('tiktok', 'scored', 'storyboard', 'thumbnail'))
     has_pub_media = any(k in pub_files for k in ('tiktok', 'scored'))
+    done_has_mp4 = any(k in done_files for k in ('tiktok', 'scored'))
+    is_published = bool(done_manifest is not None or done_has_mp4)
+    done_media_bytes = sum(p.stat().st_size for p in done_dir.glob('*.mp4') if p.is_file()) if done_dir.is_dir() else 0
+    done_total_bytes = sum(p.stat().st_size for p in done_dir.rglob('*') if p.is_file()) if done_dir.is_dir() else 0
 
     review_status = fm.get('review_status', 'wfa')
     if stale_sources and review_status == 'approved':
@@ -268,6 +275,15 @@ def _episode_payload(ep) -> dict:
         'ready_folder': str(pub_dir.resolve()),
         'ready_hashes_ok': pub_hashes_ok,
         'ready_hash_errors': pub_hash_errors,
+        'is_published': is_published,
+        'published_at': done_manifest.get('published_at') if done_manifest else None,
+        'published_url': (done_manifest.get('tiktok_url') or '') if done_manifest else '',
+        'published_folder': str(done_dir.resolve()),
+        'published_files': done_files,
+        'published_has_mp4': done_has_mp4,
+        'published_media_purged': bool(done_manifest.get('media_purged')) if done_manifest else False,
+        'published_media_bytes': done_media_bytes,
+        'published_total_bytes': done_total_bytes,
         'scrapped_archives': scrapped_archives,
         'is_scrapped': is_scrapped,
     }
@@ -296,7 +312,7 @@ def build_inbox() -> dict:
                 'scrapped_archives': ep['scrapped_archives'],
             })
             continue
-        if ep['script_status'] == 'approved' and not ep['has_ready']:
+        if ep['script_status'] == 'approved' and not ep['has_ready'] and not ep['is_published']:
             scripts_approved.append({
                 'id': ep['id'],
                 'slug': ep['slug'],
@@ -602,13 +618,43 @@ def handle_video_approve(ep_id: str, body: dict) -> tuple[int, dict]:
     return 200, {'ok': True, 'episode': _episode_payload(ep)}
 
 
+def handle_video_publish(ep_id: str, body: dict) -> tuple[int, dict]:
+    ep = stories.get_episode(ep_id)
+    clean_review = bool(body.get('clean_review', False))
+    url = str(body.get('url', '')).strip()
+    try:
+        publish.mark_published(ep_id, clean_review=clean_review, url=url)
+    except (FileNotFoundError, RuntimeError, OSError) as exc:
+        return _json_error(409, str(exc))
+    note_msg = f'Moved to published-videos/{ep.slug}' + (f' ({url})' if url else '')
+    _append_note(ep.slug, 'publish', 'Published', note_msg)
+    return 200, {'ok': True, 'episode': _episode_payload(ep)}
+
+
+def handle_video_purge(ep_id: str, body: dict) -> tuple[int, dict]:
+    ep = stories.get_episode(ep_id)
+    clean_review = bool(body.get('clean_review', True))
+    clean_audio = bool(body.get('clean_audio', False))
+    try:
+        res = publish.purge_published_media(ep_id, clean_review=clean_review, clean_audio=clean_audio)
+    except (FileNotFoundError, OSError) as exc:
+        return _json_error(409, str(exc))
+    _append_note(ep.slug, 'publish', 'Storage Cleanup', f'Freed {res["freed_bytes"]} bytes of local media.')
+    return 200, {'ok': True, 'freed_bytes': res['freed_bytes'], 'deleted': res['deleted'], 'episode': _episode_payload(ep)}
+
+
 def _resolve_media_path(bucket: str, slug: str, filename: str) -> Path | None:
-    if bucket not in ('review', 'ready-to-publish'):
+    if bucket not in ('review', 'ready-to-publish', 'published-videos'):
         return None
     base = Path(bucket)
     for ep in stories.EPISODES.values():
         if ep.slug == slug:
-            dir_fn = stories.review_dir if bucket == 'review' else stories.publish_dir
+            if bucket == 'review':
+                dir_fn = stories.review_dir
+            elif bucket == 'ready-to-publish':
+                dir_fn = stories.publish_dir
+            else:
+                dir_fn = stories.published_dir
             base = dir_fn(ep.id).parent
             break
     root = base.resolve()
@@ -686,7 +732,7 @@ header{
   max-width:100%;
 }
 header .actions{flex-wrap:nowrap;flex-shrink:0}
-@media(max-width:1200px){
+@media(max-width:1320px){
   header{flex-wrap:wrap;row-gap:10px}
   .tabs{order:3;width:100%}
 }
@@ -927,6 +973,7 @@ pre.upload-pre{
     <button class="tab active" data-tab="scripts">Script Review <span class="badge" id="cnt-scripts">0</span></button>
     <button class="tab" data-tab="review">Dailies Review <span class="badge" id="cnt-review">0</span></button>
     <button class="tab" data-tab="ready">Ready to Publish <span class="badge" id="cnt-ready">0</span></button>
+    <button class="tab" data-tab="published">Published <span class="badge" id="cnt-published">0</span></button>
     <button class="tab" data-tab="scrapped">Scrapped <span class="badge" id="cnt-scrapped">0</span></button>
     <button class="tab" data-tab="creator">Prompt Creator <span class="badge" id="cnt-creator">0</span></button>
   </nav>
@@ -972,12 +1019,19 @@ function listForTab(){
   const all=S.data.episodes||[];
   if(S.tab==='review') return all.filter(e=>e.has_review && e.review_status!=='scrapped');
   if(S.tab==='ready') return all.filter(e=>e.has_ready);
+  if(S.tab==='published') return all.filter(e=>e.is_published);
   if(S.tab==='scrapped') return all.filter(e=>e.is_scrapped);
   if(S.tab==='creator') return [];
   return all.filter(e=>e.script_status!=='scrapped');
 }
 function pill(cls,txt){return `<span class="pill ${cls}">${txt}</span>`;}
 function fmtSec(s){const m=Math.floor(s/60),r=(s%60).toFixed(2).padStart(5,'0');return `${String(m).padStart(2,'0')}:${r}`;}
+function fmtBytes(b){
+  if(!b||b<=0)return '0 B';
+  const u=['B','KB','MB','GB'];let i=0,n=b;
+  while(n>=1024&&i<u.length-1){n/=1024;i++;}
+  return `${n.toFixed(i?1:0)} ${u[i]}`;
+}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function updateTc(){const tc=el('vid-tc');if(tc)tc.textContent=fmtSec(S.sec);}
 
@@ -994,6 +1048,7 @@ async function load(keepId=true){
   el('cnt-scripts').textContent=all.filter(e=>e.script_status!=='scrapped').length;
   el('cnt-review').textContent=all.filter(e=>e.has_review && e.review_status!=='scrapped').length;
   el('cnt-ready').textContent=all.filter(e=>e.has_ready).length;
+  el('cnt-published').textContent=all.filter(e=>e.is_published).length;
   el('cnt-scrapped').textContent=all.filter(e=>e.is_scrapped).length;
   el('cnt-creator').textContent=S.pitches.length;
   const list=listForTab();
@@ -1015,16 +1070,22 @@ function renderRail(){
     return;
   }
   const list=listForTab();
-  const labels={scripts:'Scripts Queue',review:'Dailies Queue',ready:'Approved Cuts',scrapped:'Scrapped Archive'};
+  const labels={scripts:'Scripts Queue',review:'Dailies Queue',ready:'Approved Cuts',published:'Published Archive',scrapped:'Scrapped Archive'};
   const head=`<div class="rail-head"><span>${labels[S.tab]||'Episodes'}</span><span>${list.length}</span></div>`;
   if(!list.length){rail.innerHTML=head+'<div class="muted" style="padding:8px 4px">No items in this queue yet.</div>';return;}
   rail.innerHTML=head+list.map(ep=>{
-    const st=S.tab==='scripts'?ep.script_status:(S.tab==='review'?ep.review_status:(S.tab==='scrapped'?'retake':'approved'));
-    const lbl=st==='retake'?'Needs Edits':(st==='scrapped'?'Scrapped':(st==='wfa'?'Waiting':'Approved'));
+    let st='approved', lbl='Approved';
+    if(S.tab==='scripts'){st=ep.script_status;lbl=st==='retake'?'Needs Edits':(st==='wfa'?'Waiting':'Approved');}
+    else if(S.tab==='review'){st=ep.review_status;lbl=st==='retake'?'Needs Edits':(st==='wfa'?'Waiting':'Approved');}
+    else if(S.tab==='published'){st=ep.published_has_mp4?'approved':'info';lbl=ep.published_has_mp4?'Backup Ready':'Cloud Only';}
+    else if(S.tab==='scrapped'){st='retake';lbl='Scrapped';}
     const stale=(S.tab==='scripts'&&ep.script_stale)||(S.tab==='review'&&ep.stale_sources.length);
+    const meta=S.tab==='published'
+      ?(ep.published_has_mp4?`${ep.duration}s | ${fmtBytes(ep.published_media_bytes)} local`:`${ep.duration}s | Cloud hosted`)
+      :`${ep.duration}s | ${ep.wpm} WPM | ${ep.voice}`;
     return `<button type="button" class="card-item ${ep.id===S.id?'active':''}" onclick="selectEp('${ep.id}')">
-      <div class="row"><span class="card-title">${esc(ep.slug)}</span>${pill(st==='scrapped'?'retake':st,lbl)}</div>
-      <div class="row mono-meta"><span>${ep.duration}s | ${ep.wpm} WPM | ${ep.voice}</span>${stale?pill('stale','Stale'):''}</div>
+      <div class="row"><span class="card-title">${esc(ep.slug)}</span>${pill(st,lbl)}</div>
+      <div class="row mono-meta"><span>${meta}</span>${stale?pill('stale','Stale'):''}</div>
     </button>`;
   }).join('');
 }
@@ -1196,7 +1257,70 @@ function renderReadyTab(ep){
         </div>
       </div>
       <div class="box">
+        <div class="row" style="margin-bottom:8px"><h4 class="section-h">Mark as Published</h4><span class="muted">Moves files to published-videos/</span></div>
+        <div class="field"><label>TikTok URL (optional)</label><input type="text" id="pub-url" placeholder="https://www.tiktok.com/@.../video/..."></div>
+        <div class="row">
+          <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="pub-clean-review"> Also remove duplicate copy in review/</label>
+          <button class="btn primary" onclick="markPublished('${ep.id}')">Mark as Published</button>
+        </div>
+      </div>
+      <div class="box">
         <div class="row" style="margin-bottom:8px"><h4 class="section-h">Upload Caption &amp; Notes</h4><button class="btn ghost" onclick="copyText(el('upload-txt-pre').textContent,'Copied upload caption')">Copy Text</button></div>
+        <pre class="upload-pre" id="upload-txt-pre">${esc(f.upload_text||'No tiktok-upload.txt')}</pre>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderPublishedTab(ep){
+  const f=ep.published_files||{};
+  const vUrl=(f.tiktok&&f.tiktok.url)||(f.scored&&f.scored.url)||'';
+  return `
+  <div class="toolbar">
+    <div class="actions">
+      <span class="title-lg">${esc(ep.slug)}</span>
+      ${ep.published_at?`<span class="mono-meta">Published ${esc(ep.published_at)}</span>`:''}
+      ${ep.published_has_mp4?pill('approved',`Local MP4 · ${fmtBytes(ep.published_media_bytes)}`):pill('info','Cloud Only · Local MP4 Cleared')}
+    </div>
+    <div class="actions">
+      ${ep.published_url?`<a class="btn ghost" href="${esc(ep.published_url)}" target="_blank" rel="noopener">Open TikTok URL</a>`:''}
+      <button class="btn primary" onclick="copyText('${esc(ep.published_folder)}')">Copy Folder Path</button>
+    </div>
+  </div>
+  <div class="split">
+    <div class="box">
+      ${vUrl
+        ?`<div class="player-wrap"><video id="vid" controls playsinline preload="metadata" src="${vUrl}"></video></div>`
+        :`<div class="subpanel" style="text-align:center;padding:24px 16px">
+            <div class="pill info" style="margin-bottom:10px">Cloud Archived</div>
+            <div style="font-weight:600;margin-bottom:6px">Local MP4 files cleared</div>
+            <div class="muted">TikTok holds your video. Manifest and upload receipt remain saved locally.</div>
+          </div>`}
+    </div>
+    <div class="stacked">
+      <div class="box">
+        <div class="row" style="margin-bottom:8px">
+          <h4 class="section-h">Google Drive Backup &amp; Storage Cleanup</h4>
+          <span class="mono-meta">${ep.published_has_mp4?`${fmtBytes(ep.published_media_bytes)} MP4 + receipts`:'0 B MP4 · Receipts kept'}</span>
+        </div>
+        <div class="muted" style="margin-bottom:10px">Copy the <code class="mono-meta">published-videos/${esc(ep.slug)}</code> folder to Google Drive if you want an offline backup, or clear heavy local MP4s once uploaded to TikTok.</div>
+        <div class="row" style="margin-bottom:10px">
+          <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="purge-review" ${ep.has_review?'checked':''}> Also delete duplicate review/ folder</label>
+          <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="purge-audio"> Also clear work/audio/ cache</label>
+        </div>
+        <div class="actions">
+          <button class="btn ghost" onclick="copyText('${esc(ep.published_folder)}')">Copy published-videos Path</button>
+          <button class="btn bad" onclick="purgePublished('${ep.id}',${ep.published_media_bytes})" ${ep.published_has_mp4||ep.has_review?'':'disabled'}>Delete Local Media</button>
+        </div>
+      </div>
+      <div class="box">
+        <div class="thumb-grid">
+          <div><h4 class="section-h" style="margin-bottom:8px">Cover Thumbnail</h4>${f.thumbnail?`<div class="thumb-box"><img src="${f.thumbnail.url}" onclick="zoomImg('${f.thumbnail.url}')" style="cursor:zoom-in" alt="Cover"></div>`:'<div class="muted">No thumbnail.png</div>'}</div>
+          <div><h4 class="section-h" style="margin-bottom:8px">Storyboard</h4>${f.storyboard?`<img class="board-img" src="${f.storyboard.url}" onclick="zoomImg('${f.storyboard.url}')" alt="Storyboard">`:'<div class="muted">No storyboard.jpg</div>'}</div>
+        </div>
+      </div>
+      <div class="box">
+        <div class="row" style="margin-bottom:8px"><h4 class="section-h">Upload Caption &amp; Receipt</h4><button class="btn ghost" onclick="copyText(el('upload-txt-pre').textContent,'Copied upload caption')">Copy Text</button></div>
         <pre class="upload-pre" id="upload-txt-pre">${esc(f.upload_text||'No tiktok-upload.txt')}</pre>
       </div>
     </div>
@@ -1396,6 +1520,7 @@ function render(){
   if(!ep){main.innerHTML='<div class="box muted">Select an item from the left queue, or switch tabs above to inspect another stage.</div>';return;}
   if(S.tab==='scripts') main.innerHTML=renderScriptTab(ep);
   else if(S.tab==='review') main.innerHTML=renderDailiesTab(ep);
+  else if(S.tab==='published') main.innerHTML=renderPublishedTab(ep);
   else if(S.tab==='scrapped') main.innerHTML=renderScrappedTab(ep);
   else main.innerHTML=renderReadyTab(ep);
 }
@@ -1542,6 +1667,25 @@ window.scrapVideo=async(id,withScript)=>{
 };
 window.restoreEp=async id=>{
   try{await api(`/api/episode/${id}/restore`,{restore_video:true,restore_script:true});toast('Restored to active queue');await load(false);}
+  catch(e){toast(e.message,true);}
+};
+async function releaseVideoLock(){
+  const v=el('vid');
+  if(v){v.pause();v.removeAttribute('src');v.load();await new Promise(r=>setTimeout(r,80));}
+}
+window.markPublished=async id=>{
+  const url=el('pub-url')?.value||'';
+  const clean_review=Boolean(el('pub-clean-review')?.checked);
+  await releaseVideoLock();
+  try{await api(`/api/video/${id}/publish`,{url,clean_review});toast('Moved to published-videos/');await load(false);}
+  catch(e){toast(e.message,true);}
+};
+window.purgePublished=async(id,mp4Bytes)=>{
+  const clean_review=Boolean(el('purge-review')?.checked);
+  const clean_audio=Boolean(el('purge-audio')?.checked);
+  if(!confirm(`Delete local MP4 files (${fmtBytes(mp4Bytes)} + selected caches)?\n\nmanifest.json, tiktok-upload.txt, and Obsidian status ("published") will remain intact.`))return;
+  await releaseVideoLock();
+  try{const res=await api(`/api/video/${id}/purge-media`,{clean_review,clean_audio});toast(`Freed ${fmtBytes(res.freed_bytes)} of local storage`);await load(true);}
   catch(e){toast(e.message,true);}
 };
 
@@ -1709,6 +1853,12 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 elif route.startswith('/api/video/') and route.endswith('/approve'):
                     ep_id = route[len('/api/video/'):-len('/approve')].strip('/')
                     status, payload = handle_video_approve(ep_id, body)
+                elif route.startswith('/api/video/') and route.endswith('/publish'):
+                    ep_id = route[len('/api/video/'):-len('/publish')].strip('/')
+                    status, payload = handle_video_publish(ep_id, body)
+                elif route.startswith('/api/video/') and route.endswith('/purge-media'):
+                    ep_id = route[len('/api/video/'):-len('/purge-media')].strip('/')
+                    status, payload = handle_video_purge(ep_id, body)
                 elif route.startswith('/api/video/') and route.endswith('/scrap'):
                     ep_id = route[len('/api/video/'):-len('/scrap')].strip('/')
                     status, payload = handle_video_scrap(ep_id, body)

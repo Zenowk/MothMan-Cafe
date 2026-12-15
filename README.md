@@ -46,7 +46,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 - `studio/Roblox Studio/`: Optional local Obsidian vault tracking episode notes, series bibles, research, and QA logs.
 - `STATUS.md`: Auto-updated episode status table and manual session handoff notes.
 - `work/`: Cached TTS takes, mixed WAV stems, and `captions.json`.
-- `review/` and `ready-to-publish/`: Rendered `TikTok.mp4`, `Scored.mp4`, `storyboard.jpg`, `thumbnail.png`, `manifest.json`, and `tiktok-upload.txt`.
+- `review/`, `ready-to-publish/`, and `published-videos/`: Rendered `TikTok.mp4`, `Scored.mp4`, `storyboard.jpg`, `thumbnail.png`, `manifest.json`, and `tiktok-upload.txt` (with optional post-upload MP4 cleanup in `published-videos/`).
 
 ## Tools and AI workflow
 
@@ -111,9 +111,11 @@ studio.cmd src/publish.py list
 Open-Review-App.cmd
 studio.cmd src/review_app.py --inbox
 studio.cmd src/publish.py approve ID --cut tiktok --copy
+studio.cmd src/publish.py published ID
+studio.cmd src/publish.py purge ID
 ```
 
-Approval verifies source timestamps and SHA-256 hashes before staging `TikTok.mp4` (or `Scored.mp4`), `storyboard.jpg`, `manifest.json`, and `tiktok-upload.txt` inside `ready-to-publish/<slug>/`. Uploading to Drive or TikTok stays manual.
+Approval verifies source timestamps and SHA-256 hashes before staging `TikTok.mp4` (or `Scored.mp4`), `storyboard.jpg`, `manifest.json`, and `tiktok-upload.txt` inside `ready-to-publish/<slug>/`. Once uploaded to TikTok, marking an episode **published** moves it into `published-videos/<slug>/` for optional Drive backup and lets you delete heavy local MP4s while keeping metadata receipts. Uploading to Drive or TikTok stays manual.
 
 ## Prompts for your AI agent
 

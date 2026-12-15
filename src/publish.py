@@ -8,7 +8,7 @@ import re
 import shutil
 import sys
 
-from stories import CATALOG, EPISODES, Episode, get_episode, publish_dir, review_dir
+from stories import CATALOG, EPISODES, Episode, audio_dir, get_episode, publish_dir, published_dir, review_dir
 
 VAULT_ROOT = Path('studio/Roblox Studio')
 EPISODE_NOTES_DIR = VAULT_ROOT / 'episodes'
@@ -130,16 +130,22 @@ def _episode_rows() -> list[dict[str, str]]:
         seen_slugs.add(ep.slug)
         rev = review_dir(ep_id)
         pub = publish_dir(ep_id)
+        done = published_dir(ep_id)
         rev_m = _read_manifest(rev)
         pub_m = _read_manifest(pub)
+        done_m = _read_manifest(done)
         cuts = []
-        for folder in (pub, rev):
+        for folder in (pub, done, rev):
             for name in ('TikTok.mp4', 'Scored.mp4'):
                 if (folder / name).exists() and name not in cuts:
                     cuts.append(name)
 
         if pub_m and any((pub / name).exists() for name in ('TikTok.mp4', 'Scored.mp4')):
             stage = 'ready-to-publish'
+        elif done_m:
+            stage = 'published'
+            if not any((done / name).exists() for name in ('TikTok.mp4', 'Scored.mp4')) and not cuts:
+                cuts = ['cloud only (purged)']
         elif rev_m and _is_stale(ep, rev_m):
             stage = 'stale'
         elif any((rev / name).exists() for name in ('TikTok.mp4', 'Scored.mp4', 'storyboard.jpg')):
@@ -183,6 +189,8 @@ def sync_vault() -> None:
         stage = row['stage']
         if stage == 'ready-to-publish':
             _update_note_frontmatter(row['slug'], {'status': 'ready-to-publish'})
+        elif stage == 'published':
+            _update_note_frontmatter(row['slug'], {'status': 'published'})
         elif stage in ('in-review', 'stale'):
             _update_note_frontmatter(row['slug'], {'status': 'review'})
 
@@ -298,6 +306,90 @@ def approve(story: str, cut: str, copy_mode: bool, force: bool) -> None:
     print(f'Approved {ep.slug} -> {pub} ({", ".join(wanted)}, {pub_manifest["mode"]})')
 
 
+def mark_published(story: str, clean_review: bool = False, url: str = '') -> Path:
+    """Move an approved ready-to-publish episode into published-videos/."""
+    ep = get_episode(story)
+    pub = publish_dir(story)
+    pub_m = _read_manifest(pub)
+    if pub_m is None or not any((pub / name).is_file() for name in ('TikTok.mp4', 'Scored.mp4')):
+        raise FileNotFoundError(f'No approved MP4 found in {pub}. Approve into ready-to-publish/ first.')
+
+    done = published_dir(story)
+    done.mkdir(parents=True, exist_ok=True)
+    for item in list(pub.iterdir()):
+        dst = done / item.name
+        if dst.is_file() or dst.is_symlink():
+            dst.unlink()
+        elif dst.is_dir():
+            shutil.rmtree(dst)
+        shutil.move(str(item), str(dst))
+    shutil.rmtree(pub, ignore_errors=True)
+
+    published_at = _now_iso()
+    clean_url = url.strip()
+    done_manifest = dict(pub_m)
+    done_manifest['status'] = 'published'
+    done_manifest['published_at'] = published_at
+    done_manifest['tiktok_url'] = clean_url
+    done_manifest['media_purged'] = False
+    (done / 'manifest.json').write_text(json.dumps(done_manifest, indent=2) + '\n', encoding='utf-8')
+
+    if clean_review:
+        rev = review_dir(story)
+        if rev.is_dir():
+            shutil.rmtree(rev)
+
+    fm_updates = {'status': 'published', 'published_at': published_at}
+    if clean_url:
+        fm_updates['tiktok_url'] = clean_url
+    _update_note_frontmatter(ep.slug, fm_updates)
+    sync_vault()
+    print(f'Published {ep.slug} -> {done}')
+    return done
+
+
+def purge_published_media(story: str, clean_review: bool = True, clean_audio: bool = False) -> dict:
+    """Delete heavy MP4 (and optional review/audio caches) while keeping published metadata receipts."""
+    ep = get_episode(story)
+    done = published_dir(story)
+    done_m = _read_manifest(done)
+    if done_m is None:
+        raise FileNotFoundError(f'Missing {done / "manifest.json"}. Mark episode as published first.')
+
+    total_freed = 0
+    deleted: list[str] = []
+    for mp4 in sorted(done.glob('*.mp4')):
+        if mp4.is_file():
+            total_freed += mp4.stat().st_size
+            mp4.unlink()
+            deleted.append(f'published-videos/{ep.slug}/{mp4.name}')
+
+    if clean_review:
+        rev = review_dir(story)
+        if rev.is_dir():
+            rev_bytes = sum(p.stat().st_size for p in rev.rglob('*') if p.is_file())
+            shutil.rmtree(rev)
+            total_freed += rev_bytes
+            deleted.append(f'review/{ep.slug}/')
+
+    if clean_audio:
+        aud = audio_dir(story)
+        if aud.is_dir():
+            aud_bytes = sum(p.stat().st_size for p in aud.rglob('*') if p.is_file())
+            shutil.rmtree(aud)
+            total_freed += aud_bytes
+            deleted.append(f'work/audio/{ep.id}/')
+
+    purged_at = _now_iso()
+    done_m['media_purged'] = True
+    done_m['media_purged_at'] = purged_at
+    done_m['freed_bytes'] = int(done_m.get('freed_bytes', 0)) + total_freed
+    (done / 'manifest.json').write_text(json.dumps(done_m, indent=2) + '\n', encoding='utf-8')
+    sync_vault()
+    print(f'Purged local media for {ep.slug}: freed {total_freed} bytes')
+    return {'freed_bytes': total_freed, 'deleted': deleted}
+
+
 def cmd_list() -> None:
     rows = _episode_rows()
     if not rows:
@@ -322,6 +414,16 @@ def main() -> int:
     app_p.add_argument('--copy', action='store_true', help='Copy instead of moving out of review/')
     app_p.add_argument('--force', action='store_true', help='Allow approval even if source files are newer than render')
 
+    pub_p = sub.add_parser('published', help='Move approved episode from ready-to-publish/ to published-videos/')
+    pub_p.add_argument('story', help='Registered story ID')
+    pub_p.add_argument('--clean-review', action='store_true', help='Also remove duplicate review/<slug>/ copy')
+    pub_p.add_argument('--url', default='', help='Optional TikTok video URL')
+
+    purge_p = sub.add_parser('purge', help='Delete heavy local MP4 files for a published episode while keeping receipts')
+    purge_p.add_argument('story', help='Registered story ID')
+    purge_p.add_argument('--keep-review', action='store_true', help='Keep duplicate review/<slug>/ copy')
+    purge_p.add_argument('--clean-audio', action='store_true', help='Also delete work/audio/<id>/ cache')
+
     args = parser.parse_args()
     try:
         if args.cmd == 'list':
@@ -334,6 +436,10 @@ def main() -> int:
             print(f'Recorded {path}')
         elif args.cmd == 'approve':
             approve(args.story, args.cut, args.copy, args.force)
+        elif args.cmd == 'published':
+            mark_published(args.story, clean_review=args.clean_review, url=args.url)
+        elif args.cmd == 'purge':
+            purge_published_media(args.story, clean_review=not args.keep_review, clean_audio=args.clean_audio)
     except Exception as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 1
