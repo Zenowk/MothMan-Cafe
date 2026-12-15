@@ -8,6 +8,7 @@ import json
 import mimetypes
 from pathlib import Path
 import re
+import shutil
 import threading
 from urllib.parse import unquote
 import webbrowser
@@ -17,6 +18,7 @@ import publish
 import stories
 
 NOTES_DIR = Path('work/review-notes')
+SCRAPPED_DIR = Path('work/scrapped')
 REVIEW_BLOCK_START = '<!-- REVIEW_NOTES_START -->'
 REVIEW_BLOCK_END = '<!-- REVIEW_NOTES_END -->'
 _STATE_LOCK = threading.Lock()
@@ -222,6 +224,8 @@ def _episode_payload(ep) -> dict:
     review_status = fm.get('review_status', 'wfa')
     if stale_sources and review_status == 'approved':
         review_status = 'wfa'
+    scrapped_archives = sorted(p.name for p in SCRAPPED_DIR.glob(f'{ep.slug}-*')) if SCRAPPED_DIR.is_dir() else []
+    is_scrapped = script_status == 'scrapped' or review_status == 'scrapped' or bool(scrapped_archives)
 
     return {
         'id': ep.id,
@@ -257,6 +261,8 @@ def _episode_payload(ep) -> dict:
         'ready_folder': str(pub_dir.resolve()),
         'ready_hashes_ok': pub_hashes_ok,
         'ready_hash_errors': pub_hash_errors,
+        'scrapped_archives': scrapped_archives,
+        'is_scrapped': is_scrapped,
     }
 
 
@@ -272,7 +278,7 @@ def _json_error(status: int, message: str, **extra) -> tuple[int, dict]:
 def handle_script_decision(ep_id: str, body: dict) -> tuple[int, dict]:
     ep = stories.get_episode(ep_id)
     decision = body.get('decision', '').strip().lower()
-    if decision not in ('approved', 'retake', 'wfa'):
+    if decision not in ('approved', 'retake', 'wfa', 'scrapped'):
         return _json_error(400, f'Unsupported script decision: {decision!r}')
 
     allow_warnings = bool(body.get('allow_warnings', False))
@@ -293,19 +299,87 @@ def handle_script_decision(ep_id: str, body: dict) -> tuple[int, dict]:
 
     note_text = str(body.get('note', '')).strip()
     cue_index = body.get('cue_index')
-    if note_text:
+    if decision == 'scrapped' or note_text:
         if isinstance(cue_index, int) and 0 <= cue_index < len(ep.script):
             cue_sec = round(float(ep.script[cue_index][0]), 2)
             anchor = f'Cue #{cue_index + 1} ({cue_sec:.2f}s)'
+        elif decision == 'scrapped':
+            anchor = 'Scrapped'
+            cue_index = None
         else:
             anchor = 'Script'
             cue_index = None
-        _append_note(ep.slug, 'script', anchor, note_text, cue_index=cue_index)
+        msg = f'Scrapped script: {note_text}' if decision == 'scrapped' and note_text else (
+            'Scrapped script.' if decision == 'scrapped' else note_text
+        )
+        _append_note(ep.slug, 'script', anchor, msg, cue_index=cue_index)
 
     updates = {'script_status': decision}
     if decision == 'approved':
         updates['script_sha256'] = script_sha256(ep.script)
+    elif decision == 'scrapped':
+        updates['status'] = 'scrapped'
     publish._update_note_frontmatter(ep.slug, updates)
+    publish.sync_vault()
+    return 200, {'ok': True, 'episode': _episode_payload(ep)}
+
+
+def handle_video_scrap(ep_id: str, body: dict) -> tuple[int, dict]:
+    ep = stories.get_episode(ep_id)
+    reason = str(body.get('reason', '')).strip()
+    scrap_script = bool(body.get('scrap_script', False))
+    rev_dir = stories.review_dir(ep_id)
+    archived_name = ''
+    if rev_dir.is_dir() and any(rev_dir.iterdir()):
+        SCRAPPED_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+        dest = SCRAPPED_DIR / f'{ep.slug}-{stamp}'
+        suffix = 2
+        while dest.exists():
+            dest = SCRAPPED_DIR / f'{ep.slug}-{stamp}-{suffix}'
+            suffix += 1
+        shutil.move(str(rev_dir), str(dest))
+        archived_name = dest.name
+
+    updates = {'review_status': 'scrapped'}
+    if scrap_script:
+        updates['script_status'] = 'scrapped'
+        updates['status'] = 'scrapped'
+    msg = reason or ('Scrapped video cut and script.' if scrap_script else 'Scrapped video cut.')
+    if archived_name:
+        msg = f'{msg} (archived {archived_name})'
+    _append_note(ep.slug, 'video', 'Scrapped', msg)
+    publish._update_note_frontmatter(ep.slug, updates)
+    publish.sync_vault()
+    return 200, {'ok': True, 'episode': _episode_payload(ep)}
+
+
+def handle_restore(ep_id: str, body: dict) -> tuple[int, dict]:
+    ep = stories.get_episode(ep_id)
+    restore_video = bool(body.get('restore_video', True))
+    restore_script = bool(body.get('restore_script', True))
+    fm = _read_vault_frontmatter(ep.slug)
+    rev_dir = stories.review_dir(ep_id)
+    restored_parts = []
+
+    if restore_video:
+        archives = sorted(p for p in SCRAPPED_DIR.glob(f'{ep.slug}-*') if p.is_dir()) if SCRAPPED_DIR.is_dir() else []
+        if archives and not (rev_dir.is_dir() and any(rev_dir.iterdir())):
+            rev_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(archives[-1]), str(rev_dir))
+            restored_parts.append(f'video from {archives[-1].name}')
+        if fm.get('review_status') == 'scrapped' or restored_parts:
+            publish._update_note_frontmatter(ep.slug, {'review_status': 'wfa'})
+
+    if restore_script and fm.get('script_status') == 'scrapped':
+        updates = {'script_status': 'wfa'}
+        if not (rev_dir.is_dir() and any(rev_dir.iterdir())) and not stories.publish_dir(ep_id).is_dir():
+            updates['status'] = 'script'
+        publish._update_note_frontmatter(ep.slug, updates)
+        restored_parts.append('script')
+
+    note_msg = 'Restored ' + (' and '.join(restored_parts) if restored_parts else 'episode to active queue.')
+    _append_note(ep.slug, 'review', 'Restored', note_msg)
     publish.sync_vault()
     return 200, {'ok': True, 'episode': _episode_payload(ep)}
 
@@ -354,6 +428,8 @@ def handle_video_approve(ep_id: str, body: dict) -> tuple[int, dict]:
     fm = _read_vault_frontmatter(ep.slug)
     if fm.get('review_status') == 'retake':
         return _json_error(409, 'Active retake flag blocks approval. Clear retake status after edits.')
+    if fm.get('review_status') == 'scrapped' or fm.get('script_status') == 'scrapped':
+        return _json_error(409, 'Scrapped episode cannot be promoted. Restore it first.')
     cut = body.get('cut', 'tiktok')
     if cut not in publish.CUT_FILES:
         return _json_error(400, f'Unsupported cut: {cut!r}')
@@ -464,6 +540,7 @@ textarea,input[type=text],select{width:100%;background:var(--panel2);border:1px 
     <button class="tab active" data-tab="scripts">Script Review <span class="badge" id="cnt-scripts">0</span></button>
     <button class="tab" data-tab="review">Dailies Review <span class="badge" id="cnt-review">0</span></button>
     <button class="tab" data-tab="ready">Ready to Publish <span class="badge" id="cnt-ready">0</span></button>
+    <button class="tab" data-tab="scrapped">Scrapped <span class="badge" id="cnt-scrapped">0</span></button>
   </div>
   <button class="btn" id="btn-refresh">Refresh</button>
 </header>
@@ -485,9 +562,10 @@ async function api(url,body){
 }
 function listForTab(){
   const all=S.data.episodes||[];
-  if(S.tab==='review') return all.filter(e=>e.has_review);
+  if(S.tab==='review') return all.filter(e=>e.has_review && e.review_status!=='scrapped');
   if(S.tab==='ready') return all.filter(e=>e.has_ready);
-  return all;
+  if(S.tab==='scrapped') return all.filter(e=>e.is_scrapped);
+  return all.filter(e=>e.script_status!=='scrapped');
 }
 function pill(cls,txt){return `<span class="pill ${cls}">${txt}</span>`;}
 function fmtSec(s){const m=Math.floor(s/60),r=(s%60).toFixed(2).padStart(5,'0');return `${String(m).padStart(2,'0')}:${r}`;}
@@ -496,9 +574,10 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 async function load(keepId=true){
   S.data=await api('/api/episodes');
   const all=S.data.episodes||[];
-  el('cnt-scripts').textContent=all.length;
-  el('cnt-review').textContent=all.filter(e=>e.has_review).length;
+  el('cnt-scripts').textContent=all.filter(e=>e.script_status!=='scrapped').length;
+  el('cnt-review').textContent=all.filter(e=>e.has_review && e.review_status!=='scrapped').length;
   el('cnt-ready').textContent=all.filter(e=>e.has_ready).length;
+  el('cnt-scrapped').textContent=all.filter(e=>e.is_scrapped).length;
   const list=listForTab();
   if(!keepId || !list.some(e=>e.id===S.id)) S.id=list[0]?.id||null;
   render();
@@ -509,10 +588,11 @@ function renderRail(){
   const rail=el('rail');
   if(!list.length){rail.innerHTML='<div class="muted">No items in this view.</div>';return;}
   rail.innerHTML=list.map(ep=>{
-    const st=S.tab==='scripts'?ep.script_status:(S.tab==='review'?ep.review_status:'approved');
+    const st=S.tab==='scripts'?ep.script_status:(S.tab==='review'?ep.review_status:(S.tab==='scrapped'?'retake':'approved'));
+    const lbl=st==='retake'?'Needs Edits':(st==='scrapped'?'Scrapped':st);
     const stale=(S.tab==='scripts'&&ep.script_stale)||(S.tab==='review'&&ep.stale_sources.length);
     return `<div class="card-item ${ep.id===S.id?'active':''}" onclick="selectEp('${ep.id}')">
-      <div class="row"><strong>${esc(ep.slug)}</strong>${pill(st,st==='retake'?'Needs Edits':st)}</div>
+      <div class="row"><strong>${esc(ep.slug)}</strong>${pill(st==='scrapped'?'retake':st,lbl)}</div>
       <div class="row muted"><span>${ep.duration}s | ${ep.wpm} WPM | ${ep.voice}</span>${stale?pill('stale','Stale'):''}</div>
     </div>`;
   }).join('');
@@ -555,6 +635,7 @@ function renderScriptTab(ep){
         <button class="btn bad" onclick="decideScript('${ep.id}','retake')">Mark Needs Edits</button>
         <button class="btn ok" onclick="decideScript('${ep.id}','approved')">Approve Script</button>
         <button class="btn" onclick="decideScript('${ep.id}','wfa')">Reset WFA</button>
+        <button class="btn bad" onclick="scrapScript('${ep.id}')">Scrap Script</button>
       </div>
       <h4 style="margin:14px 0 6px">Script Notes</h4>
       ${renderNotes(ep,'script')}
@@ -603,6 +684,8 @@ function renderDailiesTab(ep){
       <div class="row" style="margin-top:10px">
         <button class="btn bad" onclick="markRetake('${ep.id}')">Mark Needs Edits</button>
         ${ep.review_status==='retake'?`<button class="btn" onclick="clearRetake('${ep.id}')">Clear Retake</button>`:''}
+        <button class="btn bad" onclick="scrapVideo('${ep.id}',false)">Scrap Video</button>
+        <button class="btn bad" onclick="scrapVideo('${ep.id}',true)">Scrap Video &amp; Script</button>
       </div>
       <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
       <div class="row">
@@ -648,6 +731,33 @@ function renderReadyTab(ep){
   </div>`;
 }
 
+function renderScrappedTab(ep){
+  const archives=ep.scrapped_archives||[];
+  return `
+  <div class="toolbar">
+    <div><strong>${esc(ep.slug)}</strong> ${pill('retake','Scrapped')}</div>
+    <div class="row">
+      ${pill('info',`Script: ${ep.script_status}`)}
+      ${pill('info',`${archives.length} archived cut(s)`)}
+      <button class="btn ok" onclick="restoreEp('${ep.id}')">Restore Script &amp; Video</button>
+    </div>
+  </div>
+  <div class="split">
+    <div class="box">
+      <h4 style="margin:0 0 8px">Archived Review Folders (work/scrapped/)</h4>
+      ${archives.length?archives.map(a=>`<div class="note-item"><span>${esc(a)}</span></div>`).join(''):'<div class="muted">No archived review renders for this episode.</div>'}
+      <h4 style="margin:14px 0 6px">All Logged Notes</h4>
+      ${renderNotes(ep,'')}
+    </div>
+    <div class="box" style="overflow:auto;max-height:70vh">
+      <h4 style="margin:0 0 8px">Scrapped Script Lines</h4>
+      <table class="cue-table"><thead><tr><th>#</th><th>Time</th><th>Line</th></tr></thead><tbody>
+      ${ep.cues.map(c=>`<tr><td class="muted">${c.index+1}</td><td class="muted">${c.start.toFixed(2)}s</td><td>${esc(c.text)}</td></tr>`).join('')}
+      </tbody></table>
+    </div>
+  </div>`;
+}
+
 function render(){
   renderRail();
   const ep=listForTab().find(e=>e.id===S.id);
@@ -655,6 +765,7 @@ function render(){
   if(!ep){main.innerHTML='<div class="box muted">Select an episode from the left queue.</div>';return;}
   if(S.tab==='scripts') main.innerHTML=renderScriptTab(ep);
   else if(S.tab==='review') main.innerHTML=renderDailiesTab(ep);
+  else if(S.tab==='scrapped') main.innerHTML=renderScrappedTab(ep);
   else main.innerHTML=renderReadyTab(ep);
 }
 
@@ -700,6 +811,24 @@ window.approveVideo=async id=>{
   const cut=el('cut-sel')?.value||'tiktok';
   const copy=Boolean(el('copy-mode')?.checked);
   try{await api(`/api/video/${id}/approve`,{cut,copy});toast('Promoted to ready-to-publish');await load(true);}
+  catch(e){toast(e.message,true);}
+};
+window.scrapScript=async id=>{
+  const note=el('script-note')?.value||'';
+  if(!confirm('Scrap this script and move it to the Scrapped tab?'))return;
+  try{await api(`/api/script/${id}/decision`,{decision:'scrapped',cue_index:S.cue,note});toast('Script moved to Scrapped');await load(false);}
+  catch(e){toast(e.message,true);}
+};
+window.scrapVideo=async(id,withScript)=>{
+  const msg=withScript?'Scrap this video cut AND its script (archived cleanly under work/scrapped/)?':'Scrap this video cut (moved safely to work/scrapped/)?';
+  if(!confirm(msg))return;
+  const reason=el('video-note')?.value||'';
+  const v=el('vid');if(v){v.pause();v.removeAttribute('src');v.load();}
+  try{await api(`/api/video/${id}/scrap`,{reason,scrap_script:withScript});toast('Archived to work/scrapped/');await load(false);}
+  catch(e){toast(e.message,true);}
+};
+window.restoreEp=async id=>{
+  try{await api(`/api/episode/${id}/restore`,{restore_video:true,restore_script:true});toast('Restored to active queue');await load(false);}
   catch(e){toast(e.message,true);}
 };
 
@@ -839,6 +968,12 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 elif route.startswith('/api/video/') and route.endswith('/approve'):
                     ep_id = route[len('/api/video/'):-len('/approve')].strip('/')
                     status, payload = handle_video_approve(ep_id, body)
+                elif route.startswith('/api/video/') and route.endswith('/scrap'):
+                    ep_id = route[len('/api/video/'):-len('/scrap')].strip('/')
+                    status, payload = handle_video_scrap(ep_id, body)
+                elif route.startswith('/api/episode/') and route.endswith('/restore'):
+                    ep_id = route[len('/api/episode/'):-len('/restore')].strip('/')
+                    status, payload = handle_restore(ep_id, body)
                 elif route.startswith('/api/notes/') and route.endswith('/toggle'):
                     inner = route[len('/api/notes/'):-len('/toggle')].strip('/').split('/', 1)
                     if len(inner) != 2:
