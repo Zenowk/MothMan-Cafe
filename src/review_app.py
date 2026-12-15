@@ -6,9 +6,12 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
+import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 import threading
 import urllib.error
 from urllib.parse import unquote
@@ -623,99 +626,326 @@ _HTML = r"""<!doctype html>
 <title>Studio Review Gate</title>
 <style>
 :root{
-  --bg:#0d1017;--panel:#151a24;--panel2:#1b2230;--line:#293246;--text:#ecf0f8;
-  --muted:#95a1b8;--accent:#4f8cff;--ok:#2ecc71;--warn:#f1c40f;--bad:#e74c3c;
+  color-scheme:dark;
+  --bg:#09090b;
+  --panel:#111114;
+  --panel2:#18181d;
+  --panel3:#222229;
+  --line:#27272f;
+  --line2:#383844;
+  --text:#f4f4f5;
+  --muted:#a1a1aa;
+  --accent:#f59e0b;
+  --accent-ink:#09090b;
+  --accent-soft:rgba(245,158,11,.14);
+  --accent-line:rgba(245,158,11,.45);
+  --ok:#22c55e;
+  --ok-soft:rgba(34,197,94,.14);
+  --ok-line:rgba(34,197,94,.42);
+  --warn:#eab308;
+  --warn-soft:rgba(234,179,8,.14);
+  --warn-line:rgba(234,179,8,.42);
+  --bad:#f87171;
+  --bad-soft:rgba(248,113,113,.13);
+  --bad-line:rgba(248,113,113,.4);
+  --shadow-float:0 18px 40px -10px rgba(0,0,0,.68);
+  --r-lg:12px;
+  --r-md:9px;
+  --r-sm:7px;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;
+  --mono:"Cascadia Code","JetBrains Mono",ui-monospace,SFMono-Regular,Consolas,monospace;
 }
 *{box-sizing:border-box}
-body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:var(--bg);color:var(--text)}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:20}
-.brand{font-weight:700;font-size:15px;letter-spacing:.3px}
-.tabs{display:flex;gap:8px;flex-wrap:wrap}
-.tab{background:var(--panel2);border:1px solid var(--line);color:var(--muted);padding:7px 13px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600}
-.tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
-.badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;margin-left:6px;background:rgba(255,255,255,.15)}
-.shell{display:grid;grid-template-columns:280px 1fr;min-height:calc(100vh - 54px)}
-@media(max-width:860px){.shell{grid-template-columns:1fr}}
-.rail{border-right:1px solid var(--line);background:var(--panel);padding:12px;display:flex;flex-direction:column;gap:8px;position:sticky;top:54px;max-height:calc(100vh - 54px);overflow-y:auto}
-@media(max-width:860px){.rail{position:static;max-height:none}}
-.card-item{padding:10px 11px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;display:flex;flex-direction:column;gap:5px}
-.card-item.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+::selection{background:var(--accent-soft);color:var(--text)}
+body{
+  margin:0;background:var(--bg);color:var(--text);font-family:var(--font);
+  font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;
+}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button,input,select,textarea{font-family:inherit}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+/* Top bar */
+header{
+  position:sticky;top:0;z-index:30;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 18px;background:var(--panel);border-bottom:1px solid var(--line);
+}
+.brand{
+  display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px;
+  letter-spacing:-.01em;white-space:nowrap;flex-shrink:0;
+}
+.brand-mark{
+  width:26px;height:26px;border-radius:7px;background:var(--accent-soft);
+  border:1px solid var(--accent-line);color:var(--accent);
+  display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+}
+.tabs{
+  display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;
+  padding:3px;background:var(--bg);border:1px solid var(--line);border-radius:10px;
+  max-width:100%;
+}
+header .actions{flex-wrap:nowrap;flex-shrink:0}
+@media(max-width:1200px){
+  header{flex-wrap:wrap;row-gap:10px}
+  .tabs{order:3;width:100%}
+}
+.tabs::-webkit-scrollbar{display:none}
+.tab{
+  display:inline-flex;align-items:center;gap:7px;padding:6px 11px;
+  border-radius:7px;border:1px solid transparent;background:transparent;
+  color:var(--muted);cursor:pointer;font-size:13px;font-weight:600;
+  white-space:nowrap;transition:color .15s ease,background-color .15s ease;
+}
+.tab:hover{color:var(--text);background:var(--panel2)}
+.tab.active{background:var(--panel2);border-color:var(--line2);color:var(--text)}
+.tab.active .badge{background:var(--accent);color:var(--accent-ink)}
+.badge{
+  display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;
+  padding:0 6px;border-radius:999px;font-size:12px;font-weight:700;
+  font-variant-numeric:tabular-nums;background:var(--panel3);color:var(--muted);
+}
+
+/* Workspace shell */
+.shell{display:grid;grid-template-columns:296px minmax(0,1fr);min-height:calc(100vh - 55px)}
+@media(max-width:920px){.shell{grid-template-columns:1fr}}
+.rail{
+  background:var(--panel);border-right:1px solid var(--line);padding:14px 12px;
+  display:flex;flex-direction:column;gap:8px;position:sticky;top:55px;
+  max-height:calc(100vh - 55px);overflow-y:auto;
+}
+@media(max-width:920px){.rail{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}}
+.rail-head{
+  font-size:12px;font-weight:600;color:var(--muted);padding:0 4px 6px;
+  border-bottom:1px solid var(--line);margin-bottom:2px;
+  display:flex;align-items:center;justify-content:space-between;
+}
+.card-item{
+  width:100%;text-align:left;padding:11px 12px;border-radius:var(--r-md);
+  border:1px solid var(--line);background:var(--panel2);color:var(--text);
+  cursor:pointer;display:flex;flex-direction:column;gap:6px;
+  transition:border-color .15s ease,background-color .15s ease;
+}
+.card-item:hover{border-color:var(--line2);background:var(--panel3)}
+.card-item.active{border-color:var(--accent-line);background:var(--accent-soft)}
+.card-title{font-size:13px;font-weight:600;line-height:1.35;word-break:break-word}
+.mono-meta{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+
+/* Main content */
+.main{padding:18px 22px;display:flex;flex-direction:column;gap:14px;min-width:0}
+@media(max-width:640px){header{padding:10px 12px}.main{padding:12px}}
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.pill{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase}
-.pill.approved{background:rgba(46,204,113,.16);color:var(--ok)}
-.pill.retake{background:rgba(231,76,60,.18);color:#ff7b72}
-.pill.wfa{background:rgba(241,196,15,.16);color:var(--warn)}
-.pill.stale{background:rgba(231,76,60,.2);color:#ff9f43}
-.pill.info{background:rgba(79,140,255,.18);color:#8eb7ff}
-.main{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
-.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
-.btn{background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 12px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600}
-.btn:hover{border-color:var(--accent)}
-.btn.ok{background:#1f7a4c;border-color:#26965e;color:#fff}
-.btn.bad{background:#922b21;border-color:#b8382c;color:#fff}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.split{display:grid;grid-template-columns:minmax(270px,360px) 1fr;gap:16px;align-items:start}
+.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.toolbar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:12px 15px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
+}
+.title-lg{font-size:16px;font-weight:700;letter-spacing:-.015em}
+.section-h{font-size:13px;font-weight:700;margin:0;color:var(--text)}
+.divider{border:0;border-top:1px solid var(--line);margin:14px 0}
+
+/* Pills & status */
+.pill{
+  display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;
+  font-size:12px;font-weight:600;line-height:1.35;white-space:nowrap;
+  border:1px solid transparent;font-variant-numeric:tabular-nums;
+}
+.pill.approved{background:var(--ok-soft);border-color:var(--ok-line);color:var(--ok)}
+.pill.retake{background:var(--bad-soft);border-color:var(--bad-line);color:var(--bad)}
+.pill.wfa{background:var(--warn-soft);border-color:var(--warn-line);color:var(--warn)}
+.pill.stale{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+.pill.info{background:var(--panel2);border-color:var(--line);color:var(--muted)}
+
+/* Buttons & overflow menu */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:34px;padding:6px 12px;border-radius:var(--r-sm);
+  border:1px solid var(--line2);background:var(--panel2);color:var(--text);
+  cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap;
+  transition:background-color .15s ease,border-color .15s ease,color .15s ease;
+}
+.btn:hover{background:var(--panel3);border-color:var(--muted)}
+.btn:disabled{opacity:.42;cursor:not-allowed;pointer-events:none}
+.btn.primary,.btn.primary:hover{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ok,.btn.ok:hover{background:var(--ok);border-color:var(--ok);color:#052e16}
+.btn.ok:hover{filter:brightness(1.08)}
+.btn.warn,.btn.warn:hover{background:var(--warn-soft);border-color:var(--warn-line);color:var(--warn)}
+.btn.warn:hover{background:rgba(234,179,8,.22)}
+.btn.bad,.btn.bad:hover{background:var(--bad-soft);border-color:var(--bad-line);color:var(--bad)}
+.btn.bad:hover{background:rgba(248,113,113,.22)}
+.btn.ghost{background:transparent;border-color:var(--line);color:var(--muted)}
+.btn.ghost:hover{background:var(--panel2);color:var(--text);border-color:var(--line2)}
+.btn.ghost-bad{background:transparent;border-color:var(--line);color:var(--bad)}
+.btn.ghost-bad:hover{background:var(--bad-soft);border-color:var(--bad-line)}
+
+details.menu{position:relative;display:inline-block}
+details.menu>summary{list-style:none}
+details.menu>summary::-webkit-details-marker{display:none}
+.menu-pop{
+  position:absolute;right:0;top:calc(100% + 6px);min-width:205px;padding:6px;
+  background:var(--panel2);border:1px solid var(--line2);border-radius:var(--r-md);
+  box-shadow:var(--shadow-float);z-index:45;display:flex;flex-direction:column;gap:3px;
+}
+.menu-item{
+  width:100%;text-align:left;padding:8px 10px;border:0;border-radius:var(--r-sm);
+  background:transparent;color:var(--text);font-size:13px;font-weight:500;
+  cursor:pointer;display:flex;align-items:center;gap:8px;
+}
+.menu-item:hover{background:var(--panel3)}
+.menu-item.danger{color:var(--bad)}
+.menu-item.danger:hover{background:var(--bad-soft)}
+
+/* Grids & containers (border elevation only; no double shadow) */
+.split{display:grid;grid-template-columns:minmax(290px,370px) minmax(0,1fr);gap:16px;align-items:start}
+.split-wide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:16px;align-items:start}
 .stacked{display:flex;flex-direction:column;gap:16px}
-@media(max-width:1040px){.split{grid-template-columns:1fr}}
-.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
-.player-wrap{position:relative;width:100%;max-width:340px;margin:0 auto;aspect-ratio:9/16;background:#000;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+@media(max-width:1060px){.split,.split-wide{grid-template-columns:1fr}}
+.box{
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
+  padding:15px;min-width:0;
+}
+.subpanel{
+  background:var(--panel2);border:1px solid var(--line);border-radius:var(--r-md);
+  padding:12px;
+}
+
+/* Video player & Safe Zones */
+.player-wrap{
+  position:relative;width:100%;max-width:340px;margin:0 auto;aspect-ratio:9/16;
+  background:#000;border-radius:var(--r-md);overflow:hidden;border:1px solid var(--line);
+}
 .player-wrap video,.player-wrap img{width:100%;height:100%;object-fit:contain;display:block}
+.transport{
+  max-width:340px;margin:10px auto 0;padding:8px 10px;background:var(--panel2);
+  border:1px solid var(--line);border-radius:var(--r-sm);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+}
+kbd{
+  display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;
+  padding:0 5px;border-radius:5px;background:var(--bg);border:1px solid var(--line2);
+  color:var(--muted);font-family:var(--mono);font-size:12px;
+}
 .safe-overlay{position:absolute;inset:0;pointer-events:none;display:none}
 .safe-overlay.on{display:block}
-.crop-bar{position:absolute;left:0;right:0;height:12.5%;background:rgba(0,0,0,.46);border-color:#ffdf7a}
-.crop-bar.top{top:0;border-bottom:2px dashed #ffdf7a}
-.crop-bar.bot{bottom:0;border-top:2px dashed #ffdf7a}
-.ui-rail{position:absolute;right:8px;bottom:18%;width:52px;height:42%;border:2px dashed rgba(255,95,95,.85);border-radius:8px;background:rgba(255,95,95,.1)}
-.ui-caption{position:absolute;left:10px;right:70px;bottom:14%;height:12%;border:2px dashed rgba(95,180,255,.85);border-radius:8px;background:rgba(95,180,255,.1)}
-.thumb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
-.thumb-box{position:relative;aspect-ratio:9/16;max-width:240px;background:#080a10;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.crop-bar{position:absolute;left:0;right:0;height:12.5%;background:rgba(0,0,0,.48)}
+.crop-bar.top{top:0;border-bottom:2px dashed rgba(245,158,11,.9)}
+.crop-bar.bot{bottom:0;border-top:2px dashed rgba(245,158,11,.9)}
+.ui-rail{
+  position:absolute;right:8px;bottom:18%;width:52px;height:42%;
+  border:2px dashed rgba(248,113,113,.88);border-radius:8px;background:rgba(248,113,113,.1);
+}
+.ui-caption{
+  position:absolute;left:10px;right:70px;bottom:14%;height:12%;
+  border:2px dashed rgba(96,165,250,.88);border-radius:8px;background:rgba(96,165,250,.1);
+}
+.thumb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:14px}
+.thumb-box{
+  position:relative;aspect-ratio:9/16;max-width:240px;background:#050507;
+  border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden;
+}
 .thumb-box img{width:100%;height:100%;object-fit:contain;display:block}
-.board-img{width:100%;border-radius:8px;border:1px solid var(--line);cursor:pointer}
-.cue-table{width:100%;border-collapse:collapse;font-size:13px}
-.cue-table th,.cue-table td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-.cue-row{cursor:pointer}
-.cue-row:hover{background:rgba(79,140,255,.08)}
-.cue-row.sel{background:rgba(79,140,255,.16)}
-.issue{padding:7px 10px;border-radius:7px;font-size:12px;margin-bottom:6px;border:1px solid var(--line)}
-.issue.error{border-color:#922b21;background:rgba(231,76,60,.1);color:#ffb3ad}
-.issue.warning{border-color:#9a7d0a;background:rgba(241,196,15,.1);color:#fde68a}
-.note-item{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);margin-bottom:6px;font-size:13px}
+.board-img{
+  width:100%;border-radius:var(--r-md);border:1px solid var(--line);cursor:zoom-in;display:block;
+}
+.board-img:hover{border-color:var(--accent-line)}
+
+/* Script cues table */
+.cue-scroll{overflow:auto;max-height:74vh;padding:0}
+.cue-table{width:100%;border-collapse:collapse;font-size:14px}
+.cue-table th{
+  position:sticky;top:0;z-index:2;background:var(--panel2);color:var(--muted);
+  font-size:12px;font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;
+}
+.cue-table td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.cue-row{cursor:pointer;transition:background-color .12s ease}
+.cue-row:hover{background:var(--panel2)}
+.cue-row.sel{background:var(--accent-soft)}
+.cue-row.sel td:first-child{color:var(--accent);font-weight:700}
+
+/* Issues & Notes */
+.issue{
+  padding:9px 12px;border-radius:var(--r-sm);font-size:13px;border:1px solid var(--line);
+  margin-bottom:6px;line-height:1.45;
+}
+.issue.error{border-color:var(--bad-line);background:var(--bad-soft);color:#fecaca}
+.issue.warning{border-color:var(--warn-line);background:var(--warn-soft);color:#fef08a}
+.note-item{
+  display:flex;gap:10px;align-items:flex-start;padding:9px 11px;
+  border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel2);
+  margin-bottom:6px;font-size:13px;line-height:1.45;
+}
 .note-item.resolved{opacity:.55;text-decoration:line-through}
-textarea,input[type=text],select{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px 10px;font-family:inherit;font-size:13px}
+
+/* Forms & prompt creator */
+textarea,input[type=text],select{
+  width:100%;background:var(--bg);border:1px solid var(--line2);color:var(--text);
+  border-radius:var(--r-sm);padding:8px 10px;font-size:13px;line-height:1.45;
+  transition:border-color .15s ease;
+}
+textarea:hover,input[type=text]:hover,select:hover{border-color:var(--muted)}
+textarea:focus,input[type=text]:focus,select:focus{border-color:var(--accent);outline:none}
+textarea.prompt-out{font-family:var(--mono);font-size:12.5px;background:var(--bg);color:var(--text)}
 .muted{color:var(--muted);font-size:12px}
-.toast{position:fixed;right:18px;bottom:18px;background:var(--panel2);border:1px solid var(--accent);padding:10px 14px;border-radius:9px;font-size:13px;z-index:50;display:none}
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:60;padding:24px}
-.modal img{max-width:95vw;max-height:92vh;border-radius:8px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
-.chip{background:var(--panel2);border:1px solid var(--line);color:var(--muted);padding:5px 10px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:600}
-.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.field{margin-bottom:10px}
-.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px;font-weight:600}
-.split-wide{display:grid;grid-template-columns:1fr 1.15fr;gap:16px;align-items:start}
-@media(max-width:1040px){.split-wide{grid-template-columns:1fr}}
+.chip{
+  background:var(--panel2);border:1px solid var(--line2);color:var(--muted);
+  padding:6px 11px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:600;
+  transition:all .15s ease;
+}
+.chip:hover{color:var(--text);border-color:var(--muted)}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px;font-weight:600}
+pre.upload-pre{
+  white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:var(--r-sm);
+  border:1px solid var(--line);font-family:var(--mono);font-size:12.5px;line-height:1.55;margin:0;
+}
+
+/* Floating toast & modal */
+.toast{
+  position:fixed;right:18px;bottom:18px;background:var(--panel2);color:var(--text);
+  border:1px solid var(--accent);padding:10px 14px;border-radius:var(--r-md);
+  font-size:13px;font-weight:600;box-shadow:var(--shadow-float);z-index:60;display:none;
+}
+.modal{
+  position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;
+  align-items:center;justify-content:center;z-index:70;padding:24px;
+}
+.modal img{max-width:95vw;max-height:92vh;border-radius:var(--r-md);box-shadow:var(--shadow-float)}
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">Studio Dailies &amp; Review Gate</div>
-  <div class="tabs">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
+    </span>
+    <span>Studio Review Gate</span>
+  </div>
+  <nav class="tabs" aria-label="Workspace views">
     <button class="tab active" data-tab="scripts">Script Review <span class="badge" id="cnt-scripts">0</span></button>
     <button class="tab" data-tab="review">Dailies Review <span class="badge" id="cnt-review">0</span></button>
     <button class="tab" data-tab="ready">Ready to Publish <span class="badge" id="cnt-ready">0</span></button>
     <button class="tab" data-tab="scrapped">Scrapped <span class="badge" id="cnt-scrapped">0</span></button>
     <button class="tab" data-tab="creator">Prompt Creator <span class="badge" id="cnt-creator">0</span></button>
-  </div>
-  <div class="row">
-    <button class="btn" id="btn-refresh">Refresh</button>
-    <button class="btn bad" id="btn-stop" onclick="stopServer()">Stop Server</button>
+  </nav>
+  <div class="actions">
+    <button class="btn ghost" id="btn-refresh">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/></svg>
+      <span>Refresh</span>
+    </button>
+    <button class="btn ghost-bad" id="btn-stop" onclick="stopServer()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+      <span>Stop Server</span>
+    </button>
   </div>
 </header>
 <div class="shell">
   <aside class="rail" id="rail"></aside>
   <main class="main" id="main"></main>
 </div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="modal" id="modal" onclick="this.style.display='none'"><img id="modal-img" alt="Preview"></div>
 <script>
 const S={
@@ -749,6 +979,7 @@ function listForTab(){
 function pill(cls,txt){return `<span class="pill ${cls}">${txt}</span>`;}
 function fmtSec(s){const m=Math.floor(s/60),r=(s%60).toFixed(2).padStart(5,'0');return `${String(m).padStart(2,'0')}:${r}`;}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function updateTc(){const tc=el('vid-tc');if(tc)tc.textContent=fmtSec(S.sec);}
 
 async function load(keepId=true){
   const [epRes,resList,pitchRes]=await Promise.all([api('/api/episodes'),api('/api/research'),api('/api/pitches')]);
@@ -773,25 +1004,28 @@ async function load(keepId=true){
 function renderRail(){
   const rail=el('rail');
   if(S.tab==='creator'){
-    if(!S.research.length){rail.innerHTML='<div class="muted">No saved research files in studio/Roblox Studio/research/ yet.</div>';return;}
-    rail.innerHTML='<div class="muted" style="margin-bottom:4px">Available /media-researcher files:</div>'+S.research.map(r=>`
-      <div class="card-item">
-        <strong>${esc(r.title)}</strong>
-        <div class="muted">${esc(r.name)}</div>
+    const head=`<div class="rail-head"><span>Saved Research</span><span>${S.research.length}</span></div>`;
+    if(!S.research.length){rail.innerHTML=head+'<div class="muted" style="padding:8px 4px">No files in studio/Roblox Studio/research/ yet. Run a Stage 1 prompt to populate notes.</div>';return;}
+    rail.innerHTML=head+S.research.map(r=>`
+      <div class="card-item" style="cursor:default">
+        <div class="card-title">${esc(r.title)}</div>
+        <div class="mono-meta">${esc(r.name)}</div>
         <div class="muted">${esc(r.summary)}</div>
       </div>`).join('');
     return;
   }
   const list=listForTab();
-  if(!list.length){rail.innerHTML='<div class="muted">No items in this view.</div>';return;}
-  rail.innerHTML=list.map(ep=>{
+  const labels={scripts:'Scripts Queue',review:'Dailies Queue',ready:'Approved Cuts',scrapped:'Scrapped Archive'};
+  const head=`<div class="rail-head"><span>${labels[S.tab]||'Episodes'}</span><span>${list.length}</span></div>`;
+  if(!list.length){rail.innerHTML=head+'<div class="muted" style="padding:8px 4px">No items in this queue yet.</div>';return;}
+  rail.innerHTML=head+list.map(ep=>{
     const st=S.tab==='scripts'?ep.script_status:(S.tab==='review'?ep.review_status:(S.tab==='scrapped'?'retake':'approved'));
-    const lbl=st==='retake'?'Needs Edits':(st==='scrapped'?'Scrapped':st);
+    const lbl=st==='retake'?'Needs Edits':(st==='scrapped'?'Scrapped':(st==='wfa'?'Waiting':'Approved'));
     const stale=(S.tab==='scripts'&&ep.script_stale)||(S.tab==='review'&&ep.stale_sources.length);
-    return `<div class="card-item ${ep.id===S.id?'active':''}" onclick="selectEp('${ep.id}')">
-      <div class="row"><strong>${esc(ep.slug)}</strong>${pill(st==='scrapped'?'retake':st,lbl)}</div>
-      <div class="row muted"><span>${ep.duration}s | ${ep.wpm} WPM | ${ep.voice}</span>${stale?pill('stale','Stale'):''}</div>
-    </div>`;
+    return `<button type="button" class="card-item ${ep.id===S.id?'active':''}" onclick="selectEp('${ep.id}')">
+      <div class="row"><span class="card-title">${esc(ep.slug)}</span>${pill(st==='scrapped'?'retake':st,lbl)}</div>
+      <div class="row mono-meta"><span>${ep.duration}s | ${ep.wpm} WPM | ${ep.voice}</span>${stale?pill('stale','Stale'):''}</div>
+    </button>`;
   }).join('');
 }
 
@@ -799,7 +1033,7 @@ function renderNotes(ep,kind){
   const notes=(ep.notes||[]).filter(n=>!kind||n.kind===kind);
   if(!notes.length) return '<div class="muted">No logged notes yet.</div>';
   return notes.map(n=>`<div class="note-item ${n.status}">
-    <input type="checkbox" ${n.status==='resolved'?'checked':''} onchange="toggleNote('${ep.id}','${n.id}')">
+    <input type="checkbox" ${n.status==='resolved'?'checked':''} onchange="toggleNote('${ep.id}','${n.id}')" aria-label="Mark note resolved">
     <div style="flex:1"><strong>${esc(n.anchor)}</strong>: ${esc(n.text)} <span class="muted">(${esc(n.created_at)})</span></div>
   </div>`).join('');
 }
@@ -812,38 +1046,51 @@ function safeOverlayHtml(cropOnly=false){
 }
 
 function renderScriptTab(ep){
-  const checkBadge=ep.check_ok?pill('approved',`check.py PASS (${ep.word_count}w, ${ep.caption_count} caps)`):pill('retake',`check.py FAIL`);
+  const checkBadge=ep.check_ok?pill('approved',`check.py PASS (${ep.word_count}w, ${ep.caption_count} caps)`):pill('retake','check.py FAIL');
   const unslopBadge=(ep.unslop_errors===0&&ep.unslop_warnings===0)?pill('approved','unslop PASS'):
     (ep.unslop_errors?pill('retake',`${ep.unslop_errors} unslop error(s)`):pill('wfa',`${ep.unslop_warnings} warning(s)`));
+  const stLabel=ep.script_status==='retake'?'Needs Edits':(ep.script_status==='wfa'?'Waiting':'Approved');
   const issueMap=new Map();
   (ep.unslop_issues||[]).forEach(x=>{if(!issueMap.has(x.cue_index))issueMap.set(x.cue_index,[]);issueMap.get(x.cue_index).push(x);});
   return `
   <div class="toolbar">
-    <div><strong>${esc(ep.slug)}</strong> <span class="muted">SHA ${ep.script_sha256.slice(0,10)}</span></div>
-    <div class="row">${checkBadge}${unslopBadge}${pill(ep.script_status,ep.script_status==='retake'?'Needs Edits':ep.script_status)}</div>
+    <div class="actions">
+      <span class="title-lg">${esc(ep.slug)}</span>
+      <span class="pill info mono-meta">SHA ${ep.script_sha256.slice(0,10)}</span>
+      ${checkBadge}${unslopBadge}${pill(ep.script_status,stLabel)}
+    </div>
+    <div class="actions">
+      <button class="btn warn" onclick="decideScript('${ep.id}','retake')">Mark Needs Edits</button>
+      <button class="btn ok" onclick="decideScript('${ep.id}','approved')">Approve Script</button>
+      <button class="btn primary" onclick="copyScriptPrompt('${ep.id}')">Copy Agent Prompt</button>
+      <details class="menu">
+        <summary class="btn ghost" aria-label="More script actions">More &#8943;</summary>
+        <div class="menu-pop">
+          <button type="button" class="menu-item" onclick="decideScript('${ep.id}','wfa')">Reset to Waiting</button>
+          <button type="button" class="menu-item danger" onclick="scrapScript('${ep.id}')">Scrap Script</button>
+        </div>
+      </details>
+    </div>
   </div>
   ${ep.check_ok?'':`<div class="issue error">${esc(ep.check_error)}</div>`}
   ${(ep.unslop_issues||[]).map(x=>`<div class="issue ${x.severity}">Cue #${x.cue_index+1} (${x.time.toFixed(2)}s): ${esc(x.message)}</div>`).join('')}
   <div class="split">
     <div class="box">
-      <div class="row" style="margin-bottom:8px"><strong>Script Review Action</strong><span class="muted">${S.cue!==null?`Pinned to Cue #${S.cue+1}`:'Click a cue to pin feedback'}</span></div>
-      <textarea id="script-note" rows="3" placeholder="Optional note for the script editor agent..."></textarea>
-      <div class="row" style="margin-top:10px">
-        <button class="btn bad" onclick="decideScript('${ep.id}','retake')">Mark Needs Edits</button>
-        <button class="btn ok" onclick="decideScript('${ep.id}','approved')">Approve Script</button>
-        <button class="btn" onclick="decideScript('${ep.id}','wfa')">Reset WFA</button>
-        <button class="btn primary" onclick="copyScriptPrompt('${ep.id}')">Copy Agent Prompt</button>
-        <button class="btn bad" onclick="scrapScript('${ep.id}')">Scrap Script</button>
+      <div class="row" style="margin-bottom:8px">
+        <h3 class="section-h">Cue Feedback</h3>
+        <span class="pill info">${S.cue!==null?`Pinned Cue #${S.cue+1}`:'Click any cue row to pin'}</span>
       </div>
-      <h4 style="margin:14px 0 6px">Script Notes</h4>
+      <textarea id="script-note" rows="3" placeholder="Optional note for the script editor agent..."></textarea>
+      <hr class="divider">
+      <h4 class="section-h" style="margin-bottom:8px">Script Notes</h4>
       ${renderNotes(ep,'script')}
     </div>
-    <div class="box" style="overflow:auto;max-height:74vh">
-      <table class="cue-table"><thead><tr><th>#</th><th>Time</th><th>Line</th></tr></thead><tbody>
+    <div class="box cue-scroll">
+      <table class="cue-table"><thead><tr><th style="width:52px">#</th><th style="width:84px">Time</th><th>Narration Cue</th></tr></thead><tbody>
       ${ep.cues.map(c=>`<tr class="cue-row ${S.cue===c.index?'sel':''}" onclick="pinCue(${c.index})">
-        <td class="muted">${c.index+1}</td>
-        <td class="muted">${c.start.toFixed(2)}s</td>
-        <td>${esc(c.text)}${(issueMap.get(c.index)||[]).map(x=>`<div class="issue ${x.severity}" style="margin-top:4px">${esc(x.message)}</div>`).join('')}</td>
+        <td class="mono-meta">${c.index+1}</td>
+        <td class="mono-meta">${c.start.toFixed(2)}s</td>
+        <td>${esc(c.text)}${(issueMap.get(c.index)||[]).map(x=>`<div class="issue ${x.severity}" style="margin-top:6px">${esc(x.message)}</div>`).join('')}</td>
       </tr>`).join('')}
       </tbody></table>
     </div>
@@ -855,50 +1102,69 @@ function renderDailiesTab(ep){
   const vUrl=(f.tiktok&&f.tiktok.url)||(f.scored&&f.scored.url)||'';
   const wrapCls=S.layout==='stacked'?'stacked':'split';
   const hasTikTok=Boolean(f.tiktok), hasScored=Boolean(f.scored);
+  const stLabel=ep.review_status==='retake'?'Needs Edits':(ep.review_status==='wfa'?'Waiting':'Approved');
   return `
   <div class="toolbar">
-    <div><strong>${esc(ep.slug)}</strong> <span class="muted">${ep.review_rendered_at||''}</span>
+    <div class="actions">
+      <span class="title-lg">${esc(ep.slug)}</span>
+      ${ep.review_rendered_at?`<span class="mono-meta">${esc(ep.review_rendered_at)}</span>`:''}
       ${ep.stale_sources.length?pill('stale',`Stale: ${ep.stale_sources.join(', ')}`):pill('approved','Manifest Fresh')}
-      ${pill(ep.review_status,ep.review_status==='retake'?'Needs Edits':ep.review_status)}
+      ${pill(ep.review_status,stLabel)}
     </div>
-    <div class="row">
-      <button class="btn ${S.layout==='side-by-side'?'primary':''}" onclick="setLayout('side-by-side')">Side-by-side</button>
-      <button class="btn ${S.layout==='stacked'?'primary':''}" onclick="setLayout('stacked')">Stacked</button>
-      <button class="btn ${S.safe?'primary':''}" id="btn-safe" onclick="toggleSafe()">TikTok Safe Zones</button>
+    <div class="actions">
+      <button class="btn ${S.layout==='side-by-side'?'primary':'ghost'}" onclick="setLayout('side-by-side')">Side-by-side</button>
+      <button class="btn ${S.layout==='stacked'?'primary':'ghost'}" onclick="setLayout('stacked')">Stacked</button>
+      <button class="btn ${S.safe?'primary':'ghost'}" id="btn-safe" onclick="toggleSafe()">TikTok Safe Zones</button>
+      <details class="menu">
+        <summary class="btn ghost" aria-label="More dailies actions">Scrap &#8943;</summary>
+        <div class="menu-pop">
+          <button type="button" class="menu-item danger" onclick="scrapVideo('${ep.id}',false)">Scrap Video Cut Only</button>
+          <button type="button" class="menu-item danger" onclick="scrapVideo('${ep.id}',true)">Scrap Video &amp; Script</button>
+        </div>
+      </details>
     </div>
   </div>
   <div class="${wrapCls}">
     <div class="box">
-      <div class="player-wrap">${vUrl?`<video id="vid" controls playsinline preload="metadata" src="${vUrl}" ontimeupdate="S.sec=this.currentTime"></video>`:'<div class="muted" style="padding:20px">No MP4 in review/</div>'}${safeOverlayHtml()}</div>
-      <div class="row" style="margin-top:8px"><span class="muted">Keys: Space play/pause, J/L seek -/+2s</span><span class="muted" id="vid-tc">${fmtSec(S.sec)}</span></div>
-      ${f.thumbnail?`<h4 style="margin:12px 0 6px">Thumbnail</h4><div class="thumb-box"><img src="${f.thumbnail.url}" alt="Thumbnail">${safeOverlayHtml(true)}</div>`:`<div class="muted" style="margin-top:10px">No thumbnail.png yet (run studio.cmd src/thumbnail.py ${ep.id}).</div>`}
+      <div class="player-wrap">${vUrl?`<video id="vid" controls playsinline preload="metadata" src="${vUrl}" ontimeupdate="S.sec=this.currentTime;updateTc()"></video>`:'<div class="muted" style="padding:24px">No MP4 in review/</div>'}${safeOverlayHtml()}</div>
+      <div class="transport">
+        <div class="actions" style="gap:5px"><kbd>Space</kbd><kbd>J</kbd><kbd>L</kbd><span class="muted">Play / Seek 2s</span></div>
+        <span class="mono-meta" style="color:var(--text);font-weight:700" id="vid-tc">${fmtSec(S.sec)}</span>
+      </div>
+      ${f.thumbnail?`<hr class="divider"><h4 class="section-h" style="margin-bottom:8px">Cover Thumbnail</h4><div class="thumb-box" style="margin:0 auto"><img src="${f.thumbnail.url}" onclick="zoomImg('${f.thumbnail.url}')" style="cursor:zoom-in" alt="Thumbnail">${safeOverlayHtml(true)}</div>`:`<div class="muted" style="margin-top:12px">No thumbnail.png yet (run studio.cmd src/thumbnail.py ${ep.id}).</div>`}
     </div>
-    <div class="box">
-      <div class="row" style="margin-bottom:8px"><strong>Timecode Retake &amp; Approval</strong>
-        <button class="btn" onclick="pinTime()">Pin @ Current Time</button>
+    <div class="stacked">
+      <div class="box">
+        <div class="row" style="margin-bottom:10px">
+          <h3 class="section-h">Timecode Retake &amp; Approval</h3>
+          <button class="btn" onclick="pinTime()">Pin @ Current Time</button>
+        </div>
+        <div class="row field" style="align-items:flex-end">
+          <div style="width:112px"><label>Timestamp (s)</label><input type="text" id="retake-sec" value="${S.sec.toFixed(2)}" placeholder="42.50"></div>
+          <div style="flex:1;min-width:200px"><label>Edit Note</label><input type="text" id="video-note" placeholder="Retake note at this timecode..."></div>
+        </div>
+        <div class="actions">
+          <button class="btn warn" onclick="markRetake('${ep.id}')">Mark Needs Edits</button>
+          ${ep.review_status==='retake'?`<button class="btn" onclick="clearRetake('${ep.id}')">Clear Retake</button>`:''}
+          <button class="btn primary" onclick="copyVideoPrompt('${ep.id}')">Copy Agent Prompt</button>
+        </div>
+        <hr class="divider">
+        <div class="row">
+          <div class="actions">
+            <select id="cut-sel" style="width:auto">
+              <option value="tiktok" ${hasTikTok?'':'disabled'}>TikTok.mp4</option>
+              <option value="scored" ${hasScored?'':'disabled'}>Scored.mp4</option>
+              <option value="both" ${hasTikTok&&hasScored?'':'disabled'}>Both cuts</option>
+            </select>
+            <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="copy-mode" checked> Keep copy in review/</label>
+          </div>
+          <button class="btn ok" onclick="approveVideo('${ep.id}')" ${ep.review_status==='retake'||ep.stale_sources.length?'disabled':''}>Approve to Ready-to-Publish</button>
+        </div>
+        <hr class="divider">
+        <h4 class="section-h" style="margin-bottom:8px">Video Notes</h4>
+        ${renderNotes(ep,'video')}
       </div>
-      <input type="text" id="retake-sec" value="${S.sec.toFixed(2)}" placeholder="Seconds (e.g. 42.50)">
-      <textarea id="video-note" rows="3" style="margin-top:8px" placeholder="Describe the fix needed at this timestamp..."></textarea>
-      <div class="row" style="margin-top:10px">
-        <button class="btn bad" onclick="markRetake('${ep.id}')">Mark Needs Edits</button>
-        ${ep.review_status==='retake'?`<button class="btn" onclick="clearRetake('${ep.id}')">Clear Retake</button>`:''}
-        <button class="btn primary" onclick="copyVideoPrompt('${ep.id}')">Copy Agent Prompt</button>
-        <button class="btn bad" onclick="scrapVideo('${ep.id}',false)">Scrap Video</button>
-        <button class="btn bad" onclick="scrapVideo('${ep.id}',true)">Scrap Video &amp; Script</button>
-      </div>
-      <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
-      <div class="row">
-        <select id="cut-sel" style="width:auto">
-          <option value="tiktok" ${hasTikTok?'':'disabled'}>TikTok.mp4</option>
-          <option value="scored" ${hasScored?'':'disabled'}>Scored.mp4</option>
-          <option value="both" ${hasTikTok&&hasScored?'':'disabled'}>Both cuts</option>
-        </select>
-        <label class="muted" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="copy-mode" checked> Keep copy in review/</label>
-        <button class="btn ok" onclick="approveVideo('${ep.id}')" ${ep.review_status==='retake'||ep.stale_sources.length?'disabled':''}>Approve to Ready-to-Publish</button>
-      </div>
-      <h4 style="margin:14px 0 6px">Video Notes</h4>
-      ${renderNotes(ep,'video')}
-      ${f.storyboard?`<h4 style="margin:14px 0 6px">20-Panel Storyboard</h4><img class="board-img" src="${f.storyboard.url}" onclick="zoomImg('${f.storyboard.url}')" alt="Storyboard">`:''}
+      ${f.storyboard?`<div class="box"><div class="row" style="margin-bottom:8px"><h4 class="section-h">20-Panel Storyboard</h4><span class="muted">Click to inspect full size</span></div><img class="board-img" src="${f.storyboard.url}" onclick="zoomImg('${f.storyboard.url}')" alt="Storyboard"></div>`:''}
     </div>
   </div>`;
 }
@@ -908,24 +1174,31 @@ function renderReadyTab(ep){
   const vUrl=(f.tiktok&&f.tiktok.url)||(f.scored&&f.scored.url)||'';
   return `
   <div class="toolbar">
-    <div><strong>${esc(ep.slug)}</strong> <span class="muted">Approved ${ep.ready_approved_at||''}</span></div>
-    <div class="row">
+    <div class="actions">
+      <span class="title-lg">${esc(ep.slug)}</span>
+      <span class="mono-meta">Approved ${esc(ep.ready_approved_at||'')}</span>
       ${ep.ready_hashes_ok?pill('approved','SHA-256 Verified'):pill('retake',ep.ready_hash_errors.join(', ')||'Unverified')}
-      <button class="btn ${S.safe?'primary':''}" id="btn-safe" onclick="toggleSafe()">3:4 Crop Guide</button>
-      <button class="btn" onclick="copyText('${esc(ep.ready_folder)}')">Copy Folder Path</button>
+    </div>
+    <div class="actions">
+      <button class="btn ${S.safe?'primary':'ghost'}" id="btn-safe" onclick="toggleSafe()">3:4 Crop Guide</button>
+      <button class="btn primary" onclick="copyText('${esc(ep.ready_folder)}')">Copy Folder Path</button>
     </div>
   </div>
   <div class="split">
     <div class="box">
-      <div class="player-wrap">${vUrl?`<video id="vid" controls playsinline preload="metadata" src="${vUrl}"></video>`:'<div class="muted" style="padding:20px">No MP4</div>'}${safeOverlayHtml()}</div>
+      <div class="player-wrap">${vUrl?`<video id="vid" controls playsinline preload="metadata" src="${vUrl}"></video>`:'<div class="muted" style="padding:24px">No MP4</div>'}${safeOverlayHtml()}</div>
     </div>
-    <div class="box">
-      <div class="thumb-grid">
-        <div><h4>Cover Thumbnail</h4>${f.thumbnail?`<div class="thumb-box"><img src="${f.thumbnail.url}" onclick="zoomImg('${f.thumbnail.url}')" style="cursor:pointer" alt="Cover">${safeOverlayHtml(true)}</div>`:'<div class="muted">No thumbnail.png</div>'}</div>
-        <div><h4>Storyboard</h4>${f.storyboard?`<img class="board-img" src="${f.storyboard.url}" onclick="zoomImg('${f.storyboard.url}')" alt="Storyboard">`:'<div class="muted">No storyboard.jpg</div>'}</div>
+    <div class="stacked">
+      <div class="box">
+        <div class="thumb-grid">
+          <div><h4 class="section-h" style="margin-bottom:8px">Cover Thumbnail</h4>${f.thumbnail?`<div class="thumb-box"><img src="${f.thumbnail.url}" onclick="zoomImg('${f.thumbnail.url}')" style="cursor:zoom-in" alt="Cover">${safeOverlayHtml(true)}</div>`:'<div class="muted">No thumbnail.png</div>'}</div>
+          <div><h4 class="section-h" style="margin-bottom:8px">Storyboard</h4>${f.storyboard?`<img class="board-img" src="${f.storyboard.url}" onclick="zoomImg('${f.storyboard.url}')" alt="Storyboard">`:'<div class="muted">No storyboard.jpg</div>'}</div>
+        </div>
       </div>
-      <h4 style="margin:14px 0 6px">Upload Notes</h4>
-      <pre style="white-space:pre-wrap;background:var(--panel2);padding:10px;border-radius:8px;border:1px solid var(--line);font-size:12px">${esc(f.upload_text||'No tiktok-upload.txt')}</pre>
+      <div class="box">
+        <div class="row" style="margin-bottom:8px"><h4 class="section-h">Upload Caption &amp; Notes</h4><button class="btn ghost" onclick="copyText(el('upload-txt-pre').textContent,'Copied upload caption')">Copy Text</button></div>
+        <pre class="upload-pre" id="upload-txt-pre">${esc(f.upload_text||'No tiktok-upload.txt')}</pre>
+      </div>
     </div>
   </div>`;
 }
@@ -934,24 +1207,25 @@ function renderScrappedTab(ep){
   const archives=ep.scrapped_archives||[];
   return `
   <div class="toolbar">
-    <div><strong>${esc(ep.slug)}</strong> ${pill('retake','Scrapped')}</div>
-    <div class="row">
+    <div class="actions">
+      <span class="title-lg">${esc(ep.slug)}</span>
+      ${pill('retake','Scrapped')}
       ${pill('info',`Script: ${ep.script_status}`)}
       ${pill('info',`${archives.length} archived cut(s)`)}
-      <button class="btn ok" onclick="restoreEp('${ep.id}')">Restore Script &amp; Video</button>
     </div>
+    <button class="btn ok" onclick="restoreEp('${ep.id}')">Restore Script &amp; Video</button>
   </div>
   <div class="split">
     <div class="box">
-      <h4 style="margin:0 0 8px">Archived Review Folders (work/scrapped/)</h4>
-      ${archives.length?archives.map(a=>`<div class="note-item"><span>${esc(a)}</span></div>`).join(''):'<div class="muted">No archived review renders for this episode.</div>'}
-      <h4 style="margin:14px 0 6px">All Logged Notes</h4>
+      <h4 class="section-h" style="margin-bottom:8px">Archived Review Folders (work/scrapped/)</h4>
+      ${archives.length?archives.map(a=>`<div class="note-item"><span class="mono-meta">${esc(a)}</span></div>`).join(''):'<div class="muted">No archived review renders for this episode.</div>'}
+      <hr class="divider">
+      <h4 class="section-h" style="margin-bottom:8px">All Logged Notes</h4>
       ${renderNotes(ep,'')}
     </div>
-    <div class="box" style="overflow:auto;max-height:70vh">
-      <h4 style="margin:0 0 8px">Scrapped Script Lines</h4>
-      <table class="cue-table"><thead><tr><th>#</th><th>Time</th><th>Line</th></tr></thead><tbody>
-      ${ep.cues.map(c=>`<tr><td class="muted">${c.index+1}</td><td class="muted">${c.start.toFixed(2)}s</td><td>${esc(c.text)}</td></tr>`).join('')}
+    <div class="box cue-scroll">
+      <table class="cue-table"><thead><tr><th style="width:52px">#</th><th style="width:84px">Time</th><th>Scrapped Script Lines</th></tr></thead><tbody>
+      ${ep.cues.map(c=>`<tr><td class="mono-meta">${c.index+1}</td><td class="mono-meta">${c.start.toFixed(2)}s</td><td>${esc(c.text)}</td></tr>`).join('')}
       </tbody></table>
     </div>
   </div>`;
@@ -1015,25 +1289,28 @@ function renderCreatorTab(){
   const showMedia=pc.sourceMode!=='original';
   return `
   <div class="toolbar">
-    <div><strong>Prompt Creator</strong> <span class="muted">Two-stage harness prompt builder synced with /media-researcher &amp; work/pitch-options.json</span></div>
-    <div class="row">
-      <button class="btn" onclick="newPitchCard()">+ New Idea Card</button>
-      <button class="btn" onclick="load(true)">Refresh Pitches</button>
+    <div class="actions">
+      <span class="title-lg">Prompt Creator</span>
+      <span class="muted">Two-stage workflow synced with /media-researcher &amp; work/pitch-options.json</span>
+    </div>
+    <div class="actions">
+      <button class="btn primary" onclick="newPitchCard()">+ New Idea Card</button>
+      <button class="btn ghost" onclick="load(true)">Refresh Pitches</button>
     </div>
   </div>
   <div class="split-wide">
     <div class="box">
-      <h4 style="margin:0 0 10px">1. Concept &amp; /media-researcher Inputs</h4>
+      <h4 class="section-h" style="margin-bottom:10px">Stage 1 · Concept &amp; /media-researcher Inputs</h4>
       <div class="field">
         <label>Opening Hook Starter &amp; Premise</label>
         <div class="row">
-          <select style="width:150px" onchange="pcSet('starter',this.value)">
+          <select style="width:155px" onchange="pcSet('starter',this.value)">
             ${starterOpts.map(o=>`<option value="${esc(o)}" ${pc.starter===o?'selected':''}>${esc(o)}</option>`).join('')}
           </select>
           <input type="text" style="flex:1;min-width:210px" value="${esc(pc.premise)}" placeholder="e.g. no one opens their curtains after the siren..." oninput="pcInput('premise',this.value)">
         </div>
         ${pc.starter==='Custom...'?`<input type="text" style="margin-top:6px" value="${esc(pc.customStarter)}" placeholder="Custom starter (e.g. In this city,)" oninput="pcInput('customStarter',this.value)">`:''}
-        ${pc.starter!=='In this town,'?'<div class="muted" style="margin-top:4px">Note: src/stories.py validates cues open with "In this town," unless adapted for series format.</div>':''}
+        ${pc.starter!=='In this town,'?'<div class="muted" style="margin-top:5px">Note: src/stories.py validates cues open with "In this town," unless adapted for series format.</div>':''}
       </div>
       <div class="row field">
         <div style="flex:1">
@@ -1044,7 +1321,7 @@ function renderCreatorTab(){
           </select>
         </div>
         ${pc.format==='series'?`<div style="width:110px"><label>Parts</label><select onchange="pcSet('parts',Number(this.value))">${[2,3,4].map(n=>`<option value="${n}" ${pc.parts===n?'selected':''}>${n} parts</option>`).join('')}</select></div>`:''}
-        <div style="width:140px">
+        <div style="width:145px">
           <label>Voice</label>
           <select onchange="pcSet('voice',this.value)">
             <option value="classic" ${pc.voice==='classic'?'selected':''}>classic (1.3x)</option>
@@ -1054,21 +1331,21 @@ function renderCreatorTab(){
       </div>
       <div class="field">
         <label>Genres</label>
-        <div class="chips">${GENRE_OPTS.map(g=>`<button class="chip ${pc.genres.includes(g)?'on':''}" onclick="toggleChip('genres','${esc(g)}')">${esc(g)}</button>`).join('')}</div>
+        <div class="chips">${GENRE_OPTS.map(g=>`<button type="button" class="chip ${pc.genres.includes(g)?'on':''}" onclick="toggleChip('genres','${esc(g)}')">${esc(g)}</button>`).join('')}</div>
         <input type="text" value="${esc(pc.customGenre)}" placeholder="Optional extra genre or tone..." oninput="pcInput('customGenre',this.value)">
       </div>
       <div class="field">
         <label>Idea Source</label>
         <div class="chips">
           ${[['original','Original idea'],['media','Based on existing media'],['hybrid','My idea + media research']].map(([k,lbl])=>
-            `<button class="chip ${pc.sourceMode===k?'on':''}" onclick="pcSet('sourceMode','${k}')">${lbl}</button>`
+            `<button type="button" class="chip ${pc.sourceMode===k?'on':''}" onclick="pcSet('sourceMode','${k}')">${lbl}</button>`
           ).join('')}
         </div>
       </div>
       ${showMedia?`
       <div class="field">
         <label>Media Types &amp; Specific Works</label>
-        <div class="chips">${MEDIA_OPTS.map(m=>`<button class="chip ${pc.mediaTypes.includes(m)?'on':''}" onclick="toggleChip('mediaTypes','${esc(m)}')">${esc(m)}</button>`).join('')}</div>
+        <div class="chips">${MEDIA_OPTS.map(m=>`<button type="button" class="chip ${pc.mediaTypes.includes(m)?'on':''}" onclick="toggleChip('mediaTypes','${esc(m)}')">${esc(m)}</button>`).join('')}</div>
         <input type="text" value="${esc(pc.mediaTitles)}" placeholder="Specific games, creepypastas, books, shows, anime..." oninput="pcInput('mediaTitles',this.value)">
       </div>`:''}
       <div class="field">
@@ -1076,36 +1353,37 @@ function renderCreatorTab(){
         <textarea rows="3" placeholder="Enter your own premise, key props, or visual rules..." oninput="pcInput('manualIdea',this.value)">${esc(pc.manualIdea)}</textarea>
       </div>
       ${S.research.length?`<div class="field"><label>Attach Saved Research Notes</label>
-        ${S.research.map(r=>`<label style="display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:4px 0"><input type="checkbox" style="margin-top:2px" ${pc.attachedResearch.includes(r.rel_path)?'checked':''} onchange="toggleResearch('${esc(r.rel_path)}')"><span>${esc(r.name)} <span class="muted">(${esc(r.title)})</span></span></label>`).join('')}
+        ${S.research.map(r=>`<label style="display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:4px 0;color:var(--text)"><input type="checkbox" style="margin-top:3px" ${pc.attachedResearch.includes(r.rel_path)?'checked':''} onchange="toggleResearch('${esc(r.rel_path)}')"><span>${esc(r.name)} <span class="muted">(${esc(r.title)})</span></span></label>`).join('')}
       </div>`:''}
-      <div class="row" style="margin:10px 0 6px"><strong>Stage 1: Research &amp; Pitch Prompt</strong>
+      <hr class="divider">
+      <div class="row" style="margin-bottom:8px"><h4 class="section-h">Research &amp; Pitch Prompt</h4>
         <button class="btn primary" onclick="copyText(el('research-prompt-box').value,'Copied research prompt')">Copy Research Prompt</button>
       </div>
-      <textarea id="research-prompt-box" rows="7" readonly>${esc(buildResearchPrompt())}</textarea>
+      <textarea id="research-prompt-box" class="prompt-out" rows="7" readonly>${esc(buildResearchPrompt())}</textarea>
     </div>
     <div class="box">
-      <h4 style="margin:0 0 8px">2. Researched Pitch Options &amp; Edit Cards</h4>
-      <div class="chips" style="margin-bottom:10px">
-        ${S.pitches.length?S.pitches.map(p=>`<button class="chip ${p.id===S.pitchId?'on':''}" onclick="selectPitch('${p.id}')">${esc(p.title)}</button>`).join(''):'<span class="muted">No saved pitches yet. Run Stage 1 with /media-researcher or click + New Idea Card.</span>'}
+      <h4 class="section-h" style="margin-bottom:8px">Stage 2 · Pitch Options &amp; Harness Prompt</h4>
+      <div class="chips" style="margin-bottom:12px">
+        ${S.pitches.length?S.pitches.map(p=>`<button type="button" class="chip ${p.id===S.pitchId?'on':''}" onclick="selectPitch('${p.id}')">${esc(p.title)}</button>`).join(''):'<span class="muted">No saved pitches yet. Run Stage 1 with /media-researcher or click + New Idea Card.</span>'}
       </div>
       ${d?`
-      <div class="box" style="background:var(--panel2);margin-bottom:12px">
+      <div class="subpanel" style="margin-bottom:14px">
         <div class="row field"><div style="flex:1"><label>Pitch Title</label><input type="text" value="${esc(d.title)}" oninput="editPitch('title',this.value)"></div>
-          <div style="width:160px"><label>Genre</label><input type="text" value="${esc(d.genre||'')}" oninput="editPitch('genre',this.value)"></div></div>
+          <div style="width:165px"><label>Genre</label><input type="text" value="${esc(d.genre||'')}" oninput="editPitch('genre',this.value)"></div></div>
         <div class="field"><label>Opening Hook</label><input type="text" value="${esc(d.hook||'')}" oninput="editPitch('hook',this.value)"></div>
         <div class="field"><label>One-Sentence Rule</label><input type="text" value="${esc(d.one_sentence_rule||'')}" oninput="editPitch('one_sentence_rule',this.value)"></div>
         <div class="field"><label>Cause-and-Effect Beats</label><textarea rows="3" oninput="editPitch('beats',this.value)">${esc(d.beats||'')}</textarea></div>
         <div class="row field"><div style="flex:1"><label>Payoff / Twist</label><input type="text" value="${esc(d.twist||'')}" oninput="editPitch('twist',this.value)"></div>
           <div style="flex:1"><label>Research Note Path</label><input type="text" value="${esc(d.research_file||'')}" oninput="editPitch('research_file',this.value)"></div></div>
-        <div class="row">
+        <div class="actions">
           <button class="btn ok" onclick="savePitch()">Save Pitch Changes</button>
-          ${d._unsaved?'':`<button class="btn bad" onclick="deletePitch('${d.id}')">Delete Card</button>`}
+          ${d._unsaved?'':`<button class="btn ghost-bad" onclick="deletePitch('${d.id}')">Delete Card</button>`}
         </div>
       </div>`:''}
-      <div class="row" style="margin:8px 0 6px"><strong>Stage 2: Final Harness Prompt (Any AI Harness)</strong>
+      <div class="row" style="margin-bottom:8px;flex-wrap:nowrap"><h4 class="section-h">Final Harness Prompt</h4>
         <button class="btn ok" onclick="copyText(el('final-prompt-box').value,'Copied final harness prompt')">Copy Harness Prompt</button>
       </div>
-      <textarea id="final-prompt-box" rows="11" readonly>${esc(buildFinalPrompt())}</textarea>
+      <textarea id="final-prompt-box" class="prompt-out" rows="11" readonly>${esc(buildFinalPrompt())}</textarea>
     </div>
   </div>`;
 }
@@ -1115,7 +1393,7 @@ function render(){
   const main=el('main');
   if(S.tab==='creator'){main.innerHTML=renderCreatorTab();return;}
   const ep=listForTab().find(e=>e.id===S.id);
-  if(!ep){main.innerHTML='<div class="box muted">Select an episode from the left queue.</div>';return;}
+  if(!ep){main.innerHTML='<div class="box muted">Select an item from the left queue, or switch tabs above to inspect another stage.</div>';return;}
   if(S.tab==='scripts') main.innerHTML=renderScriptTab(ep);
   else if(S.tab==='review') main.innerHTML=renderDailiesTab(ep);
   else if(S.tab==='scrapped') main.innerHTML=renderScrappedTab(ep);
@@ -1128,7 +1406,8 @@ window.setLayout=l=>{S.layout=l;render();};
 window.toggleSafe=()=>{
   S.safe=!S.safe;
   document.querySelectorAll('.safe-overlay').forEach(x=>x.classList.toggle('on',S.safe));
-  el('btn-safe')?.classList.toggle('primary',S.safe);
+  const b=el('btn-safe');
+  if(b){b.classList.toggle('primary',S.safe);b.classList.toggle('ghost',!S.safe);}
 };
 window.zoomImg=u=>{el('modal-img').src=u;el('modal').style.display='flex';};
 window.copyText=async(t,msg='Copied folder path')=>{try{await navigator.clipboard.writeText(t);toast(msg);}catch{toast(t);}};
@@ -1136,7 +1415,7 @@ window.copyScriptPrompt=id=>{
   const ep=(S.data.episodes||[]).find(e=>e.id===id);if(!ep)return;
   const open=(ep.notes||[]).filter(n=>n.kind==='script'&&n.status==='open');
   const lines=[
-    `Read AGENTS.md and run studio.cmd src/review_app.py --inbox.`,
+    'Read AGENTS.md and run studio.cmd src/review_app.py --inbox.',
     `Episode: ${ep.id} (${ep.slug}) | Script status: ${ep.script_status}`,
     `Files: src/productions/catalog.py and studio/Roblox Studio/episodes/${ep.slug}.md`,
     open.length?'Open script edit notes:\n'+open.map(n=>`- [${n.anchor}] ${n.text}`).join('\n'):
@@ -1149,10 +1428,10 @@ window.copyVideoPrompt=id=>{
   const ep=(S.data.episodes||[]).find(e=>e.id===id);if(!ep)return;
   const open=(ep.notes||[]).filter(n=>n.kind==='video'&&n.status==='open');
   const lines=[
-    `Read AGENTS.md and run studio.cmd src/review_app.py --inbox.`,
+    'Read AGENTS.md and run studio.cmd src/review_app.py --inbox.',
     `Episode: ${ep.id} (${ep.slug}) | Review status: ${ep.review_status}`,
     open.length?'Fix these timestamped video retakes:\n'+open.map(n=>`- [${n.anchor}] ${n.text}`).join('\n'):'No open video retake notes logged.',
-    `Keep Roblox block arms only. Verify preview storyboard, render TikTok.mp4, run FFmpeg check, and leave in review/ for Dailies Review.`
+    'Keep Roblox block arms only. Verify preview storyboard, render TikTok.mp4, run FFmpeg check, and leave in review/ for Dailies Review.'
   ];
   window.copyText(lines.join('\n'),'Copied dailies agent prompt');
 };
@@ -1213,7 +1492,7 @@ window.deletePitch=async pid=>{
     await load(false);
   }catch(e){toast(e.message,true);}
 };
-window.pinTime=()=>{const v=el('vid');if(v){S.sec=v.currentTime||0;}const inp=el('retake-sec');if(inp)inp.value=S.sec.toFixed(2);el('video-note')?.focus();};
+window.pinTime=()=>{const v=el('vid');if(v){S.sec=v.currentTime||0;}const inp=el('retake-sec');if(inp)inp.value=S.sec.toFixed(2);updateTc();el('video-note')?.focus();};
 
 window.decideScript=async(id,decision)=>{
   const note=el('script-note')?.value||'';
@@ -1230,7 +1509,7 @@ window.decideScript=async(id,decision)=>{
 window.markRetake=async id=>{
   const text=el('video-note')?.value||'';
   const seconds=parseFloat(el('retake-sec')?.value||S.sec||0);
-  try{await api(`/api/video/${id}/retake`,{seconds,text});toast('Retake logged & approval blocked');await load(true);}
+  try{await api(`/api/video/${id}/retake`,{seconds,text});toast('Retake logged and approval gated');await load(true);}
   catch(e){toast(e.message,true);}
 };
 window.clearRetake=async id=>{
@@ -1268,17 +1547,27 @@ window.restoreEp=async id=>{
 
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
-  b.classList.add('active');S.tab=b.dataset.tab;S.cue=null;load(false);
+  b.classList.add('active');S.tab=b.dataset.tab;S.cue=null;
+  const list=listForTab();if(!list.some(e=>e.id===S.id))S.id=list[0]?.id||null;
+  render();load(true);
 });
 el('btn-refresh').onclick=()=>load(true);
 window.stopServer=async()=>{
   if(!confirm('Stop the local review server?'))return;
   try{
     await api('/api/shutdown',{});
-    document.body.innerHTML='<div style="padding:40px;font-family:Segoe UI,sans-serif;color:#ecf0f8"><h2>Server stopped</h2><p style="color:#95a1b8">You can close this browser tab, or double-click Open-Review-App.cmd again anytime.</p></div>';
+    document.body.innerHTML='<div style="padding:48px;font-family:var(--font);color:var(--text)"><h2>Server stopped</h2><p style="color:var(--muted)">You can close this browser tab, or double-click Open-Review-App.cmd again anytime.</p></div>';
   }catch(e){toast(e.message,true);}
 };
+document.addEventListener('click',ev=>{
+  document.querySelectorAll('details.menu[open]').forEach(d=>{if(!d.contains(ev.target))d.open=false;});
+});
 document.addEventListener('keydown',ev=>{
+  if(ev.key==='Escape'){
+    el('modal').style.display='none';
+    document.querySelectorAll('details.menu[open]').forEach(d=>{d.open=false;});
+    return;
+  }
   if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
   const v=el('vid');if(!v)return;
   if(ev.code==='Space'){ev.preventDefault();v.paused?v.play():v.pause();}
@@ -1447,6 +1736,42 @@ class ReviewHandler(BaseHTTPRequestHandler):
             self._send_json(status, payload)
 
 
+def _clean_browser_env() -> dict[str, str]:
+    clean_env = os.environ.copy()
+    for orig_key, target_key in (
+        ('STUDIO_ORIG_USERPROFILE', 'USERPROFILE'),
+        ('STUDIO_ORIG_APPDATA', 'APPDATA'),
+        ('STUDIO_ORIG_LOCALAPPDATA', 'LOCALAPPDATA'),
+        ('STUDIO_ORIG_TEMP', 'TEMP'),
+        ('STUDIO_ORIG_TMP', 'TMP'),
+    ):
+        val = clean_env.get(orig_key)
+        if val:
+            clean_env[target_key] = val
+    orig_home = clean_env.get('STUDIO_ORIG_HOME')
+    if orig_home:
+        clean_env['HOME'] = orig_home
+    elif '.tools' in clean_env.get('HOME', '').lower():
+        clean_env.pop('HOME', None)
+    if '.tools' in clean_env.get('XDG_CACHE_HOME', '').lower():
+        clean_env.pop('XDG_CACHE_HOME', None)
+    return clean_env
+
+
+def _open_browser(url: str) -> None:
+    if sys.platform == 'win32':
+        try:
+            subprocess.Popen(
+                ['cmd', '/c', 'start', '', url],
+                env=_clean_browser_env(),
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            )
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
+
+
 def _is_review_app_alive(url: str) -> bool:
     try:
         with urllib.request.urlopen(f'{url}api/episodes', timeout=0.5) as resp:
@@ -1461,7 +1786,7 @@ def serve(port: int = 8765, open_browser: bool = True) -> ThreadingHTTPServer | 
         if _is_review_app_alive(existing_url):
             print(f'Review app is already running on {existing_url}', flush=True)
             if open_browser:
-                webbrowser.open(existing_url)
+                _open_browser(existing_url)
             return None
     try:
         server = ThreadingHTTPServer(('127.0.0.1', port), ReviewHandler)
@@ -1471,14 +1796,14 @@ def serve(port: int = 8765, open_browser: bool = True) -> ThreadingHTTPServer | 
             if _is_review_app_alive(existing_url):
                 print(f'Review app is already running on {existing_url}', flush=True)
                 if open_browser:
-                    webbrowser.open(existing_url)
+                    _open_browser(existing_url)
                 return None
         raise
     actual_port = server.server_address[1]
     url = f'http://127.0.0.1:{actual_port}/'
     print(f'Review app listening on {url}', flush=True)
     if open_browser:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.4, lambda: _open_browser(url)).start()
     return server
 
 

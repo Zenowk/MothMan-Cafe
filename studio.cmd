@@ -2,6 +2,12 @@
 setlocal
 cd /d "%~dp0"
 set "ROOT=%CD%"
+if not defined STUDIO_ORIG_USERPROFILE if defined USERPROFILE set "STUDIO_ORIG_USERPROFILE=%USERPROFILE%"
+if not defined STUDIO_ORIG_APPDATA if defined APPDATA set "STUDIO_ORIG_APPDATA=%APPDATA%"
+if not defined STUDIO_ORIG_LOCALAPPDATA if defined LOCALAPPDATA set "STUDIO_ORIG_LOCALAPPDATA=%LOCALAPPDATA%"
+if not defined STUDIO_ORIG_HOME if defined HOME set "STUDIO_ORIG_HOME=%HOME%"
+if not defined STUDIO_ORIG_TEMP if defined TEMP set "STUDIO_ORIG_TEMP=%TEMP%"
+if not defined STUDIO_ORIG_TMP if defined TMP set "STUDIO_ORIG_TMP=%TMP%"
 set "TEMP=%ROOT%\.tools\temp"
 set "TMP=%TEMP%"
 set "UV_CACHE_DIR=%ROOT%\.tools\cache\uv"
