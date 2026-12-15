@@ -27,6 +27,7 @@ NOTES_DIR = Path('work/review-notes')
 SCRAPPED_DIR = Path('work/scrapped')
 RESEARCH_DIR = Path('studio/Roblox Studio/research')
 PITCHES_FILE = Path('work/pitch-options.json')
+HANDOFF_FILE = Path('work/script-handoff.json')
 REVIEW_BLOCK_START = '<!-- REVIEW_NOTES_START -->'
 REVIEW_BLOCK_END = '<!-- REVIEW_NOTES_END -->'
 _STATE_LOCK = threading.Lock()
@@ -522,6 +523,73 @@ def _load_pitches() -> list[dict]:
         return []
     data = json.loads(PITCHES_FILE.read_text(encoding='utf-8'))
     return data if isinstance(data, list) else []
+
+
+def _script_handoff() -> dict | None:
+    """A missing local preference means one agent owns the whole workflow."""
+    if not HANDOFF_FILE.is_file():
+        return None
+    roles = json.loads(HANDOFF_FILE.read_text(encoding='utf-8-sig'))
+    if not isinstance(roles, dict) or not all(
+        isinstance(roles.get(key), str) and re.fullmatch(r'[A-Za-z0-9_-]+', roles[key])
+        for key in ('writer', 'producer')
+    ):
+        raise ValueError(f'{HANDOFF_FILE} needs writer and producer labels using letters, digits, _ or -.')
+    writer, producer = roles['writer'], roles['producer']
+    return {
+        'writer': writer, 'producer': producer,
+        'brief': f'work/{writer.upper()}-SCRIPTS.md',
+        'instructions': (
+            f'{writer}: write or revise narration only. Start each part at zero with "In this town,". '
+            'Establish the rule in five seconds. Use short first-person lines, clear choices and a visible '
+            'clue before halfway. Pay it off in the same part. Use original characters, scenes and dialogue. '
+            'Aim for at least 60 seconds per part without filler or long pauses. Plan for Classic 1.3x unless specified. '
+            'Return each title, estimated duration, word count and a table of increasing start seconds and spoken words. '
+            'Separate continuity notes, clue, payoff and any sequel question from narration. '
+            f'Stop at the draft. {producer} handles cold reads, registration, checks, studio records and production. '
+            'Do not edit code or vault notes, generate media or approve anything.'
+        ),
+    }
+
+
+def _write_script_brief(ids: list[str]) -> Path:
+    handoff = _script_handoff()
+    if not handoff:
+        raise ValueError(f'Single-agent mode. Configure {HANDOFF_FILE} to enable script handoffs.')
+    if len(ids) < 5 or len(set(ids)) != len(ids):
+        raise ValueError('Supply at least five distinct pitch IDs, in presentation order.')
+    cards = {p['id']: p for p in _load_pitches()}
+    sections = []
+    for number, pid in enumerate(ids, 1):
+        if pid not in cards or not re.fullmatch(r'[a-z0-9-]+', pid):
+            raise ValueError(f'Unknown or invalid pitch ID: {pid}')
+        card = cards[pid]
+        for field in ('title', 'genre', 'hook', 'one_sentence_rule', 'beats', 'twist', 'notes'):
+            if not isinstance(card.get(field), str) or not card[field].strip():
+                raise ValueError(f'{pid}: missing {field}')
+        if not card['hook'].startswith('In this town,'):
+            raise ValueError(f'{pid}: start the hook with "In this town,"')
+        sections.append(
+            f"## {number}. {card['title']}\n\nID: {pid} | {card['genre']}\n\n"
+            f"**Hook:** {card['hook']}\n\n**Rule:** {card['one_sentence_rule']}\n\n"
+            f"{card['beats']}\n\n**Payoff:** {card['twist']}\n\n"
+            f"**Series plan and mood:** {card['notes']}"
+        )
+    brief = Path(handoff['brief'])
+    content = '\n\n'.join([
+        f"# Private script handoff: {handoff['producer']} to {handoff['writer']}",
+        'These are candidates, not assignments. If the owner has not selected a title or number, '
+        'list the options and ask which to draft. A shortlist is not a selection. '
+        'Write only the chosen story and requested parts. Research is complete.',
+        handoff['instructions'],
+        f"Save the draft to work/{handoff['writer'].lower()}-<pitch-id>-scripts.md or return Markdown in chat. "
+        'Do not overwrite this brief. The owner must approve the script before production.',
+        *sections,
+    ])
+    temp = brief.with_suffix('.md.tmp')
+    temp.write_text(content + '\n', encoding='utf-8')
+    temp.replace(brief)
+    return brief
 
 
 def _save_pitches(pitches: list[dict]) -> None:
@@ -1155,6 +1223,7 @@ async function load(keepId=true){
   S.data=epRes;
   S.research=resList.research||[];
   S.pitches=pitchRes.pitches||[];
+  S.handoff=pitchRes.handoff;
   if(!keepId || !S.pitches.some(p=>p.id===S.pitchId)){
     S.pitchId=null;
     S.pc.draftPitch=null;
@@ -1221,6 +1290,10 @@ function safeOverlayHtml(cropOnly=false){
   </div>`;
 }
 
+function needsWriter(ep){
+  return ep.script_status==='retake'||ep.notes.some(n=>n.kind==='script'&&n.status==='open');
+}
+
 function renderScriptTab(ep){
   const checkBadge=ep.check_ok?pill('approved',`check.py PASS (${ep.word_count}w, ${ep.caption_count} caps)`):pill('retake','check.py FAIL');
   const unslopBadge=(ep.unslop_errors===0&&ep.unslop_warnings===0)?pill('approved','unslop PASS'):
@@ -1238,7 +1311,7 @@ function renderScriptTab(ep){
     <div class="actions">
       <button class="btn warn" onclick="decideScript('${ep.id}','retake')">Mark Needs Edits</button>
       <button class="btn ok" onclick="decideScript('${ep.id}','approved')">Approve Script</button>
-      <button class="btn primary" onclick="copyScriptPrompt('${ep.id}')">Copy Agent Prompt</button>
+      <button class="btn primary" onclick="copyScriptPrompt('${ep.id}')">Copy ${S.handoff?(needsWriter(ep)?S.handoff.writer:S.handoff.producer):'Agent'} Prompt</button>
       <details class="menu">
         <summary class="btn ghost" aria-label="More script actions">More &#8943;</summary>
         <div class="menu-pop">
@@ -1322,7 +1395,7 @@ function renderDailiesTab(ep){
         <div class="actions">
           <button class="btn warn" onclick="markRetake('${ep.id}')">Mark Needs Edits</button>
           ${ep.review_status==='retake'?`<button class="btn" onclick="clearRetake('${ep.id}')">Clear Retake</button>`:''}
-          <button class="btn primary" onclick="copyVideoPrompt('${ep.id}')">Copy Agent Prompt</button>
+          <button class="btn primary" onclick="copyVideoPrompt('${ep.id}')">Copy ${S.handoff?.producer||'Agent'} Prompt</button>
         </div>
         <hr class="divider">
         <div class="row">
@@ -1482,6 +1555,7 @@ function buildResearchPrompt(){
   const attachTxt=pc.attachedResearch.length?`Attached existing research: ${pc.attachedResearch.join(', ')}`:'No prior research files attached yet.';
   const manualTxt=pc.manualIdea.trim()?`Creator idea / constraints: ${pc.manualIdea.trim()}`:'';
   return [
+    S.handoff?`${S.handoff.producer}: research and pitch only. ${S.handoff.writer} handles the selected script.`:'',
     'Read AGENTS.md, STATUS.md, and .agents/skills/media-researcher/SKILL.md. Run studio.cmd src/review_app.py --inbox first.',
     `Concept seed: "${hookLine}"`,
     `Format and voice: ${formatTxt}; voice='${pc.voice}'.`,
@@ -1493,6 +1567,7 @@ function buildResearchPrompt(){
     '1. Research the requested genre online once for the batch. Save citations and story mechanics in studio/Roblox Studio/research/<slug>-research.md.',
     '2. Present at least five distinct original pitches. Keep the broad premise recognizable, but invent the cast, world, rule details, choices, scenes and endings. Reject renamed retellings.',
     '3. Append cards to the JSON array in work/pitch-options.json (create if absent). Follow the media researcher schema: id, title, hook starting with "In this town,", genre, source_mode, media_refs, one_sentence_rule, beats (four visual beats including a choice), twist (pay off a clue), research_file, notes (part plan, atmosphere and music suggestion).',
+    S.handoff?`Export only this batch to ${S.handoff.brief}: run studio.cmd src/review_app.py --script-brief followed by all new pitch IDs in presentation order. Give me the file for ${S.handoff.writer}.`:'',
     '4. Recommend one and explain why. Stop for my shortlist or selection. No scripts or production until I choose.'
   ].filter(Boolean).join('\n');
 }
@@ -1505,24 +1580,41 @@ function buildFinalPrompt(){
   if(d.research_file) attach.add(d.research_file);
   const resList=[...attach];
   return [
-    'Read AGENTS.md, STATUS.md, and Creative direction in studio/Roblox Studio/Welcome.md. Run studio.cmd src/review_app.py --inbox first.',
+    S.handoff?S.handoff.instructions:'Read AGENTS.md, STATUS.md, and Creative direction in studio/Roblox Studio/Welcome.md. Run studio.cmd src/review_app.py --inbox first.',
     `Build scripts only for the selected pitch (${formatTxt}, voice='${pc.voice}'):`,
     `Title: ${d.title}`,
     d.genre?`Genre: ${d.genre}`:'',
-    `Open narration and captions at zero with "In this town,". Hook idea: ${d.hook||pc.premise}`,
+    `Open narration at zero with "In this town,". Hook idea: ${d.hook||pc.premise}`,
     d.one_sentence_rule?`One-sentence rule: ${d.one_sentence_rule}`:'',
     d.beats?`Cause-and-effect beats:\n${d.beats}`:'',
     d.twist?`Payoff / twist: ${d.twist}`:'',
     d.notes?`Part plan, atmosphere and music suggestions: ${d.notes}\nUse the selected format and part count above. Save any extra sequel ideas for later.`:'',
     pc.manualIdea.trim() && pc.manualIdea.trim()!==d.notes?`Additional creator notes: ${pc.manualIdea.trim()}`:'',
-    'Use only the broad premise of any reference. Invent the cast, world, scenes, dialogue and payoff. Keep TikTok.mp4 music-free.',
+    'Use only the broad premise of any reference. Invent the cast, world, scenes, dialogue and payoff.',
     resList.length?`Reference research notes: ${resList.join(', ')}`:'',
-    'Requirements:',
-    '1. Pass the 5-point Story Clarity Audit and an independent cold-read test on narration alone (.agents/skills/media-researcher/SKILL.md).',
-    '2. Run /unslop (straight ASCII quotes, zero em/en dashes or filler, active verbs) and verify with studio.cmd src/check.py <id>.',
-    '3. Follow the Roblox block-arm and ear-clearing 3D hairstyle visual standard when planning shot-by-shot storyboards in studio/Roblox Studio/episodes/<slug>.md.',
-    '4. Register scripts in src/productions/catalog.py, sync with studio.cmd src/publish.py sync, and stop for Script Review in studio.cmd src/review_app.py before synthesizing audio or rendering MP4s.'
+    ...(S.handoff?[
+      d.id?`Save the draft to ${draftPath(d.id)} or return Markdown in chat.`:'Return the draft in chat as Markdown.',
+      `Return it to ${S.handoff.producer} for review. Selection is not script approval.`
+    ]:[
+      'Pass the 5-point Story Clarity Audit and an independent cold read on narration alone (.agents/skills/media-researcher/SKILL.md). Remove filler with /unslop if available.',
+      'Register the script in src/productions/catalog.py. Run studio.cmd src/check.py <id>, update the private episode note and run studio.cmd src/publish.py sync.',
+      'Stop for Script Review. No audio or scene production before owner approval.'
+    ])
   ].filter(Boolean).join('\n\n');
+}
+
+function draftPath(id){
+  return `work/${S.handoff.writer.toLowerCase()}-${id}-scripts.md`;
+}
+
+function copyIntakePrompt(){
+  const d=S.pc.draftPitch;
+  window.copyText([
+    `${S.handoff.producer}: review ${S.handoff.writer}'s draft of "${d.title}" from ${d.id?draftPath(d.id)+' or ':''}the attached Markdown. Read AGENTS.md and STATUS.md.`,
+    `Use the existing research. Check story logic and timing with voice='${S.pc.voice}'. Run the clarity audit and a narration-only cold read. Return wording fixes to ${S.handoff.writer}.`,
+    'Register the script in src/productions/catalog.py, update the episode note and run studio.cmd src/check.py <id> and studio.cmd src/publish.py sync.',
+    'Stop for owner script approval before audio or scene production. A finished cut needs separate approval.'
+  ].join('\n'),'Copied draft review prompt');
 }
 
 function renderCreatorTab(){
@@ -1533,7 +1625,7 @@ function renderCreatorTab(){
   <div class="toolbar">
     <div class="actions">
       <span class="title-lg">Prompt Creator</span>
-      <span class="muted">Ask your agent for at least five pitches. Refresh, compare and select one before scripting.</span>
+      <span class="muted">${S.handoff?`${S.handoff.producer} prepares ${S.handoff.brief}. ${S.handoff.writer} writes scripts only.`:'Single agent: research, script and produce.'} Compare at least five pitches before choosing.</span>
     </div>
     <div class="actions">
       <button class="btn primary" onclick="newPitchCard()">+ New Idea Card</button>
@@ -1542,7 +1634,7 @@ function renderCreatorTab(){
   </div>
   <div class="split-wide">
     <div class="box">
-      <h4 class="section-h" style="margin-bottom:10px">Stage 1 · Concept &amp; /media-researcher Inputs</h4>
+      <h4 class="section-h" style="margin-bottom:10px">Stage 1 · ${S.handoff?S.handoff.producer+' · ':''}Research &amp; pitches</h4>
       <div class="field">
         <label>Concept Seed &amp; Premise</label>
         <div class="row">
@@ -1604,7 +1696,7 @@ function renderCreatorTab(){
       <textarea id="research-prompt-box" class="prompt-out" rows="7" readonly>${esc(buildResearchPrompt())}</textarea>
     </div>
     <div class="box">
-      <h4 class="section-h" style="margin-bottom:8px">Stage 2 · Pitch Options &amp; Harness Prompt</h4>
+      <h4 class="section-h" style="margin-bottom:8px">Stage 2 · ${S.handoff?S.handoff.writer+' · ':''}Choose a pitch for scripting</h4>
       <div class="chips" style="margin-bottom:12px">
         ${S.pitches.length?S.pitches.map(p=>`<button type="button" class="chip ${p.id===S.pitchId?'on':''}" onclick="selectPitch('${p.id}')">${esc(p.title)}</button>`).join(''):'<span class="muted">No saved pitches yet. Run Stage 1 with /media-researcher or click + New Idea Card.</span>'}
       </div>
@@ -1623,10 +1715,12 @@ function renderCreatorTab(){
           ${d._unsaved?'':`<button class="btn ghost-bad" onclick="deletePitch('${d.id}')">Delete Card</button>`}
         </div>
       </div>
-      <div class="row" style="margin-bottom:8px;flex-wrap:nowrap"><h4 class="section-h">Final Harness Prompt</h4>
-        <button class="btn ok" onclick="copyText(el('final-prompt-box').value,'Copied final harness prompt')">Copy Harness Prompt</button>
+      <div class="row" style="margin-bottom:8px"><h4 class="section-h">Script prompt</h4>
+        <button class="btn ok" onclick="copyText(el('final-prompt-box').value,'Copied script prompt')">Copy ${S.handoff?.writer||'Script'} Prompt</button>
       </div>
-      <textarea id="final-prompt-box" class="prompt-out" rows="11" readonly>${esc(buildFinalPrompt())}</textarea>`
+      <textarea id="final-prompt-box" class="prompt-out" rows="11" readonly>${esc(buildFinalPrompt())}</textarea>
+      ${S.handoff?`<div class="row" style="margin-top:10px"><span>After ${S.handoff.writer} returns the draft</span>
+        <button class="btn ghost" onclick="copyIntakePrompt()">Copy ${S.handoff.producer} Review Prompt</button></div>`:''}`
       :S.pitches.length?'<p class="muted">Choose a card to see its story, part plan and music suggestions. Nothing is selected yet.</p>':''}
     </div>
   </div>`;
@@ -1659,12 +1753,26 @@ window.copyText=async(t,msg='Copied folder path')=>{try{await navigator.clipboar
 window.copyScriptPrompt=id=>{
   const ep=(S.data.episodes||[]).find(e=>e.id===id);if(!ep)return;
   const open=(ep.notes||[]).filter(n=>n.kind==='script'&&n.status==='open');
+  if(S.handoff&&needsWriter(ep)){
+    const revision=[
+      S.handoff.instructions,
+      `Revise only the requested lines for ${ep.slug} (${ep.duration}s, voice='${ep.voice}'). Preserve unaffected cues.`,
+      ...ep.cues.map(c=>`${c.index+1}. ${c.start}s: ${c.text}`),
+      ...open.map(n=>`[${n.anchor}] ${n.text}`),
+      open.length?'':'Ask for the intended changes before rewriting.',
+      `Return the revised draft in Markdown to ${S.handoff.producer} for a new script review.`
+    ];
+    return window.copyText(revision.join('\n'),'Copied script revision prompt');
+  }
   const lines=[
     'Read AGENTS.md and run studio.cmd src/review_app.py --inbox.',
+    ...(S.handoff?[`${S.handoff.producer}: handle script checks and production. Send any wording changes to ${S.handoff.writer}.`]:[]),
     `Episode: ${ep.id} (${ep.slug}) | Script status: ${ep.script_status}`,
     `Files: src/productions/catalog.py and studio/Roblox Studio/episodes/${ep.slug}.md`,
     open.length?'Open script edit notes:\n'+open.map(n=>`- [${n.anchor}] ${n.text}`).join('\n'):
-      (ep.script_status==='approved'?'Script is APPROVED. Proceed to studio.cmd src/audio.py and scene build.':'Review script against /unslop and studio.cmd src/check.py.'),
+      (ep.has_ready||ep.is_published?'This cut is already approved. Do not rebuild without a new request.':
+        ep.script_status==='approved'?'Script is APPROVED. Build missing audio and scenes, verify and leave the cut in review/.':
+        'Check clarity and timing. Stop for owner script approval before audio or scene work.'),
     `After changes, run studio.cmd src/check.py ${ep.id} and sync.`
   ];
   window.copyText(lines.join('\n'),'Copied script agent prompt');
@@ -1674,6 +1782,7 @@ window.copyVideoPrompt=id=>{
   const open=(ep.notes||[]).filter(n=>n.kind==='video'&&n.status==='open');
   const lines=[
     'Read AGENTS.md and run studio.cmd src/review_app.py --inbox.',
+    ...(S.handoff?[`${S.handoff.producer}: handle video retakes. Return script changes to ${S.handoff.writer} for fresh script approval.`]:[]),
     `Episode: ${ep.id} (${ep.slug}) | Review status: ${ep.review_status}`,
     open.length?'Fix these timestamped video retakes:\n'+open.map(n=>`- [${n.anchor}] ${n.text}`).join('\n'):'No open video retake notes logged.',
     'Keep Roblox block arms only. Verify preview storyboard, render TikTok.mp4, run FFmpeg check, and leave in review/ for Dailies Review.'
@@ -1936,8 +2045,13 @@ class ReviewHandler(BaseHTTPRequestHandler):
             self._send_json(200, {'research': _list_research()})
             return
         if route == '/api/pitches':
+            try:
+                handoff = _script_handoff()
+            except (ValueError, OSError) as exc:
+                self._send_json(400, {'error': f'Check {HANDOFF_FILE}: {exc}'})
+                return
             with _STATE_LOCK:
-                self._send_json(200, {'pitches': _load_pitches()})
+                self._send_json(200, {'pitches': _load_pitches(), 'handoff': handoff})
             return
         if route.startswith('/media/'):
             parts = route[len('/media/'):].split('/', 2)
@@ -2108,10 +2222,17 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--port', type=int, default=8765, help='Port on 127.0.0.1 (0 picks a free port)')
     cli.add_argument('--no-browser', action='store_true', help='Do not open browser automatically')
-    cli.add_argument('--inbox', action='store_true', help='Print actionable agent inbox and exit')
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument('--inbox', action='store_true', help='Print actionable agent inbox and exit')
+    mode.add_argument('--script-brief', nargs='+', metavar='ID', help='Export this pitch batch for the configured writer')
     cli.add_argument('--json', action='store_true', help='Output JSON when combined with --inbox')
     args = cli.parse_args()
-    if args.inbox:
+    if args.script_brief:
+        try:
+            print(f'Wrote {_write_script_brief(args.script_brief)}')
+        except (ValueError, OSError) as exc:
+            cli.error(str(exc))
+    elif args.inbox:
         inbox = build_inbox()
         print(json.dumps(inbox, indent=2) if args.json else format_inbox(inbox))
     else:

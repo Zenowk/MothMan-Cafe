@@ -31,7 +31,14 @@ Save the cards privately in `work/pitch-options.json`. Create a JSON array if ab
 - `twist`: pay off an earlier visible clue. A victory or sacrifice can work better than a scare outside horror.
 - `notes`: suggest a length or part count, what each follow-up resolves, atmosphere and a music direction. Give each part at least 60 seconds and a payoff of its own. Keep music optional and separate from the TikTok cut.
 
-Recommend a favorite with a reason. Stop for the creator to compare, combine or shortlist. Do not register episodes, write scripts, synthesize audio or render until the creator selects a concept. Selection authorizes scripting only.
+Recommend a favorite with a reason. Stop for the creator to compare, combine or shortlist. Selection authorizes scripting only, not production.
+
+### Script routing
+
+- Without `work/script-handoff.json`, continue with the same agent after selection. No second model or export needed.
+- With that local file, the producer runs `studio.cmd src/review_app.py --script-brief` followed by this batch's IDs in presentation order before handing off the options. Include all five or more, not older batches. Return the generated Markdown path to the creator. Regenerate after editing the cards.
+- The writer uses the brief and the owner's selection, or the selected card's script prompt. Draft only the requested parts. Return a title, estimated duration, word count and timed narration per part. Keep continuity and payoff notes separate. Use the draft path in the brief or return Markdown in chat. Do not repeat research or touch production files.
+- The producer performs the checks below, returns script revisions to the writer, registers the draft and runs `studio.cmd src/check.py ID` for Script Review. A fresh reader can be a human.
 
 ### Reference and feedback videos
 
@@ -47,7 +54,7 @@ Every script must pass all five checks before audio synthesis or 3D scene coding
 2. **Zero math or logic leaps:** Every cause directly produces its effect with consistent numbers and physical actions. Never stack unrelated rules or reverse basic cause and effect.
 3. **One planted payoff:** The final twist reuses only a concrete detail already shown in seconds 0 to 30, ideally with symmetrical irony.
 4. **Mute-watch legibility:** Every beat maps to an unmistakable physical change on `src/stage.py` boxes, spheres, faces, or 768x768 PIL cards so the plot reads clearly with sound muted.
-5. **Independent cold-read test:** Give one fresh reader only the narration, with no outline or design notes. Ask for a plain retelling and any unclear beats. If they hesitate, ask why something happened or misread a beat, rewrite it and repeat the cold read. Choose word count from the approved pace and time available for speech. Never fill a pause just to hit a target.
+5. **Independent cold-read test:** Give one fresh reader only the narration, with no outline or design notes. Ask for a plain retelling and any unclear beats. If they hesitate or misread a beat, get a revision and repeat the cold read. Choose word count from the approved pace and time available for speech. Never fill a pause just to hit a target.
 
 ## 3. Script sign-off and unslop
 

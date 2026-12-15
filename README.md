@@ -18,7 +18,7 @@ flowchart TD
     F --> G["7. Mark published in published-videos/<br/>Drive backup path + optional local MP4 cleanup"]
 ```
 
-1. **Plan and pitch:** Choose a genre or mix in **Prompt Creator**. Give the Stage 1 prompt to your agent for at least five original pitches. Click **Refresh Pitches** to compare the cards in `work/pitch-options.json`. Shortlist in chat, then select one card and send its Stage 2 prompt when you want a script.
+1. **Plan and pitch:** Choose a genre or mix in **Prompt Creator**. Give the Stage 1 prompt to your agent for at least five original pitches. Click **Refresh Pitches** to compare the cards in `work/pitch-options.json`. Shortlist in chat, then send the selected card's Stage 2 prompt to the same agent or your [optional script writer](#optional-script-handoff).
 2. **Register and validate script:** Add your script, runtime (at least 60 seconds), and voice profile (`classic` or `adam`) to the untracked `src/productions/catalog.py` hook described in [templates/production.md](templates/production.md). Run `studio.cmd src/check.py ID` and review/approve lines in **Script Review**.
 3. **Synthesize voice, foley, and captions:** Run `studio.cmd src/audio.py ID` to cache ONNX narration takes (`work/voice-cache/`), build `captions.json`, and mix dialogue, foley, and optional instrumental music into 48 kHz stereo WAV stems (`clean.wav` and `mix.wav`).
 4. **Preview and encode:** Run `studio.cmd src/render.py ID --preview` to render a 20-panel `storyboard.jpg` on your GPU in roughly one second. Inspect framing, hair fit, lighting, and caption clearance, then encode `TikTok.mp4` (and optional `Scored.mp4`) and render a clean cover with `src/thumbnail.py`.
@@ -36,12 +36,12 @@ Double-click `Open-Review-App.cmd` in the repository root (or create a Desktop s
 
 | Tab | What it does |
 | --- | --- |
-| **Script Review** | Runs `check.py` plus `/unslop` linting, lets you click cues to pin edit notes, blocks approval until issues resolve, generates `Copy Agent Prompt`, and supports reversible Scrap. |
+| **Script Review** | Runs `check.py` plus `/unslop` linting, lets you pin cue edits, blocks approval until issues resolve and supports reversible Scrap. Copy the prompt for the current agent, or for the writer on retakes in split mode. |
 | **Dailies Review** | Streams `review/<slug>/` MP4s (`Space` play/pause, `J`/`L` seek 2s) with TikTok 3:4/UI/caption Safe Zones overlay, 20-panel storyboard lightbox, timecode retake pins, overflow Scrap menu, and cut approval. |
 | **Ready to Publish** | Displays SHA-256 verification status, 3:4 cover thumbnail crop guide, copyable `tiktok-upload.txt`, and the **Mark as Published** panel with optional TikTok URL and duplicate `review/` cleanup. |
 | **Published** | Lists episodes in `published-videos/<slug>/` with local MP4 size (`Cloud Only` once cleared), `Copy published-videos Path` for Drive backups, direct TikTok URL links, and confirmation-gated **Delete Local Media**. |
 | **Scrapped** | Holds archived review cuts from `work/scrapped/` and scrapped scripts with one-click **Restore Script & Video**. |
-| **Prompt Creator** | Two-stage wizard that generates a Stage 1 `/media-researcher` research prompt, loads editable pitch cards from `work/pitch-options.json`, and outputs a Stage 2 build prompt for any AI coding harness. |
+| **Prompt Creator** | Generates a research prompt, loads editable pitch cards and provides a script prompt after selection. Split mode adds a producer review prompt for the returned draft. |
 
 ### Agent handoff via `--inbox`
 
@@ -108,6 +108,28 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 
 - The local runtime uses Python 3.12 installed automatically by portable `uv` through `studio.cmd`, OpenGL 3.3 (`moderngl`), `Pillow`, `numpy`, `scipy`, `soundfile`, `imageio-ffmpeg`, Kokoro ONNX (`classic` at 1.3x and `adam` at 1.0x using `am_adam`), and an optional local Obsidian vault.
 - Our studio drives builds with **OMP**, **Astra**, and **Neon** alongside Codex and Antigravity. The repository stays harness-agnostic and model-agnostic so any AI coding agent or human developer can operate it through `AGENTS.md`, `.agents/skills/`, `templates/`, and `studio.cmd`.
+
+## Optional script handoff
+
+**One agent is the default.** Use the same model from pitch through production, with a human or fresh reader for the independent cold read. No extra account, model or settings file is required.
+
+To separate writing from production, create `work/script-handoff.json` locally and refresh the Review App. Example:
+
+```json
+{"producer": "Astra", "writer": "Neon"}
+```
+
+These are labels, not model connections. Use your own names (letters, digits, underscores or hyphens). The app prepares prompts and files. You decide when to send them. Remove the setting file and refresh to return to solo mode.
+
+1. The producer researches the ideas once and appends cards to `work/pitch-options.json`. Export the current batch in the order you want to present it, replacing the example IDs with at least five real ones:
+
+   ```bat
+   studio.cmd src/review_app.py --script-brief id1 id2 id3 id4 id5
+   ```
+
+2. Give the writer the resulting `work/NEON-SCRIPTS.md` and your chosen title or number. With another writer label the filename changes accordingly. Each export replaces the temporary brief, not your saved cards or drafts. After card edits, export again or send the selected card's **Copy Neon Prompt** directly.
+3. The writer returns timed narration in `work/neon-<pitch-id>-scripts.md` or chat. Give the producer the draft and **Copy Astra Review Prompt**. The producer checks the story and timing, arranges an independent cold read and registers the script. Script retakes go back to the writer.
+4. Approve the script before the producer starts audio, animation or editing. Review the resulting cut separately. All settings, pitches, briefs and drafts stay local.
 
 ## Quick start
 
@@ -179,9 +201,9 @@ Open this repository in any coding agent workspace and give it one stage prompt 
 
 	> Read AGENTS.md and my local STATUS.md. Follow .agents/skills/media-researcher/SKILL.md. Research [horror / wuxia / xianxia / cultivation / anime / manga / manhwa / another genre or mix]. Pitch at least five distinct original stories. Keep the broad premise recognizable, but invent the world, characters, rules, scenes and ending. For each title give an "In this town," hook, one rule, four visual beats with a choice, a planted payoff, sequel potential and a music suggestion. Save sources and pitch cards locally. Recommend one, then stop for my selection.
 
-2. **Write and test the script**
+2. **Write and test the script** (solo; in split mode use the writer and producer prompts above)
 
-	> Turn my selection into a self-contained story of at least 60 seconds. Start the narration exactly with "In this town," at zero. Plan short lines for Classic at 1.3x, leave room for reactions and reveals, and use concrete first-person language. Give each timed beat a visible action, camera angle, facial reaction, and sound cue. Resolve the main question, complete the clarity audit, and run an independent cold read on the narration alone before writing audio or scene code. Save the private episode note and show me the script first.
+	> Turn my selection into a self-contained story of at least 60 seconds. Start the narration exactly with "In this town," at zero. Plan short lines for Classic at 1.3x, leave room for reactions and reveals, and use concrete first-person language. Resolve the main question, complete the clarity audit and arrange an independent cold read on the narration alone. Register the script, run studio.cmd src/check.py ID and save the private episode note. Stop for my script approval.
 
 3. **Build cast, audio, and storyboard**
 
