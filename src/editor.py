@@ -30,7 +30,7 @@ class Captions:
         # Only shrink lines that exceed the title-safe box, never enlarge short words.
         font = self.font
         left, top, right, bottom = font.getbbox(text)
-        fit = min(960 / (right - left), 100 / (bottom - top))
+        fit = min(960 / max(1, right - left), 100 / max(1, bottom - top))
         if fit < 1:
             font = font.font_variant(size=int(font.size * fit))
             font.set_variation_by_axes([900])
@@ -62,15 +62,16 @@ class Captions:
 
 
 @contextmanager
-def movie(story, width, height):
-    """Encode the picture once and publish both cuts only after both muxes succeed."""
+def movie(story, width, height, scored=False):
+    """Encode the picture cleanly, defaulting to voice-plus-effects TikTok.mp4 only."""
     ep = get_episode(story)
     duration = ep.duration
     if duration < 60:
         raise ValueError('Episodes must run at least one minute')
     source = audio_dir(story)
     mix, clean = source / 'mix.wav', source / 'clean.wav'
-    for stem in (mix, clean):
+    stems = (mix, clean) if scored else (clean,)
+    for stem in stems:
         info = sf.info(stem)
         expected_samples = duration * info.samplerate
         if info.frames != expected_samples:
@@ -88,15 +89,17 @@ def movie(story, width, height):
         '-movflags', '+faststart',
     ]
     with TemporaryDirectory(dir=target) as temp:
-        scored = Path(temp) / 'Scored.mp4'
-        tiktok = Path(temp) / 'TikTok.mp4'
+        scored_out = Path(temp) / 'Scored.mp4'
+        tiktok_out = Path(temp) / 'TikTok.mp4'
+        primary = scored_out if scored else tiktok_out
+        primary_audio = mix if scored else clean
         command = [
             *ffmpeg, '-f', 'rawvideo', '-pixel_format', 'rgb24', '-video_size', f'{width}x{height}',
-            '-framerate', str(FPS), '-i', 'pipe:0', '-i', str(mix),
+            '-framerate', str(FPS), '-i', 'pipe:0', '-i', str(primary_audio),
             '-vf', 'vflip,scale=in_range=full:out_range=tv:out_color_matrix=bt709',
             '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
             '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-            *mux, str(scored),
+            *mux, str(primary),
         ]
         with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
             def write(frame_bytes):
@@ -113,9 +116,10 @@ def movie(story, width, height):
                 raise subprocess.CalledProcessError(status, command)
             if count != expected:
                 raise ValueError(f'Expected {expected} frames, got {count}')
-        subprocess.run([
-            *ffmpeg, '-nostdin', '-i', str(scored), '-i', str(clean),
-            '-c:v', 'copy', *mux, str(tiktok),
-        ], check=True)
-        for cut in (scored, tiktok):
+        if scored:
+            subprocess.run([
+                *ffmpeg, '-nostdin', '-i', str(scored_out), '-i', str(clean),
+                '-c:v', 'copy', *mux, str(tiktok_out),
+            ], check=True)
+        for cut in ((scored_out, tiktok_out) if scored else (tiktok_out,)):
             cut.replace(target / cut.name)

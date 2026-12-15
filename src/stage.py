@@ -91,10 +91,10 @@ class Stage:
         for kind in ('box','ball','card'):
             vertices,indices = mesh(kind)
             vbo,ibo = c.buffer(vertices),c.buffer(indices)
-            buf = c.buffer(reserve=4096*20*4,dynamic=True)
+            buf = c.buffer(reserve=4096*24*4,dynamic=True)
             def vao(program):
                 data = [(vbo,'3f 3f','point','normal'),
-                        (buf,'4f 4f 4f 4f 4f /i','r0','r1','r2','r3','tint')]
+                        (buf,'4f 4f 4f 4f 4f 4f /i','r0','r1','r2','r3','tint','mat')]
                 return c.vertex_array(program,data,ibo,index_element_size=2,skip_errors=True)
             self.batches[kind] = ([],buf,vao(self.scene),vao(self.shadow))
         self.ids = {}
@@ -129,19 +129,25 @@ class Stage:
         self.night = self.flash = self.shiver = self.time = 0.
         self.brightness = 1.
         self.caption = (0.,0.)
+        self.lights = []
 
-    def add(self,kind,parent,pos,size,detail,color,rot,glow):
+    def light(self,pos,color='#ffffff',radius=8.,intensity=1.):
+        if len(self.lights) < 4:
+            r,g,b = rgb(color)
+            self.lights.append(((*pos,float(radius)),(r,g,b,float(intensity))))
+
+    def add(self,kind,parent,pos,size,detail,color,rot,glow,rough=.65,metal=0.):
         m = parent @ transform(pos,rot)
-        self.batches[kind][0].append((*m[0],*m[1],*m[2],*size,detail,*color,glow))
+        self.batches[kind][0].append((*m[0],*m[1],*m[2],*size,detail,*color,glow,rough,metal,0.,0.))
 
-    def box(self,parent,pos,size,color,radius=.04,rot=(0,0,0),glow=0):
-        self.add('box',parent,pos,size,min(radius,min(size)*.499),rgb(color),rot,glow)
+    def box(self,parent,pos,size,color,radius=.04,rot=(0,0,0),glow=0,rough=.65,metal=0.):
+        self.add('box',parent,pos,size,min(radius,min(size)*.499),rgb(color),rot,glow,rough,metal)
 
-    def ball(self,parent,pos,size,color,rot=(0,0,0),glow=0):
-        self.add('ball',parent,pos,size,-1,rgb(color),rot,glow)
+    def ball(self,parent,pos,size,color,rot=(0,0,0),glow=0,rough=.65,metal=0.):
+        self.add('ball',parent,pos,size,-1,rgb(color),rot,glow,rough,metal)
 
-    def card(self,parent,pos,size,texture,rot=(0,0,0),glow=0):
-        self.add('card',parent,pos,(*size,0),-2-self.ids[texture],(1,1,1),rot,glow)
+    def card(self,parent,pos,size,texture,rot=(0,0,0),glow=0,rough=.65,metal=0.):
+        self.add('card',parent,pos,(*size,0),-2-self.ids[texture],(1,1,1),rot,glow,rough,metal)
 
     def camera(self,aim,width,yaw=0,pitch=0,roll=0,lens=1.42):
         self.focus = width*lens
@@ -165,6 +171,11 @@ class Stage:
         self.scene['eye'] = tuple(self.eye)
         self.scene['night'] = self.night
         self.scene['light'] = tuple(light)
+        self.scene['light_count'] = len(self.lights)
+        lpos = [p for p,_ in self.lights] + [(0.,0.,0.,1.)]*(4-len(self.lights))
+        lcol = [c for _,c in self.lights] + [(0.,0.,0.,0.)]*(4-len(self.lights))
+        self.scene['light_pos'].write(np.asarray(lpos,dtype='f4').tobytes())
+        self.scene['light_col'].write(np.asarray(lcol,dtype='f4').tobytes())
         self.tex.use(0); self.shadowmap.use(1)
         self.sun.use(); self.sun.clear(depth=1)
         c.enable_only(gl.DEPTH_TEST)

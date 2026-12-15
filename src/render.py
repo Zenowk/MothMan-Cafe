@@ -11,7 +11,7 @@ from stage import Stage
 from stories import EPISODES, FPS, get_episode, review_dir, validate
 
 
-def run(story, preview):
+def run(story, preview, scored=False):
     ep = get_episode(story)
     validate(ep.script, ep.duration)
     target = review_dir(story)
@@ -46,7 +46,7 @@ def run(story, preview):
         sheet.save(target / 'storyboard.jpg', quality=95, subsampling=0)
     else:
         total = ep.duration * FPS
-        with movie(story, *stage.size) as write:
+        with movie(story, *stage.size, scored=scored) as write:
             for frame in range(total):
                 write(shot(frame / FPS))
                 if (frame + 1) % 510 == 0:
@@ -59,5 +59,6 @@ if __name__ == '__main__':
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('story', choices=EPISODES)
     args.add_argument('--preview', action='store_true', help='render storyboard instead of MP4s')
+    args.add_argument('--scored', action='store_true', help='also render Scored.mp4 with background music')
     cli = args.parse_args()
-    run(cli.story, cli.preview)
+    run(cli.story, cli.preview, scored=cli.scored)

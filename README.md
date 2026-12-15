@@ -79,11 +79,13 @@ Inspect `review/<slug>/storyboard.jpg` before continuing. A preview is not a fin
 
 ```bat
 studio.cmd src/render.py ID
+studio.cmd src/render.py ID --scored
+studio.cmd src/thumbnail.py ID --time SEC --badge "PART 1" --title "TITLE" --subtitle "HOOK"
 studio.cmd src/publish.py sync
 studio.cmd src/publish.py list
 ```
 
-Watch both 1080x1920, 30 fps cuts. `Scored.mp4` includes original music. `TikTok.mp4` has narration and effects only, so you can add licensed music in TikTok. Manually upload the completed review folder with both MP4s, storyboard and manifest to the shared Google Drive review folder. `sync` updates local notes, not Drive. Only after explicit human approval, use `studio.cmd src/publish.py approve ID --cut scored --copy` or `--cut tiktok --copy` for the selected cut. This stages a local copy; it does not post to TikTok.
+Watch the 1080x1920, 30 fps output. `render.py ID` writes voice-plus-effects `TikTok.mp4` by default, so you can add licensed music in TikTok. Pass `--scored` when you also want `Scored.mp4` with original music, and use `thumbnail.py` to render a clean `1080x1920` cover frame without caption overlays. Manually upload the completed folder with MP4s, storyboard, thumbnail and manifest to the shared Google Drive review folder. `sync` updates local notes, not Drive. Only after explicit human approval, use `studio.cmd src/publish.py approve ID --cut scored --copy` or `--cut tiktok --copy` for the selected cut. This stages a local copy; it does not post to TikTok.
 
 ## Share tools, not productions
 

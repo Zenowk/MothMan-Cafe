@@ -32,6 +32,7 @@
 !/src/soundtrack.py
 !/src/stage.py
 !/src/stories.py
+!/src/thumbnail.py
 !/src/typography.py
 !/src/shaders/
 !/src/shaders/finish.frag

@@ -1,12 +1,15 @@
 #version 330
 in vec3 P,N,shadowpos;
 in vec2 uv;
-flat in vec4 color;
+flat in vec4 color,matp;
 flat in float tex;
 uniform sampler2DArray images;
 uniform sampler2DShadow shadows;
 uniform vec3 eye,light;
 uniform float night;
+uniform int light_count;
+uniform vec4 light_pos[4];
+uniform vec4 light_col[4];
 out vec4 frag;
 float visibility(float nl){
     if(any(greaterThan(abs(shadowpos.xy-.5),vec2(.49)))) return 1.;
@@ -36,6 +39,17 @@ void main(){
     vec3 res=base*lighting;
     res+=mix(vec3(1.,.75,.42),vec3(.18,.84,1.65),night)*rim*.85;
     res+=.14*sun*pow(max(0.,dot(n,normalize(v+light))),48.);
+    for(int i=0;i<4;i++){
+        if(i>=light_count) break;
+        vec3 Lvec=light_pos[i].xyz-P;
+        float dist=length(Lvec);
+        float rad=max(.1,light_pos[i].w);
+        if(dist<rad){
+            float att=pow(1.-dist/rad,1.65)*light_col[i].w;
+            float lnl=max(0.,dot(n,Lvec/max(dist,1e-4)));
+            res+=base*light_col[i].rgb*att*lnl;
+        }
+    }
     res=mix(res,base,min(1.,color.w))+base*max(0.,color.w-1.);
     float fog=1.-exp(-max(0.,length(eye-P)-6.)*.024);
     frag=vec4(mix(res,mix(vec3(.64,.78,.99),vec3(.035,.12,.29),night),fog),1.);

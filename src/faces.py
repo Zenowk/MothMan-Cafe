@@ -35,6 +35,14 @@ def face(mood, feminine=False, serious=False):
             oval(x,248,129,131,WHITE,INK,16)
             oval(x-side*18,250,18 if mood=='shock' else 12,23 if mood=='shock' else 16,INK)
             stroke(_curve((x-side*86,71),(x+side*29,7),(x+side*115,80)),15)
+        elif mood=='angry':
+            inner,outer=x-side*97,x+side*101
+            eye=[(inner,256),(outer,182)]
+            d.polygon(eye+_curve(eye[-1],(x+side*62,379),eye[0]),WHITE)
+            stroke(_curve(eye[-1],(x+side*62,379),eye[0]),16)
+            oval(x-23,264,29,34,INK)
+            stroke(eye,25)
+            stroke([(inner-side*26,189),(outer+side*10,55)],38)
         elif narrowed:
             # A still, half-lidded stare is the neutral cultivation expression.
             slope=21 if mood=='focus' else -10*side
@@ -70,6 +78,8 @@ def face(mood, feminine=False, serious=False):
         for x in (332,431): stroke([(x-5,404),(x+4,480)],12)
         d.polygon([(663,265),(631,357),(695,357)],'#74ddff')
         oval(663,354,32,34,'#74ddff')
+    elif mood=='angry':
+        stroke(_curve((240,503),(384,347),(528,503)),32)
     elif mood=='smirk':
         stroke(_curve((307,428),(389,465),(485,393)),22)
     elif mood=='plead':
