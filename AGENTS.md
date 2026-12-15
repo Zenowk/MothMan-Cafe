@@ -1,6 +1,6 @@
-# Shared agent rules (Codex and Antigravity)
+# Shared agent rules
 
-This repository is shared between Codex (OMP) and Antigravity. Follow these rules on every session so handoffs stay clean.
+This repository is usable with any AI coding harness or model. In our studio workflow we currently build with OMP, Astra, Neon, Codex, and Antigravity; follow these rules across every session and agent so handoffs stay clean.
 
 1. Read the local `STATUS.md` before editing or rendering. On a new clone, run `studio.cmd bootstrap` and `studio.cmd src/publish.py sync` to create it.
 2. Run all Python commands through `studio.cmd` in this root directory, never a global Python installation.

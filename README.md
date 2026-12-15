@@ -1,14 +1,20 @@
 # Mothman Cafe video toolkit
 
-Make original vertical stories with block avatars, local narration, animated captions, music and sound effects. Each creator starts with an empty studio. GitHub shares the tools and blank templates, not your productions. No Roblox Studio, Blender, paid voice service or cloud login is required to render.
+Create vertical 1080x1920, 30 fps block-avatar shorts using local GPU rendering, offline narration, animated punch captions, cover thumbnails, music, and sound effects. This toolkit supports 8 reusable 3D hairstyles, dynamic point lighting, expressive 2D faces, voice-plus-effects `TikTok.mp4` exports, optional `--scored` music cuts, and clean `1080x1920` cover thumbnails without caption overlays. Each creator starts with an empty studio: GitHub shares only general-purpose tools and blank templates, keeping all private scripts, scenes, casts, and renders local. No Roblox Studio, Blender, paid voice service, or cloud login is required to render.
+
+## Tools and AI workflow
+
+Our local pipeline runs Python 3.12 managed automatically by portable `uv` via `studio.cmd`, OpenGL 3.3 (`moderngl`) for fast GPU rendering, `Pillow` and `numpy` for 2D textures and thumbnails, `soundfile` and `imageio-ffmpeg` for audio muxing and H.264 video encoding, Kokoro TTS (`am_adam` with the 1.3x Classic playback profile) plus optional KittenTTS Mini 0.8 for offline voice synthesis, and an optional local Obsidian vault for private episode tracking.
+
+In our studio we currently drive builds with **OMP**, **Astra**, and **Neon** alongside Codex and Antigravity, while keeping the toolkit completely harness-agnostic and model-agnostic. Any AI coding agent, harness, or model can run the workflow directly through `AGENTS.md`, `.agents/skills/`, `templates/`, and `studio.cmd` with zero vendor lock-in.
 
 ## First run
 
 Use Windows x64, Git for Windows and a GPU driver with OpenGL 3.3 and multisampling. Accept the repository invitation, then run these commands in Command Prompt outside a cloud sync folder:
 
 ```bat
-git clone https://github.com/Zenowk/MothmMan-Cafe.git
-cd MothmMan-Cafe
+git clone https://github.com/Zenowk/MothMan-Cafe.git
+cd MothMan-Cafe
 studio.cmd bootstrap
 studio.cmd src/publish.py sync
 studio.cmd src/publish.py list
