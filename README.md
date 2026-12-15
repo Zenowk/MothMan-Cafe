@@ -18,7 +18,7 @@ flowchart TD
     F --> G["7. Mark published in published-videos/<br/>Drive backup path + optional local MP4 cleanup"]
 ```
 
-1. **Plan and pitch:** Seed concepts inside the **Prompt Creator** tab of the Review App or run `.agents/skills/media-researcher/SKILL.md` to research mechanics and generate editable pitch cards in `work/pitch-options.json`.
+1. **Plan and pitch:** Choose a genre or mix in **Prompt Creator**. Give the Stage 1 prompt to your agent for at least five original pitches. Click **Refresh Pitches** to compare the cards in `work/pitch-options.json`. Shortlist in chat, then select one card and send its Stage 2 prompt when you want a script.
 2. **Register and validate script:** Add your script, runtime (at least 60 seconds), and voice profile (`classic` or `adam`) to the untracked `src/productions/catalog.py` hook described in [templates/production.md](templates/production.md). Run `studio.cmd src/check.py ID` and review/approve lines in **Script Review**.
 3. **Synthesize voice, foley, and captions:** Run `studio.cmd src/audio.py ID` to cache ONNX narration takes (`work/voice-cache/`), build `captions.json`, and mix dialogue, foley, and optional instrumental music into 48 kHz stereo WAV stems (`clean.wav` and `mix.wav`).
 4. **Preview and encode:** Run `studio.cmd src/render.py ID --preview` to render a 20-panel `storyboard.jpg` on your GPU in roughly one second. Inspect framing, hair fit, lighting, and caption clearance, then encode `TikTok.mp4` (and optional `Scored.mp4`) and render a clean cover with `src/thumbnail.py`.
@@ -177,7 +177,7 @@ Open this repository in any coding agent workspace and give it one stage prompt 
 
 1. **Research and pitch a story**
 
-	> Read AGENTS.md and my local STATUS.md. Follow .agents/skills/media-researcher/SKILL.md. Research [horror anthology / cultivation and martial arts / anime-inspired fantasy] and pitch three original stories for a vertical video. Give each a one-sentence rule, a visible change in the first five seconds, a choice, and a payoff that uses an earlier clue. Use original characters, scenes, and dialogue. Save sources privately and stop for my selection.
+	> Read AGENTS.md and my local STATUS.md. Follow .agents/skills/media-researcher/SKILL.md. Research [horror / wuxia / xianxia / cultivation / anime / manga / manhwa / another genre or mix]. Pitch at least five distinct original stories. Keep the broad premise recognizable, but invent the world, characters, rules, scenes and ending. For each title give an "In this town," hook, one rule, four visual beats with a choice, a planted payoff, sequel potential and a music suggestion. Save sources and pitch cards locally. Recommend one, then stop for my selection.
 
 2. **Write and test the script**
 

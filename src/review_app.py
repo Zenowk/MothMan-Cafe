@@ -1046,6 +1046,7 @@ textarea,input[type=text],select{
 textarea:hover,input[type=text]:hover,select:hover{border-color:var(--muted)}
 textarea:focus,input[type=text]:focus,select:focus{border-color:var(--accent);outline:none}
 textarea.prompt-out{font-family:var(--mono);font-size:12.5px;background:var(--bg);color:var(--text)}
+.pitch-card textarea{field-sizing:content;min-height:3em}
 .muted{color:var(--muted);font-size:12px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .chip{
@@ -1119,8 +1120,8 @@ const S={
     draftPitch:null
   }
 };
-const GENRE_OPTS=['Horror anthology','Psychological dread','Cultivation / Martial arts','LitRPG / Progression fantasy','Rule-driven anime','Sci-fi mystery'];
-const MEDIA_OPTS=['Video games','Creepypastas','Books / Novels','TV shows','Anime / Manhwa','Movies'];
+const GENRE_OPTS=['Horror anthology','Creepypasta','Psychological dread','Wuxia','Xianxia','Cultivation / Martial arts','LitRPG / Progression fantasy','Anime','Manga','Manhwa','Sci-fi mystery'];
+const MEDIA_OPTS=['Video games','Creepypastas','Books / Novels','TV shows','Anime','Manga','Manhwa','Movies'];
 const el=id=>document.getElementById(id);
 function toast(msg,err){const t=el('toast');t.textContent=msg;t.style.borderColor=err?'var(--bad)':'var(--accent)';t.style.display='block';clearTimeout(t._id);t._id=setTimeout(()=>t.style.display='none',3600);}
 async function api(url,body){
@@ -1155,8 +1156,8 @@ async function load(keepId=true){
   S.research=resList.research||[];
   S.pitches=pitchRes.pitches||[];
   if(!keepId || !S.pitches.some(p=>p.id===S.pitchId)){
-    S.pitchId=S.pitches[0]?.id||null;
-    S.pc.draftPitch=S.pitches.find(p=>p.id===S.pitchId)?{...S.pitches.find(p=>p.id===S.pitchId)}:null;
+    S.pitchId=null;
+    S.pc.draftPitch=null;
   }
   const all=S.data.episodes||[];
   el('cnt-scripts').textContent=all.filter(e=>e.script_status!=='scrapped').length;
@@ -1473,8 +1474,8 @@ function buildResearchPrompt(){
   const pc=S.pc;
   const starter=pc.starter==='Custom...'?(pc.customStarter.trim()||'In this town,'):pc.starter;
   const hookLine=pc.premise.trim()?`${starter} ${pc.premise.trim()}`:`${starter} <core premise>`;
-  const genres=[...pc.genres,...(pc.customGenre.trim()?[pc.customGenre.trim()]:[])].join(', ')||'Horror anthology';
-  const formatTxt=pc.format==='series'?`${pc.parts}-part series (<90s per part, each playable cold)`:'Standalone video (60 to 85 seconds)';
+  const genres=[...pc.genres,pc.customGenre.trim()].filter(Boolean).join(', ')||'Open genre';
+  const formatTxt=pc.format==='series'?`${pc.parts}-part series (60 to 89 seconds per part, each with its own payoff)`:'Standalone video (60 to 85 seconds)';
   const sourceDesc=pc.sourceMode==='original'?'Original idea only (no borrowed characters or lore)':
     (pc.sourceMode==='media'?`Based on mechanics from existing media (${pc.mediaTypes.join(', ')}${pc.mediaTitles.trim()?': '+pc.mediaTitles.trim():''})`:
     `Hybrid combining my concept with mechanics from existing media (${pc.mediaTypes.join(', ')}${pc.mediaTitles.trim()?': '+pc.mediaTitles.trim():''})`);
@@ -1482,36 +1483,39 @@ function buildResearchPrompt(){
   const manualTxt=pc.manualIdea.trim()?`Creator idea / constraints: ${pc.manualIdea.trim()}`:'';
   return [
     'Read AGENTS.md, STATUS.md, and .agents/skills/media-researcher/SKILL.md. Run studio.cmd src/review_app.py --inbox first.',
-    `Concept opening line: "${hookLine}"`,
+    `Concept seed: "${hookLine}"`,
     `Format and voice: ${formatTxt}; voice='${pc.voice}'.`,
     `Genre focus: ${genres}.`,
     `Idea source: ${sourceDesc}.`,
     manualTxt,
     attachTxt,
     'Tasks:',
-    '1. Run live online media research per .agents/skills/media-researcher/SKILL.md and save citations plus extracted story mechanics in studio/Roblox Studio/research/<slug>-research.md (zero copyrighted names or lore).',
-    '2. Write 3 distinct pitch options into work/pitch-options.json as a JSON array using keys: id, title, hook, genre, source_mode, media_refs, one_sentence_rule, beats, twist, research_file, notes.',
-    '3. Keep scripts unbuilt and wait for my pitch selection inside studio.cmd src/review_app.py (Prompt Creator tab).'
+    '1. Research the requested genre online once for the batch. Save citations and story mechanics in studio/Roblox Studio/research/<slug>-research.md.',
+    '2. Present at least five distinct original pitches. Keep the broad premise recognizable, but invent the cast, world, rule details, choices, scenes and endings. Reject renamed retellings.',
+    '3. Append cards to the JSON array in work/pitch-options.json (create if absent). Follow the media researcher schema: id, title, hook starting with "In this town,", genre, source_mode, media_refs, one_sentence_rule, beats (four visual beats including a choice), twist (pay off a clue), research_file, notes (part plan, atmosphere and music suggestion).',
+    '4. Recommend one and explain why. Stop for my shortlist or selection. No scripts or production until I choose.'
   ].filter(Boolean).join('\n');
 }
 
 function buildFinalPrompt(){
   const pc=S.pc;
-  const d=pc.draftPitch||{};
-  const starter=pc.starter==='Custom...'?(pc.customStarter.trim()||'In this town,'):pc.starter;
-  const formatTxt=pc.format==='series'?`${pc.parts}-part series (<90s per part, each part standalone cold)`:'Standalone episode (60 to 85 seconds)';
+  const d=pc.draftPitch;
+  const formatTxt=pc.format==='series'?`${pc.parts}-part series (60 to 89 seconds per part, each with its own payoff)`:'Standalone episode (60 to 85 seconds)';
   const attach=new Set(pc.attachedResearch);
   if(d.research_file) attach.add(d.research_file);
   const resList=[...attach];
   return [
     'Read AGENTS.md, STATUS.md, and Creative direction in studio/Roblox Studio/Welcome.md. Run studio.cmd src/review_app.py --inbox first.',
     `Build scripts only for the selected pitch (${formatTxt}, voice='${pc.voice}'):`,
-    d.title?`Title: ${d.title}`:`Opening seed: ${starter} ${pc.premise||'<premise>'}`,
-    d.hook?`Opening hook: ${d.hook}`:`Hook starter: "${starter} ..." (note: src/stories.py validate requires lines[0] to start with "In this town," unless adapted).`,
+    `Title: ${d.title}`,
+    d.genre?`Genre: ${d.genre}`:'',
+    `Open narration and captions at zero with "In this town,". Hook idea: ${d.hook||pc.premise}`,
     d.one_sentence_rule?`One-sentence rule: ${d.one_sentence_rule}`:'',
     d.beats?`Cause-and-effect beats:\n${d.beats}`:'',
     d.twist?`Payoff / twist: ${d.twist}`:'',
-    pc.manualIdea.trim()?`Additional creator notes: ${pc.manualIdea.trim()}`:'',
+    d.notes?`Part plan, atmosphere and music suggestions: ${d.notes}\nUse the selected format and part count above. Save any extra sequel ideas for later.`:'',
+    pc.manualIdea.trim() && pc.manualIdea.trim()!==d.notes?`Additional creator notes: ${pc.manualIdea.trim()}`:'',
+    'Use only the broad premise of any reference. Invent the cast, world, scenes, dialogue and payoff. Keep TikTok.mp4 music-free.',
     resList.length?`Reference research notes: ${resList.join(', ')}`:'',
     'Requirements:',
     '1. Pass the 5-point Story Clarity Audit and an independent cold-read test on narration alone (.agents/skills/media-researcher/SKILL.md).',
@@ -1529,7 +1533,7 @@ function renderCreatorTab(){
   <div class="toolbar">
     <div class="actions">
       <span class="title-lg">Prompt Creator</span>
-      <span class="muted">Two-stage workflow synced with /media-researcher &amp; work/pitch-options.json</span>
+      <span class="muted">Ask your agent for at least five pitches. Refresh, compare and select one before scripting.</span>
     </div>
     <div class="actions">
       <button class="btn primary" onclick="newPitchCard()">+ New Idea Card</button>
@@ -1540,7 +1544,7 @@ function renderCreatorTab(){
     <div class="box">
       <h4 class="section-h" style="margin-bottom:10px">Stage 1 · Concept &amp; /media-researcher Inputs</h4>
       <div class="field">
-        <label>Opening Hook Starter &amp; Premise</label>
+        <label>Concept Seed &amp; Premise</label>
         <div class="row">
           <select style="width:155px" onchange="pcSet('starter',this.value)">
             ${starterOpts.map(o=>`<option value="${esc(o)}" ${pc.starter===o?'selected':''}>${esc(o)}</option>`).join('')}
@@ -1548,14 +1552,14 @@ function renderCreatorTab(){
           <input type="text" style="flex:1;min-width:210px" value="${esc(pc.premise)}" placeholder="e.g. no one opens their curtains after the siren..." oninput="pcInput('premise',this.value)">
         </div>
         ${pc.starter==='Custom...'?`<input type="text" style="margin-top:6px" value="${esc(pc.customStarter)}" placeholder="Custom starter (e.g. In this city,)" oninput="pcInput('customStarter',this.value)">`:''}
-        ${pc.starter!=='In this town,'?'<div class="muted" style="margin-top:5px">Note: src/stories.py validates cues open with "In this town," unless adapted for series format.</div>':''}
+        ${pc.starter!=='In this town,'?'<div class="muted" style="margin-top:5px">The seed can vary. Finished hooks still start with "In this town,".</div>':''}
       </div>
       <div class="row field">
         <div style="flex:1">
           <label>Format</label>
           <select onchange="pcSet('format',this.value)">
             <option value="standalone" ${pc.format==='standalone'?'selected':''}>Standalone (60-85s)</option>
-            <option value="series" ${pc.format==='series'?'selected':''}>Multi-part series (&lt;90s each)</option>
+            <option value="series" ${pc.format==='series'?'selected':''}>Series (60-89s each)</option>
           </select>
         </div>
         ${pc.format==='series'?`<div style="width:110px"><label>Parts</label><select onchange="pcSet('parts',Number(this.value))">${[2,3,4].map(n=>`<option value="${n}" ${pc.parts===n?'selected':''}>${n} parts</option>`).join('')}</select></div>`:''}
@@ -1605,23 +1609,25 @@ function renderCreatorTab(){
         ${S.pitches.length?S.pitches.map(p=>`<button type="button" class="chip ${p.id===S.pitchId?'on':''}" onclick="selectPitch('${p.id}')">${esc(p.title)}</button>`).join(''):'<span class="muted">No saved pitches yet. Run Stage 1 with /media-researcher or click + New Idea Card.</span>'}
       </div>
       ${d?`
-      <div class="subpanel" style="margin-bottom:14px">
+      <div class="subpanel pitch-card" style="margin-bottom:14px">
         <div class="row field"><div style="flex:1"><label>Pitch Title</label><input type="text" value="${esc(d.title)}" oninput="editPitch('title',this.value)"></div>
-          <div style="width:165px"><label>Genre</label><input type="text" value="${esc(d.genre||'')}" oninput="editPitch('genre',this.value)"></div></div>
-        <div class="field"><label>Opening Hook</label><input type="text" value="${esc(d.hook||'')}" oninput="editPitch('hook',this.value)"></div>
-        <div class="field"><label>One-Sentence Rule</label><input type="text" value="${esc(d.one_sentence_rule||'')}" oninput="editPitch('one_sentence_rule',this.value)"></div>
-        <div class="field"><label>Cause-and-Effect Beats</label><textarea rows="3" oninput="editPitch('beats',this.value)">${esc(d.beats||'')}</textarea></div>
-        <div class="row field"><div style="flex:1"><label>Payoff / Twist</label><input type="text" value="${esc(d.twist||'')}" oninput="editPitch('twist',this.value)"></div>
-          <div style="flex:1"><label>Research Note Path</label><input type="text" value="${esc(d.research_file||'')}" oninput="editPitch('research_file',this.value)"></div></div>
+          <div style="flex:1"><label>Genre</label><input type="text" value="${esc(d.genre||'')}" oninput="editPitch('genre',this.value)"></div></div>
+        <div class="field"><label>Opening Hook</label><textarea rows="2" oninput="editPitch('hook',this.value)">${esc(d.hook||'')}</textarea></div>
+        <div class="field"><label>One-Sentence Rule</label><textarea rows="2" oninput="editPitch('one_sentence_rule',this.value)">${esc(d.one_sentence_rule||'')}</textarea></div>
+        <div class="field"><label>Cause-and-Effect Beats</label><textarea rows="5" oninput="editPitch('beats',this.value)">${esc(d.beats||'')}</textarea></div>
+        <div class="field"><label>Payoff / Twist</label><textarea rows="2" oninput="editPitch('twist',this.value)">${esc(d.twist||'')}</textarea></div>
+        <div class="field"><label>Research Note Path</label><input type="text" value="${esc(d.research_file||'')}" oninput="editPitch('research_file',this.value)"></div>
+        <div class="field"><label>Part Plan, Atmosphere &amp; Music</label><textarea rows="3" oninput="editPitch('notes',this.value)">${esc(d.notes||'')}</textarea></div>
         <div class="actions">
           <button class="btn ok" onclick="savePitch()">Save Pitch Changes</button>
           ${d._unsaved?'':`<button class="btn ghost-bad" onclick="deletePitch('${d.id}')">Delete Card</button>`}
         </div>
-      </div>`:''}
+      </div>
       <div class="row" style="margin-bottom:8px;flex-wrap:nowrap"><h4 class="section-h">Final Harness Prompt</h4>
         <button class="btn ok" onclick="copyText(el('final-prompt-box').value,'Copied final harness prompt')">Copy Harness Prompt</button>
       </div>
-      <textarea id="final-prompt-box" class="prompt-out" rows="11" readonly>${esc(buildFinalPrompt())}</textarea>
+      <textarea id="final-prompt-box" class="prompt-out" rows="11" readonly>${esc(buildFinalPrompt())}</textarea>`
+      :S.pitches.length?'<p class="muted">Choose a card to see its story, part plan and music suggestions. Nothing is selected yet.</p>':''}
     </div>
   </div>`;
 }

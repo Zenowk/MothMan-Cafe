@@ -15,6 +15,9 @@ This repository is usable with any AI coding harness or model. In our studio wor
 
 ## Creative review
 
+- For every new brainstorm, present at least five distinct original pitches in the chosen genre or mix. Follow the media researcher card format and stop for the creator to shortlist or select. A shortlist is not permission to script. Resume an already selected story without another pitch round.
+- Make the broad premise recognizable, not the source's execution. Change the world, cast, mechanism, choices and payoff. Reject a pitch that retells the same scenes with different names.
+
 - Before creative work, read only the **Creative direction** section of `studio/Roblox Studio/Welcome.md` if present. Keep stable creator preferences there, not in Git. Save episode-specific decisions in the matching note. Replace superseded preferences instead of appending a history.
 - Keep the creator's exact constraints. On a miss, name the requested result and what differed. When a real choice blocks work, show the smallest useful comparison and ask one focused question.
 - Start with the hook, voice and visible story rule. Compare the same excerpt or camera angle before polishing a full cut. Change one thing per pass. Reuse that sample to evaluate future models; document what improved and what got worse.

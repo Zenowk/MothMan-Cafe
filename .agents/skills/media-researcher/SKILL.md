@@ -1,6 +1,6 @@
 ---
 name: media-researcher
-description: Research real media online (horror anthologies, LitRPG/progression fantasy, cultivation manhwa, anime, and viral 60-second short-form structures) and run a 5-point Story Clarity Audit before writing scripts or building episodes.
+description: Research a genre online, pitch at least five original stories, then audit the selected script for short-form video. Covers horror, wuxia, xianxia, cultivation, LitRPG, anime, manga, manhwa and other genres.
 ---
 # Media Researcher
 
@@ -11,10 +11,27 @@ Run this procedure before writing dialogue, synthesizing audio, or coding 3D sce
 Use live web search to study 2 to 3 real works in the target genre plus 60-second short-form narrative structures. Cite sources in the private research note:
 
 - **Horror anthology:** Goosebumps (`Say Cheese and Die!`, `The Haunted Mask`, `Piano Lessons Can Be Murder`), Creepshow (`Father's Day`, `Something to Tide You Over`, `The Crate`), and 60-second expanded two-sentence horror scripts.
+- **Creepypasta and internet horror:** Check the creator's preferred channels in local Creative direction. Use their episode lists to discover stories, then follow the credits to the original author. Cite both the coverage and the story. Note what you actually read or watched. Extract one device, such as a routine that reveals an intruder. Leave behind the signature ritual, plot, dialogue, host delivery and recordings.
 - **LitRPG and progression fantasy:** Unsouled, The Primal Hunter, 1% Lifesteal, He Who Fights with Monsters.
-- **Cultivation manhwa and rule-driven anime:** Martial progression tests, No Game No Life, That Time I Got Reincarnated as a Slime.
+- **Wuxia:** Test a martial oath against a personal debt or a rival school's code.
+- **Xianxia and cultivation:** Show a breakthrough, its visible cost and the choice to advance or protect someone.
+- **Anime, manga and manhwa:** Identify the specific appeal, such as a ranking reversal, a costly power or a second chance. These formats span many genres. Follow the creator's requested tone.
 
-Save the extracted mechanics in `studio/Roblox Studio/research/<slug>-research.md`. Record the concrete setup, single rule, pattern break, symmetrical twist, and why the mechanics work in under 68 seconds. Invent original characters, settings, and physical props that `src/stage.py` can render cleanly. Keep zero copyrighted names, titles, or lore terms.
+Save citations and mechanics in `studio/Roblox Studio/research/<slug>-research.md`. Name the broad premise fans will recognize and what changes in our version. Keep source titles in research, not in the story. Invent the cast, setting, visual symbols, rule details, decisions and ending. If a scene-by-scene comparison still matches, start over.
+
+### Pitch round before scripting
+
+For every new brainstorm, present **at least five distinct original pitches** in the chosen genre or mix. Vary the central dilemma and payoff, not just the names or props. Research once for the batch. Skip this round only when continuing a story the creator already selected.
+
+Save the cards privately in `work/pitch-options.json`. Create a JSON array if absent, otherwise append without losing earlier cards. Each field is a string:
+
+- `id` (unique lowercase slug), `title`, `genre`, `source_mode` (original, media or hybrid), `media_refs` (private references), `research_file` (relative note path).
+- `hook` starting with "In this town," and `one_sentence_rule` in plain language.
+- `beats`: a four-beat synopsis. Show the rule in the first five seconds, break the pattern, force a choice and show the consequence. Pick actions the block avatars can perform on screen.
+- `twist`: pay off an earlier visible clue. A victory or sacrifice can work better than a scare outside horror.
+- `notes`: suggest a length or part count, what each follow-up resolves, atmosphere and a music direction. Give each part at least 60 seconds and a payoff of its own. Keep music optional and separate from the TikTok cut.
+
+Recommend a favorite with a reason. Stop for the creator to compare, combine or shortlist. Do not register episodes, write scripts, synthesize audio or render until the creator selects a concept. Selection authorizes scripting only.
 
 ### Reference and feedback videos
 
@@ -32,7 +49,6 @@ Every script must pass all five checks before audio synthesis or 3D scene coding
 4. **Mute-watch legibility:** Every beat maps to an unmistakable physical change on `src/stage.py` boxes, spheres, faces, or 768x768 PIL cards so the plot reads clearly with sound muted.
 5. **Independent cold-read test:** Give one fresh reader only the narration, with no outline or design notes. Ask for a plain retelling and any unclear beats. If they hesitate, ask why something happened or misread a beat, rewrite it and repeat the cold read. Choose word count from the approved pace and time available for speech. Never fill a pause just to hit a target.
 
-## 3. Pitch sign-off and unslop
+## 3. Script sign-off and unslop
 
-1. Present 2 to 3 researched pitches (each stating its one-sentence rule, 4-beat cause-and-effect chain, and twist) to the user for selection, unless the user already approved the exact pitch or script.
-2. Read the approved script aloud and edit the local notes before running `studio.cmd src/audio.py <id>`. Remove filler, unexplained jargon and vague cause and effect. Use the `unslop` skill if available.
+Read the selected script aloud and edit the local notes. Remove filler, unexplained jargon and vague cause and effect. Use the `unslop` skill if available. Stop for script approval before running `studio.cmd src/audio.py <id>` or building scenes.
