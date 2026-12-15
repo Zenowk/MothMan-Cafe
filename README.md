@@ -54,6 +54,23 @@ studio.cmd src/review_app.py --inbox --json
 
 That outputs all approved scripts waiting for audio/3D scenes, open cue or timecode edit notes, and scrapped episodes in one call.
 
+## Local Obsidian vault (AI brain and quick overview)
+
+Open `studio/Roblox Studio/` as a local vault in [Obsidian](https://obsidian.md/). It stays private and Git-ignored (your `.obsidian/` settings are never overwritten) while serving two roles side-by-side with the Review App:
+
+1. **Persistent AI brain across agents and sessions:** Stores your creative preferences, episode shooting scripts, research sources, series rules, and QA logs in plain Markdown so OMP, Astra, Neon, Codex, Antigravity, or any coding agent can resume work immediately without re-explaining past sessions.
+2. **Fast human glance without launching the app:** Lets you read scripts, check YAML `status` tags (`idea`, `script`, `review`, `ready-to-publish`, `published`), browse research notes, and scan mirrored edit feedback straight from Obsidian or `STATUS.md` without starting `Open-Review-App.cmd`.
+
+| Vault path | Purpose |
+| --- | --- |
+| `studio/Roblox Studio/Welcome.md` | Stable **Creative direction** preferences read before new creative work |
+| `studio/Roblox Studio/episodes/` | One note per episode copied from [templates/episode.md](templates/episode.md), holding YAML frontmatter status, shooting script table, clarity audit checks, and review notes mirrored automatically from `src/review_app.py` |
+| `studio/Roblox Studio/series/` | Multi-part series bibles and shared continuity rules |
+| `studio/Roblox Studio/research/` | Saved `/media-researcher` source notes that also populate the Review App's **Prompt Creator** sidebar |
+| `studio/Roblox Studio/qa/` | Visual QA logs, storyboard checks, and comparison test notes |
+
+Run `studio.cmd src/publish.py sync` anytime to sync every episode note's YAML `status` and the root `STATUS.md` table with `review/`, `ready-to-publish/`, and `published-videos/`.
+
 ## Repository layout
 
 Git ignores everything by default (`*` in `.gitignore`) and allowlists only reusable tools so private story IP never leaks to GitHub.
