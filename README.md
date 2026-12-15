@@ -65,7 +65,9 @@ studio.cmd src/publish.py sync
 studio.cmd src/publish.py list
 ```
 
-An empty episode list is expected on a fresh clone. `studio.cmd bootstrap` downloads portable `uv` and the default Kokoro voice files, installs Python 3.12 locally, and prepares `.venv`. Run all Python commands through `studio.cmd`, never a global Python installation. If you move the folder, run `studio.cmd install` to repair the virtual environment.
+After setup, double-click `Open-Review-App.cmd` to open the local Review & Prompt Creator UI in your browser without typing Python commands. Clicking **Open-Review-App.cmd** again while it is running opens a tab to the active server, and **Stop Server** in the header shuts it down cleanly.
+
+An empty episode list is expected on a fresh clone. `studio.cmd bootstrap` downloads portable `uv` and the default Kokoro voice files, installs Python 3.12 locally, and prepares `.venv`. Run any CLI Python scripts through `studio.cmd`, never a global Python installation. If you move the folder, run `studio.cmd install` to repair the virtual environment.
 
 ## Narrator voices (`classic` and `adam`)
 
@@ -103,10 +105,10 @@ studio.cmd src/publish.py list
 - `studio.cmd src/render.py ID` writes voice-plus-effects `TikTok.mp4` (`1080x1920`, `30 fps`, `48 kHz` stereo) so licensed TikTok music never clashes with background stems.
 - Pass `--scored` when you also want `Scored.mp4` with original instrumental audio.
 - `studio.cmd src/thumbnail.py` captures a clean caption-free frame at `--time` and composites crisp title typography inside the safe top area for both 9:16 feeds and 3:4 profile grids.
-- When ready to plan new pitches, inspect scripts, review cuts, or feed retake notes back to Antigravity, OMP, Astra, Neon, or any coding agent, use `review_app.py` (`--inbox` gives agents all pending approvals and edit notes at session start):
+- Double-click `Open-Review-App.cmd` (or run `studio.cmd src/review_app.py`) to plan new pitches, inspect scripts, review cuts, or export prompt/retake notes to Antigravity, OMP, Astra, Neon, or any coding agent (`--inbox` gives agents all pending approvals and edit notes at session start):
 
 ```bat
-studio.cmd src/review_app.py
+Open-Review-App.cmd
 studio.cmd src/review_app.py --inbox
 studio.cmd src/publish.py approve ID --cut tiktok --copy
 ```

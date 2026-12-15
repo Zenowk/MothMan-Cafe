@@ -6,6 +6,7 @@
 !/bootstrap.ps1
 !/requirements.txt
 !/studio.cmd
+!/Open-Review-App.cmd
 
 !/.agents/
 !/.agents/skills/

@@ -10,7 +10,9 @@ from pathlib import Path
 import re
 import shutil
 import threading
+import urllib.error
 from urllib.parse import unquote
+import urllib.request
 import webbrowser
 
 import check
@@ -704,7 +706,10 @@ textarea,input[type=text],select{width:100%;background:var(--panel2);border:1px 
     <button class="tab" data-tab="scrapped">Scrapped <span class="badge" id="cnt-scrapped">0</span></button>
     <button class="tab" data-tab="creator">Prompt Creator <span class="badge" id="cnt-creator">0</span></button>
   </div>
-  <button class="btn" id="btn-refresh">Refresh</button>
+  <div class="row">
+    <button class="btn" id="btn-refresh">Refresh</button>
+    <button class="btn bad" id="btn-stop" onclick="stopServer()">Stop Server</button>
+  </div>
 </header>
 <div class="shell">
   <aside class="rail" id="rail"></aside>
@@ -1266,6 +1271,13 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
   b.classList.add('active');S.tab=b.dataset.tab;S.cue=null;load(false);
 });
 el('btn-refresh').onclick=()=>load(true);
+window.stopServer=async()=>{
+  if(!confirm('Stop the local review server?'))return;
+  try{
+    await api('/api/shutdown',{});
+    document.body.innerHTML='<div style="padding:40px;font-family:Segoe UI,sans-serif;color:#ecf0f8"><h2>Server stopped</h2><p style="color:#95a1b8">You can close this browser tab, or double-click Open-Review-App.cmd again anytime.</p></div>';
+  }catch(e){toast(e.message,true);}
+};
 document.addEventListener('keydown',ev=>{
   if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
   const v=el('vid');if(!v)return;
@@ -1425,6 +1437,9 @@ class ReviewHandler(BaseHTTPRequestHandler):
                         status, payload = _json_error(404, 'Not found')
                     else:
                         status, payload = handle_toggle_note(inner[0], inner[1])
+                elif route == '/api/shutdown':
+                    threading.Timer(0.15, self.server.shutdown).start()
+                    status, payload = 200, {'ok': True, 'message': 'Shutting down review server'}
                 else:
                     status, payload = _json_error(404, 'Unknown route')
             except KeyError as exc:
@@ -1432,8 +1447,33 @@ class ReviewHandler(BaseHTTPRequestHandler):
             self._send_json(status, payload)
 
 
-def serve(port: int = 8765, open_browser: bool = True) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer(('127.0.0.1', port), ReviewHandler)
+def _is_review_app_alive(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(f'{url}api/episodes', timeout=0.5) as resp:
+            return resp.status == 200
+    except (OSError, urllib.error.URLError, ValueError):
+        return False
+
+
+def serve(port: int = 8765, open_browser: bool = True) -> ThreadingHTTPServer | None:
+    if port != 0:
+        existing_url = f'http://127.0.0.1:{port}/'
+        if _is_review_app_alive(existing_url):
+            print(f'Review app is already running on {existing_url}', flush=True)
+            if open_browser:
+                webbrowser.open(existing_url)
+            return None
+    try:
+        server = ThreadingHTTPServer(('127.0.0.1', port), ReviewHandler)
+    except OSError:
+        if port != 0:
+            existing_url = f'http://127.0.0.1:{port}/'
+            if _is_review_app_alive(existing_url):
+                print(f'Review app is already running on {existing_url}', flush=True)
+                if open_browser:
+                    webbrowser.open(existing_url)
+                return None
+        raise
     actual_port = server.server_address[1]
     url = f'http://127.0.0.1:{actual_port}/'
     print(f'Review app listening on {url}', flush=True)
@@ -1454,7 +1494,8 @@ if __name__ == '__main__':
         print(json.dumps(inbox, indent=2) if args.json else format_inbox(inbox))
     else:
         httpd = serve(port=args.port, open_browser=not args.no_browser)
-        try:
-            httpd.serve_forever()
-        except KeyboardInterrupt:
-            httpd.shutdown()
+        if httpd is not None:
+            try:
+                httpd.serve_forever()
+            except KeyboardInterrupt:
+                httpd.shutdown()
