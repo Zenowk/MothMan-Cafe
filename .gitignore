@@ -29,6 +29,7 @@
 !/src/faces.py
 !/src/publish.py
 !/src/render.py
+!/src/review_app.py
 !/src/soundtrack.py
 !/src/stage.py
 !/src/stories.py

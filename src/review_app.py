@@ -1,0 +1,874 @@
+"""Local human-in-the-loop dailies, script, and thumbnail review gate (127.0.0.1)."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import mimetypes
+from pathlib import Path
+import re
+import threading
+from urllib.parse import unquote
+import webbrowser
+
+import check
+import publish
+import stories
+
+NOTES_DIR = Path('work/review-notes')
+REVIEW_BLOCK_START = '<!-- REVIEW_NOTES_START -->'
+REVIEW_BLOCK_END = '<!-- REVIEW_NOTES_END -->'
+_STATE_LOCK = threading.Lock()
+
+_BANNED_FILLER = (
+    'delve', 'tapestry', 'vibrant', 'symphony', 'realm', 'testament',
+    'pivotal', 'unwavering', 'seamless', 'meticulous', 'whispered promise',
+    'silent sentinel', 'sentinel', 'echoing void',
+)
+_CURLY_QUOTES = re.compile(r'[\u2018\u2019\u201c\u201d]')
+_DASHES = re.compile(r'[\u2014\u2013]|--| - ')
+_FILLER_RE = re.compile(r'\b(?:' + '|'.join(re.escape(w) for w in _BANNED_FILLER) + r')\b', re.I)
+_TRAILING_ING_RE = re.compile(r',\s+[a-z]{3,}ing\b')
+_RANGE_RE = re.compile(r'^bytes=(\d*)-(\d*)$')
+
+_MIME_TYPES = {
+    '.mp4': 'video/mp4',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.txt': 'text/plain; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+
+
+def script_sha256(script) -> str:
+    payload = json.dumps([[round(float(start), 3), text] for start, text in script],
+                         ensure_ascii=True, separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(payload).hexdigest()
+
+
+def unslop_lint(script) -> list[dict]:
+    """Return cue-indexed prose issues matching /unslop rules."""
+    issues = []
+    for idx, (start, text) in enumerate(script):
+        sec = round(float(start), 2)
+        if _DASHES.search(text):
+            issues.append({'cue_index': idx, 'time': sec, 'severity': 'error',
+                           'rule': 'no_dashes', 'message': 'Remove em, en, or spaced hyphen dashes.'})
+        if _CURLY_QUOTES.search(text):
+            issues.append({'cue_index': idx, 'time': sec, 'severity': 'error',
+                           'rule': 'straight_quotes', 'message': 'Replace curly quotes with straight ASCII quotes.'})
+        filler = _FILLER_RE.search(text)
+        if filler:
+            issues.append({'cue_index': idx, 'time': sec, 'severity': 'error',
+                           'rule': 'ai_filler', 'message': f'Cut AI filler phrase: {filler.group(0)!r}.'})
+        ing = _TRAILING_ING_RE.search(text)
+        if ing:
+            issues.append({'cue_index': idx, 'time': sec, 'severity': 'warning',
+                           'rule': 'trailing_ing', 'message': f'Check trailing -ing clause ({ing.group(0).strip()}).'})
+    return issues
+
+
+def _note_file(slug: str) -> Path:
+    return NOTES_DIR / f'{slug}.json'
+
+
+def _load_notes(slug: str) -> list[dict]:
+    path = _note_file(slug)
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding='utf-8'))
+    return data if isinstance(data, list) else []
+
+
+def _mirror_notes_to_vault(slug: str, notes: list[dict]) -> None:
+    md_path = publish._note_path_for_slug(slug)
+    if not md_path.exists():
+        return
+    lines = ['## Review notes', '', REVIEW_BLOCK_START]
+    if not notes:
+        lines.append('- No logged edit notes.')
+    else:
+        for note in notes:
+            mark = 'x' if note.get('status') == 'resolved' else ' '
+            kind = note.get('kind', 'review').upper()
+            anchor = note.get('anchor', 'General')
+            lines.append(f"- [{mark}] [{kind}] ({anchor}) {note.get('text', '')}")
+    lines.append(REVIEW_BLOCK_END)
+    block = '\n'.join(lines)
+
+    raw = md_path.read_text(encoding='utf-8')
+    pattern = re.compile(r'(?:## Review notes\s*\n+)?' + re.escape(REVIEW_BLOCK_START) + r'.*?' + re.escape(REVIEW_BLOCK_END), re.S)
+    if pattern.search(raw):
+        updated = pattern.sub(block, raw)
+    else:
+        updated = raw.rstrip() + '\n\n' + block + '\n'
+    md_path.write_text(updated, encoding='utf-8')
+
+
+def _save_notes(slug: str, notes: list[dict]) -> None:
+    NOTES_DIR.mkdir(parents=True, exist_ok=True)
+    _note_file(slug).write_text(json.dumps(notes, indent=2) + '\n', encoding='utf-8')
+    _mirror_notes_to_vault(slug, notes)
+
+
+def _append_note(slug: str, kind: str, anchor: str, text: str, *, cue_index=None, seconds=None) -> dict:
+    notes = _load_notes(slug)
+    entry = {
+        'id': hashlib.sha1(f'{_now_iso()}-{len(notes)}-{text}'.encode('utf-8')).hexdigest()[:10],
+        'kind': kind,
+        'anchor': anchor,
+        'cue_index': cue_index,
+        'seconds': seconds,
+        'text': text.strip(),
+        'status': 'open',
+        'created_at': _now_iso(),
+    }
+    notes.append(entry)
+    _save_notes(slug, notes)
+    return entry
+
+
+def _read_vault_frontmatter(slug: str) -> dict[str, str]:
+    md_path = publish._note_path_for_slug(slug)
+    if not md_path.exists():
+        return {}
+    fm, _ = publish._parse_frontmatter(md_path.read_text(encoding='utf-8'))
+    return fm
+
+
+def _media_url(bucket: str, slug: str, filename: str) -> str:
+    return f'/media/{bucket}/{slug}/{filename}'
+
+
+def _collect_bucket_files(folder: Path, bucket: str, slug: str) -> dict:
+    if not folder.exists():
+        return {}
+    out = {}
+    for name in ('TikTok.mp4', 'Scored.mp4', 'storyboard.jpg', 'thumbnail.png', 'tiktok-upload.txt'):
+        path = folder / name
+        if path.is_file():
+            key = name.split('.')[0].lower().replace('-', '_')
+            out[key] = {'name': name, 'url': _media_url(bucket, slug, name), 'size': path.stat().st_size}
+    upload_txt = folder / 'tiktok-upload.txt'
+    if upload_txt.is_file():
+        out['upload_text'] = upload_txt.read_text(encoding='utf-8')
+    return out
+
+
+def _verify_manifest_hashes(folder: Path, manifest: dict | None) -> tuple[bool, list[str]]:
+    if not manifest:
+        return False, ['Missing manifest.json']
+    bad = []
+    for name, info in manifest.get('files', {}).items():
+        target = folder / name
+        if not target.is_file():
+            bad.append(f'Missing {name}')
+            continue
+        expected = info.get('sha256')
+        if expected and publish._sha256(target) != expected:
+            bad.append(f'SHA-256 mismatch: {name}')
+    return len(bad) == 0, bad
+
+
+def _episode_payload(ep) -> dict:
+    fm = _read_vault_frontmatter(ep.slug)
+    cur_sha = script_sha256(ep.script)
+    raw_script_status = fm.get('script_status', 'wfa')
+    recorded_sha = fm.get('script_sha256', '')
+    script_stale = raw_script_status == 'approved' and bool(recorded_sha) and recorded_sha != cur_sha
+    script_status = 'wfa' if script_stale else raw_script_status
+
+    labels, word_count, check_error = [], 0, ''
+    try:
+        labels, word_count = check.check_script(ep)
+        check_ok = True
+    except Exception as exc:
+        check_ok = False
+        check_error = str(exc)
+
+    audio_ok, audio_error = False, ''
+    aud_dir = stories.audio_dir(ep.id)
+    if (aud_dir / 'captions.json').is_file() and (aud_dir / 'clean.wav').is_file():
+        if check_ok:
+            try:
+                check.check_audio(ep, labels)
+                audio_ok = True
+            except Exception as exc:
+                audio_error = str(exc)
+        else:
+            audio_error = 'Fix script check first.'
+    else:
+        audio_error = 'Audio not generated yet.'
+
+    issues = unslop_lint(ep.script)
+    rev_dir = stories.review_dir(ep.id)
+    pub_dir = stories.publish_dir(ep.id)
+    rev_manifest = publish._read_manifest(rev_dir)
+    pub_manifest = publish._read_manifest(pub_dir)
+    stale_sources = publish._is_stale(ep, rev_manifest) if rev_manifest else []
+    rev_files = _collect_bucket_files(rev_dir, 'review', ep.slug)
+    pub_files = _collect_bucket_files(pub_dir, 'ready-to-publish', ep.slug)
+    pub_hashes_ok, pub_hash_errors = _verify_manifest_hashes(pub_dir, pub_manifest) if pub_manifest else (False, [])
+
+    has_review_media = any(k in rev_files for k in ('tiktok', 'scored', 'storyboard', 'thumbnail'))
+    has_pub_media = any(k in pub_files for k in ('tiktok', 'scored'))
+
+    review_status = fm.get('review_status', 'wfa')
+    if stale_sources and review_status == 'approved':
+        review_status = 'wfa'
+
+    return {
+        'id': ep.id,
+        'slug': ep.slug,
+        'title': ep.title,
+        'part': ep.part,
+        'type': f'series (part {ep.part})' if ep.part is not None else 'standalone',
+        'duration': ep.duration,
+        'voice': ep.voice,
+        'cues': [{'index': i, 'start': round(float(s), 2), 'text': t} for i, (s, t) in enumerate(ep.script)],
+        'word_count': word_count,
+        'wpm': round(word_count * 60 / ep.duration) if ep.duration else 0,
+        'caption_count': len(labels),
+        'script_sha256': cur_sha,
+        'script_status': script_status,
+        'script_stale': script_stale,
+        'check_ok': check_ok,
+        'check_error': check_error,
+        'audio_ok': audio_ok,
+        'audio_error': audio_error,
+        'unslop_issues': issues,
+        'unslop_errors': sum(1 for item in issues if item['severity'] == 'error'),
+        'unslop_warnings': sum(1 for item in issues if item['severity'] == 'warning'),
+        'notes': _load_notes(ep.slug),
+        'has_review': has_review_media,
+        'review_status': review_status,
+        'stale_sources': stale_sources,
+        'review_files': rev_files,
+        'review_rendered_at': rev_manifest.get('rendered_at') if rev_manifest else None,
+        'has_ready': has_pub_media,
+        'ready_files': pub_files,
+        'ready_approved_at': pub_manifest.get('approved_at') if pub_manifest else None,
+        'ready_folder': str(pub_dir.resolve()),
+        'ready_hashes_ok': pub_hashes_ok,
+        'ready_hash_errors': pub_hash_errors,
+    }
+
+
+def build_snapshot() -> dict:
+    episodes = [_episode_payload(ep) for ep in stories.EPISODES.values()]
+    return {'generated_at': _now_iso(), 'episodes': episodes}
+
+
+def _json_error(status: int, message: str, **extra) -> tuple[int, dict]:
+    return status, {'ok': False, 'error': message, **extra}
+
+
+def handle_script_decision(ep_id: str, body: dict) -> tuple[int, dict]:
+    ep = stories.get_episode(ep_id)
+    decision = body.get('decision', '').strip().lower()
+    if decision not in ('approved', 'retake', 'wfa'):
+        return _json_error(400, f'Unsupported script decision: {decision!r}')
+
+    allow_warnings = bool(body.get('allow_warnings', False))
+    issues = unslop_lint(ep.script)
+    errors = [x for x in issues if x['severity'] == 'error']
+    warnings = [x for x in issues if x['severity'] == 'warning']
+
+    if decision == 'approved':
+        try:
+            check.check_script(ep)
+        except Exception as exc:
+            return _json_error(409, f'check.py failed: {exc}')
+        if errors:
+            return _json_error(409, f'Fix {len(errors)} /unslop errors before approving.')
+        if warnings and not allow_warnings:
+            return _json_error(409, f'{len(warnings)} /unslop warnings found. Confirm override to approve.',
+                               warnings_only=True, warnings=warnings)
+
+    note_text = str(body.get('note', '')).strip()
+    cue_index = body.get('cue_index')
+    if note_text:
+        if isinstance(cue_index, int) and 0 <= cue_index < len(ep.script):
+            cue_sec = round(float(ep.script[cue_index][0]), 2)
+            anchor = f'Cue #{cue_index + 1} ({cue_sec:.2f}s)'
+        else:
+            anchor = 'Script'
+            cue_index = None
+        _append_note(ep.slug, 'script', anchor, note_text, cue_index=cue_index)
+
+    updates = {'script_status': decision}
+    if decision == 'approved':
+        updates['script_sha256'] = script_sha256(ep.script)
+    publish._update_note_frontmatter(ep.slug, updates)
+    publish.sync_vault()
+    return 200, {'ok': True, 'episode': _episode_payload(ep)}
+
+
+def handle_video_retake(ep_id: str, body: dict) -> tuple[int, dict]:
+    ep = stories.get_episode(ep_id)
+    text = str(body.get('text', '')).strip()
+    if not text:
+        return _json_error(400, 'Enter an edit note before marking changes needed.')
+    try:
+        seconds = max(0.0, float(body.get('seconds', 0.0)))
+    except (TypeError, ValueError):
+        seconds = 0.0
+    mins, rem = divmod(seconds, 60.0)
+    anchor = f'{int(mins):02d}:{rem:05.2f}'
+    _append_note(ep.slug, 'video', anchor, text, seconds=round(seconds, 2))
+    publish._update_note_frontmatter(ep.slug, {'review_status': 'retake'})
+    publish.sync_vault()
+    return 200, {'ok': True, 'episode': _episode_payload(ep)}
+
+
+def handle_clear_retake(ep_id: str) -> tuple[int, dict]:
+    ep = stories.get_episode(ep_id)
+    publish._update_note_frontmatter(ep.slug, {'review_status': 'wfa'})
+    publish.sync_vault()
+    return 200, {'ok': True, 'episode': _episode_payload(ep)}
+
+
+def handle_toggle_note(ep_id: str, note_id: str) -> tuple[int, dict]:
+    ep = stories.get_episode(ep_id)
+    notes = _load_notes(ep.slug)
+    found = False
+    for item in notes:
+        if item.get('id') == note_id:
+            item['status'] = 'open' if item.get('status') == 'resolved' else 'resolved'
+            found = True
+            break
+    if not found:
+        return _json_error(404, f'Unknown note id: {note_id}')
+    _save_notes(ep.slug, notes)
+    return 200, {'ok': True, 'episode': _episode_payload(ep)}
+
+
+def handle_video_approve(ep_id: str, body: dict) -> tuple[int, dict]:
+    ep = stories.get_episode(ep_id)
+    fm = _read_vault_frontmatter(ep.slug)
+    if fm.get('review_status') == 'retake':
+        return _json_error(409, 'Active retake flag blocks approval. Clear retake status after edits.')
+    cut = body.get('cut', 'tiktok')
+    if cut not in publish.CUT_FILES:
+        return _json_error(400, f'Unsupported cut: {cut!r}')
+    copy_mode = bool(body.get('copy', True))
+    try:
+        publish.approve(ep_id, cut=cut, copy_mode=copy_mode, force=False)
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
+        return _json_error(409, str(exc))
+    publish._update_note_frontmatter(ep.slug, {'review_status': 'approved'})
+    publish.sync_vault()
+    return 200, {'ok': True, 'episode': _episode_payload(ep)}
+
+
+def _resolve_media_path(bucket: str, slug: str, filename: str) -> Path | None:
+    if bucket not in ('review', 'ready-to-publish'):
+        return None
+    base = Path(bucket)
+    for ep in stories.EPISODES.values():
+        if ep.slug == slug:
+            dir_fn = stories.review_dir if bucket == 'review' else stories.publish_dir
+            base = dir_fn(ep.id).parent
+            break
+    root = base.resolve()
+    candidate = (base / slug / filename).resolve()
+    if not candidate.is_relative_to(root) or not candidate.is_file():
+        return None
+    return candidate
+
+
+_HTML = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Studio Review Gate</title>
+<style>
+:root{
+  --bg:#0d1017;--panel:#151a24;--panel2:#1b2230;--line:#293246;--text:#ecf0f8;
+  --muted:#95a1b8;--accent:#4f8cff;--ok:#2ecc71;--warn:#f1c40f;--bad:#e74c3c;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:var(--bg);color:var(--text)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:20}
+.brand{font-weight:700;font-size:15px;letter-spacing:.3px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tab{background:var(--panel2);border:1px solid var(--line);color:var(--muted);padding:7px 13px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600}
+.tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;margin-left:6px;background:rgba(255,255,255,.15)}
+.shell{display:grid;grid-template-columns:280px 1fr;min-height:calc(100vh - 54px)}
+@media(max-width:860px){.shell{grid-template-columns:1fr}}
+.rail{border-right:1px solid var(--line);background:var(--panel);padding:12px;display:flex;flex-direction:column;gap:8px;position:sticky;top:54px;max-height:calc(100vh - 54px);overflow-y:auto}
+@media(max-width:860px){.rail{position:static;max-height:none}}
+.card-item{padding:10px 11px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;display:flex;flex-direction:column;gap:5px}
+.card-item.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pill{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase}
+.pill.approved{background:rgba(46,204,113,.16);color:var(--ok)}
+.pill.retake{background:rgba(231,76,60,.18);color:#ff7b72}
+.pill.wfa{background:rgba(241,196,15,.16);color:var(--warn)}
+.pill.stale{background:rgba(231,76,60,.2);color:#ff9f43}
+.pill.info{background:rgba(79,140,255,.18);color:#8eb7ff}
+.main{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.btn{background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 12px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600}
+.btn:hover{border-color:var(--accent)}
+.btn.ok{background:#1f7a4c;border-color:#26965e;color:#fff}
+.btn.bad{background:#922b21;border-color:#b8382c;color:#fff}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.split{display:grid;grid-template-columns:minmax(270px,360px) 1fr;gap:16px;align-items:start}
+.stacked{display:flex;flex-direction:column;gap:16px}
+@media(max-width:1040px){.split{grid-template-columns:1fr}}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+.player-wrap{position:relative;width:100%;max-width:340px;margin:0 auto;aspect-ratio:9/16;background:#000;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.player-wrap video,.player-wrap img{width:100%;height:100%;object-fit:contain;display:block}
+.safe-overlay{position:absolute;inset:0;pointer-events:none;display:none}
+.safe-overlay.on{display:block}
+.crop-bar{position:absolute;left:0;right:0;height:12.5%;background:rgba(0,0,0,.46);border-color:#ffdf7a}
+.crop-bar.top{top:0;border-bottom:2px dashed #ffdf7a}
+.crop-bar.bot{bottom:0;border-top:2px dashed #ffdf7a}
+.ui-rail{position:absolute;right:8px;bottom:18%;width:52px;height:42%;border:2px dashed rgba(255,95,95,.85);border-radius:8px;background:rgba(255,95,95,.1)}
+.ui-caption{position:absolute;left:10px;right:70px;bottom:14%;height:12%;border:2px dashed rgba(95,180,255,.85);border-radius:8px;background:rgba(95,180,255,.1)}
+.thumb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.thumb-box{position:relative;aspect-ratio:9/16;max-width:240px;background:#080a10;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.thumb-box img{width:100%;height:100%;object-fit:contain;display:block}
+.board-img{width:100%;border-radius:8px;border:1px solid var(--line);cursor:pointer}
+.cue-table{width:100%;border-collapse:collapse;font-size:13px}
+.cue-table th,.cue-table td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.cue-row{cursor:pointer}
+.cue-row:hover{background:rgba(79,140,255,.08)}
+.cue-row.sel{background:rgba(79,140,255,.16)}
+.issue{padding:7px 10px;border-radius:7px;font-size:12px;margin-bottom:6px;border:1px solid var(--line)}
+.issue.error{border-color:#922b21;background:rgba(231,76,60,.1);color:#ffb3ad}
+.issue.warning{border-color:#9a7d0a;background:rgba(241,196,15,.1);color:#fde68a}
+.note-item{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);margin-bottom:6px;font-size:13px}
+.note-item.resolved{opacity:.55;text-decoration:line-through}
+textarea,input[type=text],select{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px 10px;font-family:inherit;font-size:13px}
+.muted{color:var(--muted);font-size:12px}
+.toast{position:fixed;right:18px;bottom:18px;background:var(--panel2);border:1px solid var(--accent);padding:10px 14px;border-radius:9px;font-size:13px;z-index:50;display:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:60;padding:24px}
+.modal img{max-width:95vw;max-height:92vh;border-radius:8px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Studio Dailies &amp; Review Gate</div>
+  <div class="tabs">
+    <button class="tab active" data-tab="scripts">Script Review <span class="badge" id="cnt-scripts">0</span></button>
+    <button class="tab" data-tab="review">Dailies Review <span class="badge" id="cnt-review">0</span></button>
+    <button class="tab" data-tab="ready">Ready to Publish <span class="badge" id="cnt-ready">0</span></button>
+  </div>
+  <button class="btn" id="btn-refresh">Refresh</button>
+</header>
+<div class="shell">
+  <aside class="rail" id="rail"></aside>
+  <main class="main" id="main"></main>
+</div>
+<div class="toast" id="toast"></div>
+<div class="modal" id="modal" onclick="this.style.display='none'"><img id="modal-img" alt="Preview"></div>
+<script>
+const S={tab:'scripts',id:null,data:{episodes:[]},layout:'side-by-side',safe:false,cue:null,sec:0};
+const el=id=>document.getElementById(id);
+function toast(msg,err){const t=el('toast');t.textContent=msg;t.style.borderColor=err?'var(--bad)':'var(--accent)';t.style.display='block';clearTimeout(t._id);t._id=setTimeout(()=>t.style.display='none',3600);}
+async function api(url,body){
+  const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const j=await r.json();
+  if(!r.ok){const e=new Error(j.error||'Request failed');e.data=j;e.status=r.status;throw e;}
+  return j;
+}
+function listForTab(){
+  const all=S.data.episodes||[];
+  if(S.tab==='review') return all.filter(e=>e.has_review);
+  if(S.tab==='ready') return all.filter(e=>e.has_ready);
+  return all;
+}
+function pill(cls,txt){return `<span class="pill ${cls}">${txt}</span>`;}
+function fmtSec(s){const m=Math.floor(s/60),r=(s%60).toFixed(2).padStart(5,'0');return `${String(m).padStart(2,'0')}:${r}`;}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+async function load(keepId=true){
+  S.data=await api('/api/episodes');
+  const all=S.data.episodes||[];
+  el('cnt-scripts').textContent=all.length;
+  el('cnt-review').textContent=all.filter(e=>e.has_review).length;
+  el('cnt-ready').textContent=all.filter(e=>e.has_ready).length;
+  const list=listForTab();
+  if(!keepId || !list.some(e=>e.id===S.id)) S.id=list[0]?.id||null;
+  render();
+}
+
+function renderRail(){
+  const list=listForTab();
+  const rail=el('rail');
+  if(!list.length){rail.innerHTML='<div class="muted">No items in this view.</div>';return;}
+  rail.innerHTML=list.map(ep=>{
+    const st=S.tab==='scripts'?ep.script_status:(S.tab==='review'?ep.review_status:'approved');
+    const stale=(S.tab==='scripts'&&ep.script_stale)||(S.tab==='review'&&ep.stale_sources.length);
+    return `<div class="card-item ${ep.id===S.id?'active':''}" onclick="selectEp('${ep.id}')">
+      <div class="row"><strong>${esc(ep.slug)}</strong>${pill(st,st==='retake'?'Needs Edits':st)}</div>
+      <div class="row muted"><span>${ep.duration}s | ${ep.wpm} WPM | ${ep.voice}</span>${stale?pill('stale','Stale'):''}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderNotes(ep,kind){
+  const notes=(ep.notes||[]).filter(n=>!kind||n.kind===kind);
+  if(!notes.length) return '<div class="muted">No logged notes yet.</div>';
+  return notes.map(n=>`<div class="note-item ${n.status}">
+    <input type="checkbox" ${n.status==='resolved'?'checked':''} onchange="toggleNote('${ep.id}','${n.id}')">
+    <div style="flex:1"><strong>${esc(n.anchor)}</strong>: ${esc(n.text)} <span class="muted">(${esc(n.created_at)})</span></div>
+  </div>`).join('');
+}
+
+function safeOverlayHtml(cropOnly=false){
+  return `<div class="safe-overlay ${S.safe?'on':''}">
+    <div class="crop-bar top"></div><div class="crop-bar bot"></div>
+    ${cropOnly?'':'<div class="ui-rail"></div><div class="ui-caption"></div>'}
+  </div>`;
+}
+
+function renderScriptTab(ep){
+  const checkBadge=ep.check_ok?pill('approved',`check.py PASS (${ep.word_count}w, ${ep.caption_count} caps)`):pill('retake',`check.py FAIL`);
+  const unslopBadge=(ep.unslop_errors===0&&ep.unslop_warnings===0)?pill('approved','unslop PASS'):
+    (ep.unslop_errors?pill('retake',`${ep.unslop_errors} unslop error(s)`):pill('wfa',`${ep.unslop_warnings} warning(s)`));
+  const issueMap=new Map();
+  (ep.unslop_issues||[]).forEach(x=>{if(!issueMap.has(x.cue_index))issueMap.set(x.cue_index,[]);issueMap.get(x.cue_index).push(x);});
+  return `
+  <div class="toolbar">
+    <div><strong>${esc(ep.slug)}</strong> <span class="muted">SHA ${ep.script_sha256.slice(0,10)}</span></div>
+    <div class="row">${checkBadge}${unslopBadge}${pill(ep.script_status,ep.script_status==='retake'?'Needs Edits':ep.script_status)}</div>
+  </div>
+  ${ep.check_ok?'':`<div class="issue error">${esc(ep.check_error)}</div>`}
+  ${(ep.unslop_issues||[]).map(x=>`<div class="issue ${x.severity}">Cue #${x.cue_index+1} (${x.time.toFixed(2)}s): ${esc(x.message)}</div>`).join('')}
+  <div class="split">
+    <div class="box">
+      <div class="row" style="margin-bottom:8px"><strong>Script Review Action</strong><span class="muted">${S.cue!==null?`Pinned to Cue #${S.cue+1}`:'Click a cue to pin feedback'}</span></div>
+      <textarea id="script-note" rows="3" placeholder="Optional note for the script editor agent..."></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn bad" onclick="decideScript('${ep.id}','retake')">Mark Needs Edits</button>
+        <button class="btn ok" onclick="decideScript('${ep.id}','approved')">Approve Script</button>
+        <button class="btn" onclick="decideScript('${ep.id}','wfa')">Reset WFA</button>
+      </div>
+      <h4 style="margin:14px 0 6px">Script Notes</h4>
+      ${renderNotes(ep,'script')}
+    </div>
+    <div class="box" style="overflow:auto;max-height:74vh">
+      <table class="cue-table"><thead><tr><th>#</th><th>Time</th><th>Line</th></tr></thead><tbody>
+      ${ep.cues.map(c=>`<tr class="cue-row ${S.cue===c.index?'sel':''}" onclick="pinCue(${c.index})">
+        <td class="muted">${c.index+1}</td>
+        <td class="muted">${c.start.toFixed(2)}s</td>
+        <td>${esc(c.text)}${(issueMap.get(c.index)||[]).map(x=>`<div class="issue ${x.severity}" style="margin-top:4px">${esc(x.message)}</div>`).join('')}</td>
+      </tr>`).join('')}
+      </tbody></table>
+    </div>
+  </div>`;
+}
+
+function renderDailiesTab(ep){
+  const f=ep.review_files||{};
+  const vUrl=(f.tiktok&&f.tiktok.url)||(f.scored&&f.scored.url)||'';
+  const wrapCls=S.layout==='stacked'?'stacked':'split';
+  const hasTikTok=Boolean(f.tiktok), hasScored=Boolean(f.scored);
+  return `
+  <div class="toolbar">
+    <div><strong>${esc(ep.slug)}</strong> <span class="muted">${ep.review_rendered_at||''}</span>
+      ${ep.stale_sources.length?pill('stale',`Stale: ${ep.stale_sources.join(', ')}`):pill('approved','Manifest Fresh')}
+      ${pill(ep.review_status,ep.review_status==='retake'?'Needs Edits':ep.review_status)}
+    </div>
+    <div class="row">
+      <button class="btn ${S.layout==='side-by-side'?'primary':''}" onclick="setLayout('side-by-side')">Side-by-side</button>
+      <button class="btn ${S.layout==='stacked'?'primary':''}" onclick="setLayout('stacked')">Stacked</button>
+      <button class="btn ${S.safe?'primary':''}" id="btn-safe" onclick="toggleSafe()">TikTok Safe Zones</button>
+    </div>
+  </div>
+  <div class="${wrapCls}">
+    <div class="box">
+      <div class="player-wrap">${vUrl?`<video id="vid" controls playsinline preload="metadata" src="${vUrl}" ontimeupdate="S.sec=this.currentTime"></video>`:'<div class="muted" style="padding:20px">No MP4 in review/</div>'}${safeOverlayHtml()}</div>
+      <div class="row" style="margin-top:8px"><span class="muted">Keys: Space play/pause, J/L seek -/+2s</span><span class="muted" id="vid-tc">${fmtSec(S.sec)}</span></div>
+      ${f.thumbnail?`<h4 style="margin:12px 0 6px">Thumbnail</h4><div class="thumb-box"><img src="${f.thumbnail.url}" alt="Thumbnail">${safeOverlayHtml(true)}</div>`:`<div class="muted" style="margin-top:10px">No thumbnail.png yet (run studio.cmd src/thumbnail.py ${ep.id}).</div>`}
+    </div>
+    <div class="box">
+      <div class="row" style="margin-bottom:8px"><strong>Timecode Retake &amp; Approval</strong>
+        <button class="btn" onclick="pinTime()">Pin @ Current Time</button>
+      </div>
+      <input type="text" id="retake-sec" value="${S.sec.toFixed(2)}" placeholder="Seconds (e.g. 42.50)">
+      <textarea id="video-note" rows="3" style="margin-top:8px" placeholder="Describe the fix needed at this timestamp..."></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn bad" onclick="markRetake('${ep.id}')">Mark Needs Edits</button>
+        ${ep.review_status==='retake'?`<button class="btn" onclick="clearRetake('${ep.id}')">Clear Retake</button>`:''}
+      </div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+      <div class="row">
+        <select id="cut-sel" style="width:auto">
+          <option value="tiktok" ${hasTikTok?'':'disabled'}>TikTok.mp4</option>
+          <option value="scored" ${hasScored?'':'disabled'}>Scored.mp4</option>
+          <option value="both" ${hasTikTok&&hasScored?'':'disabled'}>Both cuts</option>
+        </select>
+        <label class="muted" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="copy-mode" checked> Keep copy in review/</label>
+        <button class="btn ok" onclick="approveVideo('${ep.id}')" ${ep.review_status==='retake'||ep.stale_sources.length?'disabled':''}>Approve to Ready-to-Publish</button>
+      </div>
+      <h4 style="margin:14px 0 6px">Video Notes</h4>
+      ${renderNotes(ep,'video')}
+      ${f.storyboard?`<h4 style="margin:14px 0 6px">20-Panel Storyboard</h4><img class="board-img" src="${f.storyboard.url}" onclick="zoomImg('${f.storyboard.url}')" alt="Storyboard">`:''}
+    </div>
+  </div>`;
+}
+
+function renderReadyTab(ep){
+  const f=ep.ready_files||{};
+  const vUrl=(f.tiktok&&f.tiktok.url)||(f.scored&&f.scored.url)||'';
+  return `
+  <div class="toolbar">
+    <div><strong>${esc(ep.slug)}</strong> <span class="muted">Approved ${ep.ready_approved_at||''}</span></div>
+    <div class="row">
+      ${ep.ready_hashes_ok?pill('approved','SHA-256 Verified'):pill('retake',ep.ready_hash_errors.join(', ')||'Unverified')}
+      <button class="btn ${S.safe?'primary':''}" id="btn-safe" onclick="toggleSafe()">3:4 Crop Guide</button>
+      <button class="btn" onclick="copyText('${esc(ep.ready_folder)}')">Copy Folder Path</button>
+    </div>
+  </div>
+  <div class="split">
+    <div class="box">
+      <div class="player-wrap">${vUrl?`<video id="vid" controls playsinline preload="metadata" src="${vUrl}"></video>`:'<div class="muted" style="padding:20px">No MP4</div>'}${safeOverlayHtml()}</div>
+    </div>
+    <div class="box">
+      <div class="thumb-grid">
+        <div><h4>Cover Thumbnail</h4>${f.thumbnail?`<div class="thumb-box"><img src="${f.thumbnail.url}" onclick="zoomImg('${f.thumbnail.url}')" style="cursor:pointer" alt="Cover">${safeOverlayHtml(true)}</div>`:'<div class="muted">No thumbnail.png</div>'}</div>
+        <div><h4>Storyboard</h4>${f.storyboard?`<img class="board-img" src="${f.storyboard.url}" onclick="zoomImg('${f.storyboard.url}')" alt="Storyboard">`:'<div class="muted">No storyboard.jpg</div>'}</div>
+      </div>
+      <h4 style="margin:14px 0 6px">Upload Notes</h4>
+      <pre style="white-space:pre-wrap;background:var(--panel2);padding:10px;border-radius:8px;border:1px solid var(--line);font-size:12px">${esc(f.upload_text||'No tiktok-upload.txt')}</pre>
+    </div>
+  </div>`;
+}
+
+function render(){
+  renderRail();
+  const ep=listForTab().find(e=>e.id===S.id);
+  const main=el('main');
+  if(!ep){main.innerHTML='<div class="box muted">Select an episode from the left queue.</div>';return;}
+  if(S.tab==='scripts') main.innerHTML=renderScriptTab(ep);
+  else if(S.tab==='review') main.innerHTML=renderDailiesTab(ep);
+  else main.innerHTML=renderReadyTab(ep);
+}
+
+window.selectEp=id=>{S.id=id;S.cue=null;S.sec=0;render();};
+window.pinCue=i=>{S.cue=i;render();el('script-note')?.focus();};
+window.setLayout=l=>{S.layout=l;render();};
+window.toggleSafe=()=>{
+  S.safe=!S.safe;
+  document.querySelectorAll('.safe-overlay').forEach(x=>x.classList.toggle('on',S.safe));
+  el('btn-safe')?.classList.toggle('primary',S.safe);
+};
+window.zoomImg=u=>{el('modal-img').src=u;el('modal').style.display='flex';};
+window.copyText=async t=>{try{await navigator.clipboard.writeText(t);toast('Copied folder path');}catch{toast(t);}};
+window.pinTime=()=>{const v=el('vid');if(v){S.sec=v.currentTime||0;}const inp=el('retake-sec');if(inp)inp.value=S.sec.toFixed(2);el('video-note')?.focus();};
+
+window.decideScript=async(id,decision)=>{
+  const note=el('script-note')?.value||'';
+  try{
+    await api(`/api/script/${id}/decision`,{decision,cue_index:S.cue,note});
+    toast(`Script marked ${decision}`);await load(true);
+  }catch(e){
+    if(e.data?.warnings_only && confirm(e.message+'\n\nApprove anyway?')){
+      await api(`/api/script/${id}/decision`,{decision,cue_index:S.cue,note,allow_warnings:true});
+      toast('Script approved with warnings');await load(true);
+    }else toast(e.message,true);
+  }
+};
+window.markRetake=async id=>{
+  const text=el('video-note')?.value||'';
+  const seconds=parseFloat(el('retake-sec')?.value||S.sec||0);
+  try{await api(`/api/video/${id}/retake`,{seconds,text});toast('Retake logged & approval blocked');await load(true);}
+  catch(e){toast(e.message,true);}
+};
+window.clearRetake=async id=>{
+  try{await api(`/api/video/${id}/clear-retake`,{});toast('Retake cleared');await load(true);}
+  catch(e){toast(e.message,true);}
+};
+window.toggleNote=async(id,nid)=>{
+  try{await api(`/api/notes/${id}/${nid}/toggle`,{});await load(true);}
+  catch(e){toast(e.message,true);}
+};
+window.approveVideo=async id=>{
+  const cut=el('cut-sel')?.value||'tiktok';
+  const copy=Boolean(el('copy-mode')?.checked);
+  try{await api(`/api/video/${id}/approve`,{cut,copy});toast('Promoted to ready-to-publish');await load(true);}
+  catch(e){toast(e.message,true);}
+};
+
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active');S.tab=b.dataset.tab;S.cue=null;load(false);
+});
+el('btn-refresh').onclick=()=>load(true);
+document.addEventListener('keydown',ev=>{
+  if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
+  const v=el('vid');if(!v)return;
+  if(ev.code==='Space'){ev.preventDefault();v.paused?v.play():v.pause();}
+  else if(ev.key==='j'||ev.key==='J'){v.currentTime=Math.max(0,v.currentTime-2);}
+  else if(ev.key==='l'||ev.key==='L'){v.currentTime=Math.min(v.duration||999,v.currentTime+2);}
+});
+load();
+</script>
+</body>
+</html>
+"""
+
+
+class ReviewHandler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, fmt, *args):
+        return
+
+    def _send_json(self, status: int, payload: dict) -> None:
+        raw = json.dumps(payload).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(raw)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_media(self, path: Path) -> None:
+        size = path.stat().st_size
+        ctype = _MIME_TYPES.get(path.suffix.lower()) or mimetypes.guess_type(str(path))[0] or 'application/octet-stream'
+        range_hdr = self.headers.get('Range')
+        start, end = 0, size - 1
+        status = HTTPStatus.OK
+        if range_hdr:
+            m = _RANGE_RE.match(range_hdr.strip())
+            if not m:
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header('Content-Range', f'bytes */{size}')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            a, b = m.group(1), m.group(2)
+            if not a and b:
+                suffix = min(int(b), size)
+                start, end = max(0, size - suffix), size - 1
+            elif a:
+                start = int(a)
+                end = min(int(b), size - 1) if b else size - 1
+            if start >= size or start > end:
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header('Content-Range', f'bytes */{size}')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            status = HTTPStatus.PARTIAL_CONTENT
+
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Accept-Ranges', 'bytes')
+        self.send_header('Content-Length', str(length))
+        if status == HTTPStatus.PARTIAL_CONTENT:
+            self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+        self.end_headers()
+
+        remaining = length
+        try:
+            with path.open('rb') as f:
+                f.seek(start)
+                while remaining > 0:
+                    chunk = f.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
+    def do_GET(self):
+        route = unquote(self.path.split('?', 1)[0])
+        if route == '/':
+            raw = _HTML.encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        if route == '/api/episodes':
+            with _STATE_LOCK:
+                self._send_json(200, build_snapshot())
+            return
+        if route.startswith('/media/'):
+            parts = route[len('/media/'):].split('/', 2)
+            if len(parts) != 3:
+                self._send_json(404, {'error': 'Not found'})
+                return
+            media_path = _resolve_media_path(*parts)
+            if media_path is None:
+                self._send_json(404, {'error': 'Media not found'})
+                return
+            self._send_media(media_path)
+            return
+        self._send_json(404, {'error': 'Not found'})
+
+    def do_POST(self):
+        route = unquote(self.path.split('?', 1)[0])
+        length = int(self.headers.get('Content-Length', '0') or '0')
+        raw = self.rfile.read(length) if length > 0 else b'{}'
+        try:
+            body = json.loads(raw.decode('utf-8')) if raw.strip() else {}
+        except json.JSONDecodeError:
+            self._send_json(400, {'ok': False, 'error': 'Invalid JSON'})
+            return
+
+        with _STATE_LOCK:
+            try:
+                if route.startswith('/api/script/') and route.endswith('/decision'):
+                    ep_id = route[len('/api/script/'):-len('/decision')].strip('/')
+                    status, payload = handle_script_decision(ep_id, body)
+                elif route.startswith('/api/video/') and route.endswith('/retake'):
+                    ep_id = route[len('/api/video/'):-len('/retake')].strip('/')
+                    status, payload = handle_video_retake(ep_id, body)
+                elif route.startswith('/api/video/') and route.endswith('/clear-retake'):
+                    ep_id = route[len('/api/video/'):-len('/clear-retake')].strip('/')
+                    status, payload = handle_clear_retake(ep_id)
+                elif route.startswith('/api/video/') and route.endswith('/approve'):
+                    ep_id = route[len('/api/video/'):-len('/approve')].strip('/')
+                    status, payload = handle_video_approve(ep_id, body)
+                elif route.startswith('/api/notes/') and route.endswith('/toggle'):
+                    inner = route[len('/api/notes/'):-len('/toggle')].strip('/').split('/', 1)
+                    if len(inner) != 2:
+                        status, payload = _json_error(404, 'Not found')
+                    else:
+                        status, payload = handle_toggle_note(inner[0], inner[1])
+                else:
+                    status, payload = _json_error(404, 'Unknown route')
+            except KeyError as exc:
+                status, payload = _json_error(404, str(exc))
+            self._send_json(status, payload)
+
+
+def serve(port: int = 8765, open_browser: bool = True) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(('127.0.0.1', port), ReviewHandler)
+    actual_port = server.server_address[1]
+    url = f'http://127.0.0.1:{actual_port}/'
+    print(f'Review app listening on {url}', flush=True)
+    if open_browser:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    return server
+
+
+if __name__ == '__main__':
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--port', type=int, default=8765, help='Port on 127.0.0.1 (0 picks a free port)')
+    cli.add_argument('--no-browser', action='store_true', help='Do not open browser automatically')
+    args = cli.parse_args()
+    httpd = serve(port=args.port, open_browser=not args.no_browser)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        httpd.shutdown()

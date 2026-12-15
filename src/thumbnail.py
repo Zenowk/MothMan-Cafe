@@ -95,30 +95,30 @@ def render_thumbnail(story, time_sec, *, badge='', title='', subtitle='',
     im = raw.convert('RGBA')
     im.alpha_composite(_vignette(im.size))
 
-    y = 242
+    y = 276
     if badge:
-        bf = _load_font(40)
+        bf = _load_font(38)
         l, t, r, b = bf.getbbox(badge.upper())
-        pw, ph = (r - l) + 68, (b - t) + 28
+        pw, ph = (r - l) + 64, (b - t) + 24
         x0, y0, x1, y1 = 540 - pw // 2, y - ph // 2, 540 + pw // 2, y + ph // 2
         shadow = Image.new('RGBA', im.size, (0, 0, 0, 0))
-        ImageDraw.Draw(shadow).rounded_rectangle((x0, y0 + 6, x1, y1 + 6), 22, fill=(0, 0, 0, 190))
+        ImageDraw.Draw(shadow).rounded_rectangle((x0, y0 + 6, x1, y1 + 6), 20, fill=(0, 0, 0, 190))
         im.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(6)))
         d = ImageDraw.Draw(im)
-        d.rounded_rectangle((x0, y0, x1, y1), 22, fill=accent, outline='#090b10', width=4)
+        d.rounded_rectangle((x0, y0, x1, y1), 20, fill=accent, outline='#090b10', width=4)
         d.text((540, y - 2), badge.upper(), font=bf, fill='#ffffff', anchor='mm')
-        y += ph // 2 + 46
+        y += ph // 2 + 44
 
     if title:
-        lines, tf, tsize = _fit_lines(title.upper(), 920, 86, min_size=50)
-        step = round(tsize * 1.02)
+        lines, tf, tsize = _fit_lines(title.upper(), 920, 82, min_size=50)
+        step = round(tsize * 1.00)
         for line in lines:
             _draw_outlined_text(im, (540, y), line, tf, '#ffffff', stroke_w=9)
             y += step
         y += 2
 
     if subtitle:
-        slines, sf, ssize = _fit_lines(subtitle.upper(), 900, 48, min_size=32)
+        slines, sf, ssize = _fit_lines(subtitle.upper(), 900, 46, min_size=32)
         step = round(ssize * 1.08)
         for line in slines:
             _draw_outlined_text(im, (540, y), line, sf, sub_color, stroke_w=7)
