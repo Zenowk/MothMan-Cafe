@@ -19,7 +19,7 @@ class Episode:
     scene_module: str
     sound_key: str
     extra_textures: int = 0
-    voice: str = 'eric'
+    voice: str = 'classic'
 
     @property
     def slug(self) -> str:

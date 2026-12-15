@@ -20,10 +20,6 @@ set "XDG_CACHE_HOME=%ROOT%\.tools\cache"
 set "PATH=%ROOT%\.venv\Scripts;%ROOT%\.tools;%PATH%"
 for %%D in ("%TEMP%" "%APPDATA%" "%LOCALAPPDATA%" "%XDG_CACHE_HOME%") do if not exist %%D mkdir %%D
 if /i "%~1"=="bootstrap" goto bootstrap
-if /i "%~1"=="voices" (
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\bootstrap.ps1" -Kitten || exit /b 1
-  exit /b 0
-)
 if /i "%~1"=="install" goto install
 .venv\Scripts\python.exe %*
 exit /b

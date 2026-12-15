@@ -34,7 +34,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | --- | --- |
 | `src/stage.py`, `src/shaders/` | ModernGL 3.3 forward + shadow renderer (`box`, `ball`, `card`), dynamic point lights, bloom, fog, and depth of field |
 | `src/avatars.py`, `src/faces.py`, `src/typography.py` | Solid block-arm character rig, 8 reusable 3D hairstyles, swappable 2D facial expressions, and pill badges |
-| `src/narration.py`, `src/audio.py`, `src/soundtrack.py` | Cached local Kokoro / KittenTTS speech synthesis, foley mixer, and animated caption timing (`captions.json`) |
+| `src/narration.py`, `src/audio.py`, `src/soundtrack.py` | Cached local Kokoro (`classic` and `adam`) speech synthesis, foley mixer, and animated caption timing (`captions.json`) |
 | `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py` | Pre-render validation, 20-panel storyboards, H.264 vertical MP4 encoding, and clean `1080x1920` cover generation |
 | `src/stories.py`, `src/publish.py` | Private `src/productions/` loader, SHA-256 review manifests, Obsidian status table sync, and explicit approval staging |
 | `AGENTS.md`, `templates/`, `.agents/skills/` | Shared workspace rules, episode/production templates, and media research playbook for AI agents |
@@ -50,7 +50,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 
 ## Tools and AI workflow
 
-- The local runtime uses Python 3.12 installed automatically by portable `uv` through `studio.cmd`, OpenGL 3.3 (`moderngl`), `Pillow`, `numpy`, `scipy`, `soundfile`, `imageio-ffmpeg`, Kokoro ONNX (`am_adam` with the 1.3x Classic playback profile), optional KittenTTS Mini 0.8, and an optional local Obsidian vault.
+- The local runtime uses Python 3.12 installed automatically by portable `uv` through `studio.cmd`, OpenGL 3.3 (`moderngl`), `Pillow`, `numpy`, `scipy`, `soundfile`, `imageio-ffmpeg`, Kokoro ONNX (`classic` at 1.3x and `adam` at 1.0x using `am_adam`), and an optional local Obsidian vault.
 - Our studio currently drives builds with **OMP**, **Astra**, and **Neon** alongside Codex and Antigravity. The repository stays completely harness-agnostic and model-agnostic so any AI coding agent, LLM harness, or human developer can operate it directly through `AGENTS.md`, `.agents/skills/`, `templates/`, and `studio.cmd`.
 
 ## Quick start
@@ -67,27 +67,17 @@ studio.cmd src/publish.py list
 
 An empty episode list is expected on a fresh clone. `studio.cmd bootstrap` downloads portable `uv` and the default Kokoro voice files, installs Python 3.12 locally, and prepares `.venv`. Run all Python commands through `studio.cmd`, never a global Python installation. If you move the folder, run `studio.cmd install` to repair the virtual environment.
 
-## Compare free narrators
+## Narrator voices (`classic` and `adam`)
 
-New productions default to `voice='classic'` in [templates/production.md](templates/production.md). Following the [Classic voice recipe](https://inthistown.io/in-this-town-ai-voice), speech synthesizes at 1.0x and plays at 1.3x so pace and pitch rise together (using Kokoro `am_adam` locally).
+Productions use Kokoro `am_adam` with only two supported profiles: `classic` (primary default, synthesized at 1.0x and played at 1.3x so pace and pitch rise together following the [Classic voice recipe](https://inthistown.io/in-this-town-ai-voice)) and `adam` (normal 1.0x playback).
 
-Save short test lines in a private `work/read.txt` beginning with `In this town,`, then audition voices:
-
-```bat
-studio.cmd src/audio.py --audition work/read.txt --voices adam classic
-```
-
-Compare `work/auditions/read-playback/comparison.wav` against `classic.wav`. Leave at least 0.16s after non-final lines and 0.42s before the episode end so captions never crowd cuts.
-
-For timed voice alternatives, install [KittenTTS Mini 0.8](https://huggingface.co/KittenML/kitten-tts-mini-0.8) (about 82 MB) and audition all five voices:
+Save short test lines in a private `work/read.txt` beginning with `In this town,`, then compare both profiles:
 
 ```bat
-studio.cmd src/audio.py --audition work/read.txt --wpm 225 --voices eric fenrir puck
-studio.cmd voices
-studio.cmd src/audio.py --audition work/read.txt --wpm 225
+studio.cmd src/audio.py --audition work/read.txt --voices classic adam
 ```
 
-Audio renders are cached in `work/voice-cache/`. Delete that folder to clear old takes or force re-synthesis. To remove KittenTTS after switching back to Kokoro, delete `assets/voice/kitten_tts_mini_v0_8.onnx` and `assets/voice/voices.npz`.
+Listen to `work/auditions/read-playback/comparison.wav` (`classic.wav` and `adam.wav`). Leave at least 0.16s after non-final lines and 0.42s before the episode end so captions never crowd cuts. Raw speech takes are cached in `work/voice-cache/`; delete that folder to clear cached takes.
 
 ## Build an episode
 
