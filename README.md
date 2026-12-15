@@ -2,27 +2,57 @@
 
 Create vertical 1080x1920, 30 fps block-avatar shorts using local GPU rendering, offline voice synthesis, animated punch captions, cover thumbnails, music, and sound effects. No Roblox Studio, Blender, cloud rendering, or paid voice service is required.
 
-This repository holds only reusable engine tools, shaders, fonts, agent instructions, and blank templates. All story scripts, 3D scene scripts, character casts, rendered videos, thumbnails, and Obsidian notes stay local on your machine.
+This repository holds only reusable engine tools, shaders, fonts, agent skills, and blank templates. All story scripts, 3D scene scripts, character casts, rendered videos, thumbnails, and Obsidian notes stay local on your machine.
 
 ## How the toolkit works
 
-Every video starts as a timed script (`In this town,` at `0.00s`) paired with a Python scene function that poses block avatars, props, lighting, and cameras for any timestamp `t` in seconds. From there, a six-stage CLI pipeline checks timing, synthesizes speech and sound effects, renders a 20-panel preview grid, encodes the final vertical MP4, generates a matching cover thumbnail, and promotes approved cuts for upload.
+Every episode starts from a timed script (`In this town,` at `0.00s`) paired with a Python scene function that poses block avatars, props, lighting, and cameras at any timestamp `t` in seconds. From planning to TikTok upload and local disk cleanup, the workflow moves through seven explicit stages:
 
 ```mermaid
-flowchart LR
-    A["Private script & 3D scene\n(src/productions/)"] --> B["1. Validate lines & timing\nstudio.cmd src/check.py ID"]
-    B --> C["2. Generate voice, foley & captions\nstudio.cmd src/audio.py ID"]
-    C --> D["3. Inspect 20-panel preview\nstudio.cmd src/render.py ID --preview"]
-    D --> E["4. Encode 1080x1920 MP4 & cover\nrender.py ID + thumbnail.py ID"]
-    E --> F["5. Promote on human approval\nstudio.cmd src/publish.py approve ID"]
+flowchart TD
+    A["1. Plan and pitch<br/>Open-Review-App.cmd Prompt Creator + media-researcher"] --> B["2. Register and validate script<br/>studio.cmd src/check.py ID + Script Review"]
+    B --> C["3. Synthesize voice, foley, and captions<br/>studio.cmd src/audio.py ID"]
+    C --> D["4. Preview 20-panel storyboard and render MP4 + cover<br/>render.py ID --preview, render.py ID, thumbnail.py ID"]
+    D --> E["5. Dailies review in review/<br/>Safe Zones, timecode retakes, or reversible Scrap"]
+    E --> F["6. Promote approved cuts to ready-to-publish/<br/>studio.cmd src/publish.py approve ID"]
+    F --> G["7. Mark published in published-videos/<br/>Drive backup path + optional local MP4 cleanup"]
 ```
 
-1. Register your script, duration (at least 60 seconds), and voice profile inside the untracked `src/productions/catalog.py` hook described in [templates/production.md](templates/production.md).
-2. Run `src/check.py` to check timestamps, caption line lengths, and phoneme readability before you spend time on audio synthesis.
-3. Run `src/audio.py` to cache spoken lines with local ONNX voices (`work/voice-cache/`), build `captions.json`, and mix dialogue, foley, and optional instrumental music into 48 kHz stereo WAV stems (`clean.wav` and `mix.wav`).
-4. Run `src/render.py ID --preview` to build a 20-panel `storyboard.jpg` on your GPU in roughly one second so you can check faces, hair, lighting, and caption clearance before rendering every frame.
-5. Run `src/render.py ID` to encode voice-plus-effects `TikTok.mp4` by default (pass `--scored` to also build `Scored.mp4` with music), and run `src/thumbnail.py` to render a clean `1080x1920` cover frame without mid-sentence captions.
-6. Promote finished cuts with `src/publish.py approve`. Everything renders into `review/` first, and only `approve` moves a verified MP4 into `ready-to-publish/` alongside `manifest.json`, `storyboard.jpg`, and `tiktok-upload.txt`.
+1. **Plan and pitch:** Seed concepts inside the **Prompt Creator** tab of the Review App or run `.agents/skills/media-researcher/SKILL.md` to research mechanics and generate editable pitch cards in `work/pitch-options.json`.
+2. **Register and validate script:** Add your script, runtime (at least 60 seconds), and voice profile (`classic` or `adam`) to the untracked `src/productions/catalog.py` hook described in [templates/production.md](templates/production.md). Run `studio.cmd src/check.py ID` and review/approve lines in **Script Review**.
+3. **Synthesize voice, foley, and captions:** Run `studio.cmd src/audio.py ID` to cache ONNX narration takes (`work/voice-cache/`), build `captions.json`, and mix dialogue, foley, and optional instrumental music into 48 kHz stereo WAV stems (`clean.wav` and `mix.wav`).
+4. **Preview and encode:** Run `studio.cmd src/render.py ID --preview` to render a 20-panel `storyboard.jpg` on your GPU in roughly one second. Inspect framing, hair fit, lighting, and caption clearance, then encode `TikTok.mp4` (and optional `Scored.mp4`) and render a clean cover with `src/thumbnail.py`.
+5. **Dailies review:** Scrub `review/<slug>/TikTok.mp4` in the Review App with TikTok Safe Zones toggled on, log timestamped retake notes if fixes are needed, or archive unwanted drafts into `work/scrapped/`.
+6. **Promote to Ready to Publish:** Approve verified cuts with `studio.cmd src/publish.py approve ID` or inside **Dailies Review**. Only verified hashes move or copy into `ready-to-publish/<slug>/` alongside `storyboard.jpg`, `manifest.json`, and `tiktok-upload.txt`.
+7. **Publish and reclaim disk space:** After posting to TikTok, click **Mark as Published** (or run `studio.cmd src/publish.py published ID`) to move files to `published-videos/<slug>/`. Back that folder up to Google Drive if desired, then delete heavy local MP4s while keeping tiny JSON/text receipts and `status: published` synced in Obsidian.
+
+## Local Review App (`Open-Review-App.cmd`)
+
+Double-click `Open-Review-App.cmd` in the repository root (or create a Desktop shortcut to it) to launch the localhost Review & Prompt Creator workbench at `http://127.0.0.1:8765/` without typing Python commands.
+
+- **First-run bootstrap:** If `.venv` is missing on a fresh clone, `Open-Review-App.cmd` automatically runs `studio.cmd bootstrap` before opening the app.
+- **Existing browser profile & single instance:** Launches into your active default browser profile instead of spawning an isolated profile window. Opening `Open-Review-App.cmd` again while the server is running opens a tab to the active server.
+- **Clean shutdown:** Click **Stop Server** in the header (`POST /api/shutdown`) to close the local server cleanly.
+
+| Tab | What it does |
+| --- | --- |
+| **Script Review** | Runs `check.py` plus `/unslop` linting, lets you click cues to pin edit notes, blocks approval until issues resolve, generates `Copy Agent Prompt`, and supports reversible Scrap. |
+| **Dailies Review** | Streams `review/<slug>/` MP4s (`Space` play/pause, `J`/`L` seek 2s) with TikTok 3:4/UI/caption Safe Zones overlay, 20-panel storyboard lightbox, timecode retake pins, overflow Scrap menu, and cut approval. |
+| **Ready to Publish** | Displays SHA-256 verification status, 3:4 cover thumbnail crop guide, copyable `tiktok-upload.txt`, and the **Mark as Published** panel with optional TikTok URL and duplicate `review/` cleanup. |
+| **Published** | Lists episodes in `published-videos/<slug>/` with local MP4 size (`Cloud Only` once cleared), `Copy published-videos Path` for Drive backups, direct TikTok URL links, and confirmation-gated **Delete Local Media**. |
+| **Scrapped** | Holds archived review cuts from `work/scrapped/` and scrapped scripts with one-click **Restore Script & Video**. |
+| **Prompt Creator** | Two-stage wizard that generates a Stage 1 `/media-researcher` research prompt, loads editable pitch cards from `work/pitch-options.json`, and outputs a Stage 2 build prompt for any AI coding harness. |
+
+### Agent handoff via `--inbox`
+
+Any coding agent starts a session cleanly by reading `AGENTS.md`, `STATUS.md`, and running:
+
+```bat
+studio.cmd src/review_app.py --inbox
+studio.cmd src/review_app.py --inbox --json
+```
+
+That outputs all approved scripts waiting for audio/3D scenes, open cue or timecode edit notes, and scrapped episodes in one call.
 
 ## Repository layout
 
@@ -32,26 +62,35 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 
 | Path | Purpose |
 | --- | --- |
-| `src/stage.py`, `src/shaders/` | ModernGL 3.3 forward + shadow renderer (`box`, `ball`, `card`), dynamic point lights, bloom, fog, and depth of field |
+| `Open-Review-App.cmd` | Double-click Windows launcher for the localhost Review App with auto-bootstrap and single-instance reuse |
+| `studio.cmd`, `bootstrap.ps1`, `requirements.txt` | Portable `uv` bootstrapper and isolated Python 3.12 virtual environment runner |
+| `src/stage.py`, `src/shaders/` | ModernGL 3.3 forward and shadow renderer (`box`, `ball`, `card`), dynamic point lights, bloom, fog, and depth of field |
 | `src/avatars.py`, `src/faces.py`, `src/typography.py` | Solid block-arm character rig, 8 reusable 3D hairstyles, swappable 2D facial expressions, and pill badges |
 | `src/narration.py`, `src/audio.py`, `src/soundtrack.py` | Cached local Kokoro (`classic` and `adam`) speech synthesis, foley mixer, and animated caption timing (`captions.json`) |
 | `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py` | Pre-render validation, 20-panel storyboards, H.264 vertical MP4 encoding, and clean `1080x1920` cover generation |
-| `src/stories.py`, `src/publish.py`, `src/review_app.py` | Private `src/productions/` loader, SHA-256 review manifests, localhost script/dailies/scrap review gate, agent `--inbox`, and `/media-researcher` Prompt Creator |
-| `AGENTS.md`, `templates/`, `.agents/skills/` | Shared workspace rules, episode/production templates, and media research playbook for AI agents |
-| `studio.cmd`, `bootstrap.ps1`, `requirements.txt` | Portable `uv` bootstrapper and Python 3.12 virtual environment runner |
+| `src/stories.py`, `src/publish.py`, `src/review_app.py` | Private `src/productions/` loader, SHA-256 review/publish manifests, `published-videos/` storage cleanup, localhost review UI, `--inbox`, and Prompt Creator |
+| `AGENTS.md`, `templates/`, `.agents/skills/` | Shared workspace rules, episode/production templates, and reusable skills for AI agents |
+
+### Bundled AI agent skills
+
+| Skill | License & Purpose |
+| --- | --- |
+| `.agents/skills/media-researcher/` | Researches horror/progression mechanics, runs the 5-point Story Clarity Audit, and runs a cold-read test before synthesis or 3D work. |
+| `.agents/skills/impeccable/` | Apache-2.0 UI craft, Operate-mode layout, contrast, progressive disclosure, and anti-slop review checks. |
+| `.agents/skills/ui-ux-pro-max/` | MIT offline Python design-system and UX search tool (`studio.cmd .agents/skills/ui-ux-pro-max/scripts/search.py`). |
 
 ### What stays local and private
 
 - `src/productions/`: Private episode registry (`catalog.py`), music/foley score hooks (`scores.py`), and custom scene modules.
 - `studio/Roblox Studio/`: Optional local Obsidian vault tracking episode notes, series bibles, research, and QA logs.
 - `STATUS.md`: Auto-updated episode status table and manual session handoff notes.
-- `work/`: Cached TTS takes, mixed WAV stems, and `captions.json`.
+- `work/`: Cached TTS takes (`voice-cache/`), mixed WAV stems, `captions.json`, `review-notes/`, `pitch-options.json`, and reversible `scrapped/` archives.
 - `review/`, `ready-to-publish/`, and `published-videos/`: Rendered `TikTok.mp4`, `Scored.mp4`, `storyboard.jpg`, `thumbnail.png`, `manifest.json`, and `tiktok-upload.txt` (with optional post-upload MP4 cleanup in `published-videos/`).
 
 ## Tools and AI workflow
 
 - The local runtime uses Python 3.12 installed automatically by portable `uv` through `studio.cmd`, OpenGL 3.3 (`moderngl`), `Pillow`, `numpy`, `scipy`, `soundfile`, `imageio-ffmpeg`, Kokoro ONNX (`classic` at 1.3x and `adam` at 1.0x using `am_adam`), and an optional local Obsidian vault.
-- Our studio currently drives builds with **OMP**, **Astra**, and **Neon** alongside Codex and Antigravity. The repository stays completely harness-agnostic and model-agnostic so any AI coding agent, LLM harness, or human developer can operate it directly through `AGENTS.md`, `.agents/skills/`, `templates/`, and `studio.cmd`.
+- Our studio drives builds with **OMP**, **Astra**, and **Neon** alongside Codex and Antigravity. The repository stays harness-agnostic and model-agnostic so any AI coding agent or human developer can operate it through `AGENTS.md`, `.agents/skills/`, `templates/`, and `studio.cmd`.
 
 ## Quick start
 
@@ -65,13 +104,11 @@ studio.cmd src/publish.py sync
 studio.cmd src/publish.py list
 ```
 
-After setup, double-click `Open-Review-App.cmd` to open the local Review & Prompt Creator UI in your browser without typing Python commands. Clicking **Open-Review-App.cmd** again while it is running opens a tab to the active server, and **Stop Server** in the header shuts it down cleanly.
-
-An empty episode list is expected on a fresh clone. `studio.cmd bootstrap` downloads portable `uv` and the default Kokoro voice files, installs Python 3.12 locally, and prepares `.venv`. Run any CLI Python scripts through `studio.cmd`, never a global Python installation. If you move the folder, run `studio.cmd install` to repair the virtual environment.
+After setup, double-click `Open-Review-App.cmd` to open the Review App in your browser. An empty episode list is expected on a fresh clone. `studio.cmd bootstrap` downloads portable `uv` and the default Kokoro voice files, installs Python 3.12 locally, and prepares `.venv`. Run any CLI Python scripts through `studio.cmd`, never a global Python installation. If you move the folder, run `studio.cmd install` to repair `.venv`.
 
 ## Narrator voices (`classic` and `adam`)
 
-Productions use Kokoro `am_adam` with only two supported profiles: `classic` (primary default, synthesized at 1.0x and played at 1.3x so pace and pitch rise together following the [Classic voice recipe](https://inthistown.io/in-this-town-ai-voice)) and `adam` (normal 1.0x playback).
+Productions use Kokoro `am_adam` with two supported profiles: `classic` (primary default, synthesized at 1.0x and played at 1.3x so pace and pitch rise together following the [Classic voice recipe](https://inthistown.io/in-this-town-ai-voice)) and `adam` (normal 1.0x playback).
 
 Save short test lines in a private `work/read.txt` beginning with `In this town,`, then compare both profiles:
 
@@ -79,7 +116,7 @@ Save short test lines in a private `work/read.txt` beginning with `In this town,
 studio.cmd src/audio.py --audition work/read.txt --voices classic adam
 ```
 
-Listen to `work/auditions/read-playback/comparison.wav` (`classic.wav` and `adam.wav`). Leave at least 0.16s after non-final lines and 0.42s before the episode end so captions never crowd cuts. Raw speech takes are cached in `work/voice-cache/`; delete that folder to clear cached takes.
+Listen to `work/auditions/read-playback/comparison.wav` (`classic.wav` and `adam.wav`). Leave at least 0.16s after non-final lines and 0.42s before the episode end so captions never crowd cuts. Raw speech takes cache inside `work/voice-cache/`; delete that folder to clear cached takes.
 
 ## Build an episode
 
@@ -92,7 +129,7 @@ studio.cmd src/check.py ID --audio
 studio.cmd src/render.py ID --preview
 ```
 
-Open `review/<slug>/storyboard.jpg` and inspect framing, faces, hair fit, lighting contrast, and lower caption clearance before rendering full video. Re-run `audio.py` after script or sound timing edits.
+Open `review/<slug>/storyboard.jpg` (or inspect it inside **Dailies Review**) for framing, faces, hair fit, lighting contrast, and lower caption clearance before rendering full video. Re-run `audio.py` after script or sound timing edits.
 
 ```bat
 studio.cmd src/render.py ID
@@ -104,8 +141,8 @@ studio.cmd src/publish.py list
 
 - `studio.cmd src/render.py ID` writes voice-plus-effects `TikTok.mp4` (`1080x1920`, `30 fps`, `48 kHz` stereo) so licensed TikTok music never clashes with background stems.
 - Pass `--scored` when you also want `Scored.mp4` with original instrumental audio.
-- `studio.cmd src/thumbnail.py` captures a clean caption-free frame at `--time` and composites crisp title typography inside the safe top area for both 9:16 feeds and 3:4 profile grids.
-- Double-click `Open-Review-App.cmd` (or run `studio.cmd src/review_app.py`) to plan new pitches, inspect scripts, review cuts, or export prompt/retake notes to Antigravity, OMP, Astra, Neon, or any coding agent (`--inbox` gives agents all pending approvals and edit notes at session start):
+- `studio.cmd src/thumbnail.py` captures a clean caption-free frame at `--time` and composites title typography inside the safe top area for both 9:16 feeds and 3:4 profile grids.
+- Review, approve, publish, and reclaim storage using `Open-Review-App.cmd` or the CLI:
 
 ```bat
 Open-Review-App.cmd
@@ -115,11 +152,11 @@ studio.cmd src/publish.py published ID
 studio.cmd src/publish.py purge ID
 ```
 
-Approval verifies source timestamps and SHA-256 hashes before staging `TikTok.mp4` (or `Scored.mp4`), `storyboard.jpg`, `manifest.json`, and `tiktok-upload.txt` inside `ready-to-publish/<slug>/`. Once uploaded to TikTok, marking an episode **published** moves it into `published-videos/<slug>/` for optional Drive backup and lets you delete heavy local MP4s while keeping metadata receipts. Uploading to Drive or TikTok stays manual.
+Approval checks source timestamps and SHA-256 hashes before staging `TikTok.mp4` (or `Scored.mp4`), `storyboard.jpg`, `manifest.json`, and `tiktok-upload.txt` inside `ready-to-publish/<slug>/`. Marking an episode **published** moves it to `published-videos/<slug>/` for optional Drive backup, and `purge` deletes heavy local MP4s while keeping metadata receipts. Uploading to Google Drive or TikTok stays manual.
 
 ## Prompts for your AI agent
 
-Open this repository in any coding agent workspace and give it one stage prompt at a time. Replace bracketed placeholders rather than editing shared toolkit rules.
+Open this repository in any coding agent workspace and give it one stage prompt at a time (or generate customized Stage 1 and Stage 2 prompts inside the Review App's **Prompt Creator** tab):
 
 1. **Research and pitch a story**
 
@@ -143,6 +180,6 @@ Open this repository in any coding agent workspace and give it one stage prompt 
 
 ## Git hygiene and maintenance
 
-- Keep private files local by never force-adding ignored folders (`review/`, `ready-to-publish/`, `work/`, `src/productions/`, `studio/Roblox Studio/`, `STATUS.md`, `backups/`) or placing story characters, scripts, or titles inside tracked files. Always review `git diff --cached` before committing a reusable change.
+- Keep private files local by never force-adding ignored folders (`review/`, `ready-to-publish/`, `published-videos/`, `work/`, `src/productions/`, `studio/Roblox Studio/`, `STATUS.md`, `backups/`) or placing story characters, scripts, or titles inside tracked files. Always review `git diff --cached` before committing a reusable change.
 - Back up private work separately because a fresh Git clone recovers only the shared toolkit.
 - Reclaim runtime space by closing the studio and deleting `.tools/`, `.venv/`, and downloaded model files in `assets/voice/` without touching private work. Running `studio.cmd bootstrap` restores the environment.
