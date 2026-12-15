@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 from urllib.parse import unquote
 import urllib.request
@@ -29,6 +30,32 @@ PITCHES_FILE = Path('work/pitch-options.json')
 REVIEW_BLOCK_START = '<!-- REVIEW_NOTES_START -->'
 REVIEW_BLOCK_END = '<!-- REVIEW_NOTES_END -->'
 _STATE_LOCK = threading.Lock()
+_INITIAL_EPISODES_OBJ = stories.EPISODES
+
+
+def _compute_app_fingerprint() -> str:
+    h = hashlib.sha256()
+    root = Path(__file__).resolve().parent
+    for name in ('review_app.py', 'publish.py', 'stories.py'):
+        target = root / name
+        if target.is_file():
+            h.update(target.read_bytes())
+    return h.hexdigest()[:16]
+
+
+APP_FINGERPRINT = _compute_app_fingerprint()
+
+
+def _maybe_reload_catalog() -> None:
+    if stories.EPISODES is _INITIAL_EPISODES_OBJ:
+        stories.reload_episodes()
+
+
+def _bucket_root(bucket: str) -> Path:
+    dir_fn = {'review': stories.review_dir, 'ready-to-publish': stories.publish_dir, 'published-videos': stories.published_dir}[bucket]
+    if stories.EPISODES:
+        return dir_fn(next(iter(stories.EPISODES))).parent
+    return Path(bucket)
 
 _BANNED_FILLER = (
     'delve', 'tapestry', 'vibrant', 'symphony', 'realm', 'testament',
@@ -167,6 +194,11 @@ def _collect_bucket_files(folder: Path, bucket: str, slug: str) -> dict:
     upload_txt = folder / 'tiktok-upload.txt'
     if upload_txt.is_file():
         out['upload_text'] = upload_txt.read_text(encoding='utf-8')
+    if 'tiktok' not in out and 'scored' not in out:
+        extra_mp4 = sorted(p for p in folder.glob('*.mp4') if p.is_file())
+        if extra_mp4:
+            mp4 = extra_mp4[0]
+            out['tiktok'] = {'name': mp4.name, 'url': _media_url(bucket, slug, mp4.name), 'size': mp4.stat().st_size}
     return out
 
 
@@ -289,9 +321,101 @@ def _episode_payload(ep) -> dict:
     }
 
 
+def _unregistered_folder_payload(slug: str) -> dict:
+    fm = _read_vault_frontmatter(slug)
+    rev_dir = _bucket_root('review') / slug
+    pub_dir = _bucket_root('ready-to-publish') / slug
+    done_dir = _bucket_root('published-videos') / slug
+    rev_manifest = publish._read_manifest(rev_dir)
+    pub_manifest = publish._read_manifest(pub_dir)
+    done_manifest = publish._read_manifest(done_dir)
+    rev_files = _collect_bucket_files(rev_dir, 'review', slug)
+    pub_files = _collect_bucket_files(pub_dir, 'ready-to-publish', slug)
+    done_files = _collect_bucket_files(done_dir, 'published-videos', slug)
+    pub_hashes_ok, pub_hash_errors = _verify_manifest_hashes(pub_dir, pub_manifest) if pub_manifest else (False, [])
+    has_review_media = any(k in rev_files for k in ('tiktok', 'scored', 'storyboard', 'thumbnail'))
+    has_pub_media = any(k in pub_files for k in ('tiktok', 'scored'))
+    done_has_mp4 = any(k in done_files for k in ('tiktok', 'scored'))
+    is_published = bool(done_manifest is not None or done_has_mp4)
+    done_media_bytes = sum(p.stat().st_size for p in done_dir.glob('*.mp4') if p.is_file()) if done_dir.is_dir() else 0
+    done_total_bytes = sum(p.stat().st_size for p in done_dir.rglob('*') if p.is_file()) if done_dir.is_dir() else 0
+    scrapped_archives = sorted(p.name for p in SCRAPPED_DIR.glob(f'{slug}-*')) if SCRAPPED_DIR.is_dir() else []
+    script_status = fm.get('script_status', 'wfa')
+    review_status = fm.get('review_status', 'wfa')
+    is_scrapped = script_status == 'scrapped' or review_status == 'scrapped' or bool(scrapped_archives)
+    return {
+        'id': f'folder:{slug}',
+        'slug': slug,
+        'title': slug,
+        'part': None,
+        'type': 'folder',
+        'unregistered': True,
+        'duration': (done_manifest or pub_manifest or rev_manifest or {}).get('duration', 0),
+        'voice': '-',
+        'cues': [],
+        'word_count': 0,
+        'wpm': 0,
+        'caption_count': 0,
+        'script_sha256': '',
+        'script_status': script_status,
+        'script_stale': False,
+        'check_ok': False,
+        'check_error': 'Folder found on disk (not registered in src/productions/catalog.py).',
+        'audio_ok': False,
+        'audio_error': 'Folder found on disk.',
+        'unslop_issues': [],
+        'unslop_errors': 0,
+        'unslop_warnings': 0,
+        'notes': _load_notes(slug),
+        'has_review': has_review_media,
+        'review_status': review_status,
+        'stale_sources': [],
+        'review_files': rev_files,
+        'review_rendered_at': rev_manifest.get('rendered_at') if rev_manifest else None,
+        'has_ready': has_pub_media,
+        'ready_files': pub_files,
+        'ready_approved_at': pub_manifest.get('approved_at') if pub_manifest else None,
+        'ready_folder': str(pub_dir.resolve()),
+        'ready_hashes_ok': pub_hashes_ok,
+        'ready_hash_errors': pub_hash_errors,
+        'is_published': is_published,
+        'published_at': done_manifest.get('published_at') if done_manifest else None,
+        'published_url': (done_manifest.get('tiktok_url') or '') if done_manifest else '',
+        'published_folder': str(done_dir.resolve()),
+        'published_files': done_files,
+        'published_has_mp4': done_has_mp4,
+        'published_media_purged': bool(done_manifest.get('media_purged')) if done_manifest else False,
+        'published_media_bytes': done_media_bytes,
+        'published_total_bytes': done_total_bytes,
+        'scrapped_archives': scrapped_archives,
+        'is_scrapped': is_scrapped,
+    }
+
+
 def build_snapshot() -> dict:
+    _maybe_reload_catalog()
     episodes = [_episode_payload(ep) for ep in stories.EPISODES.values()]
-    return {'generated_at': _now_iso(), 'episodes': episodes}
+    seen_slugs = {ep.slug for ep in stories.EPISODES.values()}
+    extra_slugs: list[str] = []
+    for bucket in ('review', 'ready-to-publish', 'published-videos'):
+        root = _bucket_root(bucket)
+        if not root.is_dir():
+            continue
+        for entry in sorted(root.iterdir()):
+            if not entry.is_dir() or entry.name in seen_slugs:
+                continue
+            has_artifacts = (
+                any(entry.glob('*.mp4'))
+                or (entry / 'storyboard.jpg').is_file()
+                or (entry / 'thumbnail.png').is_file()
+                or (entry / 'manifest.json').is_file()
+            )
+            if has_artifacts:
+                seen_slugs.add(entry.name)
+                extra_slugs.append(entry.name)
+    for slug in extra_slugs:
+        episodes.append(_unregistered_folder_payload(slug))
+    return {'generated_at': _now_iso(), 'app_fingerprint': APP_FINGERPRINT, 'episodes': episodes}
 
 
 def build_inbox() -> dict:
@@ -646,17 +770,7 @@ def handle_video_purge(ep_id: str, body: dict) -> tuple[int, dict]:
 def _resolve_media_path(bucket: str, slug: str, filename: str) -> Path | None:
     if bucket not in ('review', 'ready-to-publish', 'published-videos'):
         return None
-    base = Path(bucket)
-    for ep in stories.EPISODES.values():
-        if ep.slug == slug:
-            if bucket == 'review':
-                dir_fn = stories.review_dir
-            elif bucket == 'ready-to-publish':
-                dir_fn = stories.publish_dir
-            else:
-                dir_fn = stories.published_dir
-            base = dir_fn(ep.id).parent
-            break
+    base = _bucket_root(bucket)
     root = base.resolve()
     candidate = (base / slug / filename).resolve()
     if not candidate.is_relative_to(root) or not candidate.is_file():
@@ -1695,7 +1809,10 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
   const list=listForTab();if(!list.some(e=>e.id===S.id))S.id=list[0]?.id||null;
   render();load(true);
 });
-el('btn-refresh').onclick=()=>load(true);
+el('btn-refresh').onclick=async()=>{
+  try{await api('/api/sync',{});await load(true);toast('Synced folders, catalog, and vault');}
+  catch(e){toast(e.message,true);}
+};
 window.stopServer=async()=>{
   if(!confirm('Stop the local review server?'))return;
   try{
@@ -1876,6 +1993,10 @@ class ReviewHandler(BaseHTTPRequestHandler):
                         status, payload = _json_error(404, 'Not found')
                     else:
                         status, payload = handle_toggle_note(inner[0], inner[1])
+                elif route == '/api/sync':
+                    _maybe_reload_catalog()
+                    publish.sync_vault()
+                    status, payload = 200, {'ok': True, 'snapshot': build_snapshot()}
                 elif route == '/api/shutdown':
                     threading.Timer(0.15, self.server.shutdown).start()
                     status, payload = 200, {'ok': True, 'message': 'Shutting down review server'}
@@ -1922,32 +2043,52 @@ def _open_browser(url: str) -> None:
     webbrowser.open(url)
 
 
-def _is_review_app_alive(url: str) -> bool:
+def _probe_existing_server(url: str) -> tuple[bool, str]:
     try:
-        with urllib.request.urlopen(f'{url}api/episodes', timeout=0.5) as resp:
-            return resp.status == 200
+        with urllib.request.urlopen(f'{url}api/episodes', timeout=0.8) as resp:
+            if resp.status != 200:
+                return False, ''
+            data = json.loads(resp.read().decode('utf-8'))
+            return True, str(data.get('app_fingerprint', ''))
     except (OSError, urllib.error.URLError, ValueError):
+        return False, ''
+
+
+def _upgrade_or_reuse_existing(existing_url: str, open_browser: bool) -> bool:
+    """Return True if an up-to-date instance was reused (caller should exit), False if replaced/upgraded."""
+    alive, fp = _probe_existing_server(existing_url)
+    if not alive:
         return False
+    if fp == APP_FINGERPRINT:
+        print(f'Review app is already running on {existing_url}', flush=True)
+        if open_browser:
+            _open_browser(existing_url)
+        return True
+    try:
+        req = urllib.request.Request(
+            f'{existing_url}api/shutdown', data=b'{}',
+            headers={'Content-Type': 'application/json'}, method='POST',
+        )
+        with urllib.request.urlopen(req, timeout=1.0):
+            pass
+    except (OSError, urllib.error.URLError, ValueError):
+        pass
+    for _ in range(25):
+        time.sleep(0.1)
+        if not _probe_existing_server(existing_url)[0]:
+            break
+    print('Upgraded running review app to latest version.', flush=True)
+    return False
 
 
 def serve(port: int = 8765, open_browser: bool = True) -> ThreadingHTTPServer | None:
-    if port != 0:
-        existing_url = f'http://127.0.0.1:{port}/'
-        if _is_review_app_alive(existing_url):
-            print(f'Review app is already running on {existing_url}', flush=True)
-            if open_browser:
-                _open_browser(existing_url)
-            return None
+    if port != 0 and _upgrade_or_reuse_existing(f'http://127.0.0.1:{port}/', open_browser):
+        return None
     try:
         server = ThreadingHTTPServer(('127.0.0.1', port), ReviewHandler)
     except OSError:
-        if port != 0:
-            existing_url = f'http://127.0.0.1:{port}/'
-            if _is_review_app_alive(existing_url):
-                print(f'Review app is already running on {existing_url}', flush=True)
-                if open_browser:
-                    _open_browser(existing_url)
-                return None
+        if port != 0 and _upgrade_or_reuse_existing(f'http://127.0.0.1:{port}/', open_browser):
+            return None
         raise
     actual_port = server.server_address[1]
     url = f'http://127.0.0.1:{actual_port}/'

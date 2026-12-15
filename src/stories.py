@@ -1,6 +1,8 @@
 """Episode registry and shooting scripts. Seconds mark hard sync points, not speech pauses."""
 from dataclasses import dataclass
+import importlib
 from pathlib import Path
+import sys
 
 DURATION = 68
 FPS = 30
@@ -29,10 +31,29 @@ class Episode:
 
 
 EPISODES: dict[str, Episode] = {}
+_CATALOG_MTIME: float | None = None
 if CATALOG.is_file():
     from productions.catalog import episodes
 
     EPISODES = episodes()
+    _CATALOG_MTIME = CATALOG.stat().st_mtime
+
+
+def reload_episodes() -> dict[str, Episode]:
+    """Reload private productions.catalog when its file mtime changes on disk."""
+    global _CATALOG_MTIME
+    if not CATALOG.is_file():
+        EPISODES.clear()
+        _CATALOG_MTIME = None
+        return EPISODES
+    mtime = CATALOG.stat().st_mtime
+    if mtime != _CATALOG_MTIME:
+        mod = sys.modules.get('productions.catalog')
+        mod = importlib.reload(mod) if mod is not None else importlib.import_module('productions.catalog')
+        EPISODES.clear()
+        EPISODES.update(mod.episodes())
+        _CATALOG_MTIME = mtime
+    return EPISODES
 
 
 def get_episode(story: str) -> Episode:
