@@ -32,6 +32,16 @@ def shoulder(root, side, angle, tilt):
     return root @ transform((side * SHOULDER, SHOULDER_Y, 0), (-angle, 0, side * tilt))
 
 
+def block_arm_closeup(draw, root, palette: Avatar, *, scale=1.0):
+    """Place the flat end at root, with the sleeve extending along local -Y."""
+    s = scale
+    b = draw.box
+    b(root, (0, -.1755 * s, 0), (.731 * s, .351 * s, .741 * s), palette.skin, .025 * s)
+    b(root, (0, -.438 * s, 0), (.736 * s, .196 * s, .745 * s), palette.trim, .01 * s)
+    b(root, (0, -.438 * s, 0), (.746 * s, .051 * s, .755 * s), palette.sleeves, .004 * s)
+    b(root, (0, -1.0225 * s, 0), (.735 * s, .985 * s, .745 * s), palette.sleeves, .014 * s)
+
+
 def _hair(d, m, c):
     style = c.hair_style or ('long' if c.long_hair else 'spiky')
     if style not in HAIR_STYLES:

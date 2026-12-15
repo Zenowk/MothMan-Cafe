@@ -133,7 +133,7 @@ Save short test lines in a private `work/read.txt` beginning with `In this town,
 studio.cmd src/audio.py --audition work/read.txt --voices classic adam
 ```
 
-Listen to `work/auditions/read-playback/comparison.wav` (`classic.wav` and `adam.wav`). Leave at least 0.16s after non-final lines and 0.42s before the episode end so captions never crowd cuts. Raw speech takes cache inside `work/voice-cache/`; delete that folder to clear cached takes.
+Listen to `work/auditions/read-playback/comparison.wav` (`classic.wav` and `adam.wav`). Leave at least 0.16s after non-final lines and 0.42s before the episode end so captions never crowd cuts. `check.py ID --audio` reports the total and longest gaps between spoken lines from caption timing, excluding the final hold. Shorten empty gaps before speeding up the voice. Raw speech takes cache inside `work/voice-cache/`; delete that folder to clear cached takes.
 
 ## Build an episode
 

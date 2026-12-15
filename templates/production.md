@@ -23,7 +23,7 @@ def episodes():
     }
 ```
 
-Use a whole number of seconds, at least 60. Start at zero, increase cue times strictly and finish speaking before the end. Keep pauses short. The first caption must be `IN THIS TOWN,`.
+Use a whole number of seconds, at least 60. Start at zero, increase cue times strictly and finish speaking before the end. The first caption must be `IN THIS TOWN,`. Check the gaps between lines with `studio.cmd src/check.py ID --audio`. For a quick read, start with 0.25 to 0.45 seconds between takes. Reserve longer holds for an action or reveal. Move the matching shots and sound cues with the lines.
 
 ## `src/productions/scores.py`
 
@@ -39,6 +39,8 @@ def build_scores():
 ## `src/productions/<module_name>.py`
 
 Use this framing setup to check the rig, then direct the approved beats with your own sets, blocking, camera moves, expressions and timing. Replace the six colors with local hex values. Do not ship a framing test as a video.
+
+Keep arms solid from shoulder to flat end. Pose the whole arm to point or reach. For a tight insert, use `from avatars import block_arm_closeup` and `block_arm_closeup(stage, contact, palette, scale=0.5)` with an `Avatar` palette and a `transform` at the prop. The sleeve extends along local -Y. Keep the block clear of text. Never add fingers or thumbs.
 
 ```python
 from math import sin

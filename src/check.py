@@ -40,6 +40,7 @@ def check_audio(ep, labels):
     if [label for _, _, label in cues] != labels:
         raise ValueError('Captions differ from the script. Regenerate audio.')
     index = 0
+    total_gap = longest_gap = 0.
     for i, (start, text) in enumerate(ep.script):
         end = ep.duration if i + 1 == len(ep.script) else ep.script[i + 1][0]
         previous = start
@@ -49,6 +50,10 @@ def check_audio(ep, labels):
                 raise ValueError(f'Mistimed caption {label}: {a} to {b}s')
             previous = b
             index += 1
+        if i + 1 < len(ep.script):
+            gap = end - previous
+            total_gap += gap
+            longest_gap = max(longest_gap, gap)
     for name, channels in [('narration', 1), ('clean', 2), ('mix', 2)]:
         with sf.SoundFile(folder / f'{name}.wav') as wav:
             if (wav.samplerate, wav.channels, len(wav)) != (RATE, channels, RATE * ep.duration):
@@ -61,6 +66,7 @@ def check_audio(ep, labels):
                 peak = max(peak, level)
             if peak < .005:
                 raise ValueError(f'{name}: silent track')
+    return total_gap, longest_gap
 
 
 if __name__ == '__main__':
@@ -72,8 +78,9 @@ if __name__ == '__main__':
     try:
         labels, count = check_script(ep)
         if args.audio:
-            check_audio(ep, labels)
+            total, longest = check_audio(ep, labels)
     except (ValueError, OSError, sf.LibsndfileError) as error:
         parser.error(str(error))
     print(f'PASS {ep.id}: {ep.voice}, {count} words, {count*60/ep.duration:.0f} WPM, '
-          f'{len(labels)} captions' + (', timing and 3 WAVs' if args.audio else ''))
+          f'{len(labels)} captions' + (f', timing and 3 WAVs, gaps between lines: '
+                                     f'{total:.2f}s total, {longest:.2f}s longest' if args.audio else ''))
