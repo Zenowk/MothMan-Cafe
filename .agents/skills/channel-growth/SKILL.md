@@ -1,25 +1,24 @@
 ---
 name: channel-growth
-description: Run FIRST before pitching or scripting to audit existing channels or research viral niche benchmarks, extract winning hook formulas, generate 3-5 spoken and muted visual hooks, and recommend matching music and atmospheric sounds with cut strategy. Also run before upload to build TikTok, Instagram Reels, and YouTube Shorts descriptions, hashtags, and CTAs.
+description: Three-stage viral growth skill: (A1) run FIRST before pitching to run channel_metrics.py, lock hooks, and recommend sounds/music; (A2) run after scripting and before audio.py to benchmark the drafted script against real viral TikTok/Shorts/Reels videos and tighten weak hooks or pacing; (B) run before upload for platform descriptions, tags, and chapter notes.
 ---
 
-# Channel Growth, Hooks, Sounds, and Descriptions
+# Channel Growth, Hooks, Viral Script Audit, and Descriptions
 
-Run this skill at **two clear stages**:
-- **Stage A (Pre-production, FIRST step before pitching or scripting):** Audit local creator channels (or benchmark 3-5 top viral shorts in the target niche if starting fresh), lock the winning hook formula, deliver 3-5 spoken + muted visual hooks, and recommend specific music/sound choices before `media-researcher` drafts story pitches.
-- **Stage B (Post-production, before upload):** Refresh cross-platform upload packages (`TikTok`, `Instagram Reels`, `YouTube Shorts`) matching `review/<slug>/tiktok-upload.txt`.
+Run this single skill at **three clear checkpoints** without inflating agent context:
+- **Stage A1 (Pre-Pitch, FIRST step before researching/scripting):** Run `src/channel_metrics.py report`, lock one Semantic ID lane, identify any `>=3x` median hit streaks or `20-30` upload switch triggers, deliver 3-5 spoken + muted visual hooks, and recommend 3 matching music/sound directions before `media-researcher` drafts story pitches.
+- **Stage A2 (Pre-Audio Viral Script Audit, run AFTER scripting and BEFORE `audio.py`):** Benchmark the finished script against 3-5 real viral short-form videos across TikTok, YouTube Shorts, and Instagram Reels, score it on 5 viral retention checkpoints, and return surgical line rewrites while audio synthesis has not started yet.
+- **Stage B (Post-Render Upload Package, before posting):** Build tailored platform upload packages (`TikTok`, `Instagram Reels`, `YouTube Shorts`, `YouTube Long-Form`) matching `review/<slug>/tiktok-upload.txt`.
 
-Keep channel handles, account metrics, and private analytics strictly local inside `studio/Roblox Studio/Channel-Profile.md` and `work/channel-profile.json`.
+Keep channel handles, account metrics, viral benchmark caches, and private analytics strictly local inside `studio/Roblox Studio/` and `work/channel-profile.json`.
 
-## Stage A: Pre-production research (run FIRST)
+## Stage A1: Pre-pitch research (run FIRST)
 
 ### 1. Load or benchmark creator/niche profile
 
 1. Read `studio/Roblox Studio/Channel-Profile.md` and `work/channel-profile.json` first if they exist.
 2. **If the creator already has channels** and neither file exists (or a refresh is requested): copy `templates/channel-profile.md` to `studio/Roblox Studio/Channel-Profile.md`, inspect the creator's TikTok, Instagram, and YouTube links once via browser/web research (never bypass login walls or CAPTCHAs), and log handles, baseline metrics, brand style, recent top/weak posts, and quick cross-platform consistency fixes.
 3. **If starting a brand-new channel or testing a new genre** with no accounts yet: research 3-5 public viral short-form videos in the target niche and extract their opening hooks, pacing rhythm, comment CTAs, and recurring music/sound textures into a local research summary (`studio/Roblox Studio/research/`).
-
-## 2. Diagnose winning patterns and gaps
 
 ## 2. Diagnose winning patterns, baselines, and monetization readiness
 
@@ -63,11 +62,24 @@ Channel / Niche Brief:
 
 Pass the approved hooks, mood/BPM, and cut plan directly into `.agents/skills/media-researcher/SKILL.md`.
 
+## Stage A2: Pre-audio viral script benchmark audit
+
+Run this checkpoint **after** drafting the script and **before** running `studio.cmd src/audio.py ID` or building 3D scenes so weak hooks or flat middles get fixed in 30 seconds at zero audio/render cost.
+
+1. **Load or refresh cross-platform viral benchmarks:** Read `studio/Roblox Studio/research/viral-benchmarks.md` first if it already covers this niche and is fresh (`<= 30` days old). Otherwise inspect 3-5 public viral short-form videos across **TikTok, YouTube Shorts, and Instagram Reels** (never bypass login walls or CAPTCHAs) and cache their opening `0-3s` hook shapes, pacing cadences, twist structures, and top comment triggers into `studio/Roblox Studio/research/viral-benchmarks.md` for future scripts.
+2. **Score the drafted script against those real viral benchmarks:**
+   - **0-3s Spoken Hook Punch (`PASS` / `WEAK`):** Immediate curiosity gap, strange rule, or physical threat in under 14 words with zero slow backstory setup.
+   - **Frame-1 (`0.0s`) Muted Visual Hook (`PASS` / `WEAK`):** Opening cue forces an unmistakable strange or tense visual above the bottom caption bar with sound off.
+   - **10-15s Escalation Resets (`PASS` / `WEAK`):** Stakes and physical actions step up every `10-15s` with zero flat explanation stretches.
+   - **Payoff & Rewatch Loop (`PASS` / `WEAK`):** Final twist re-frames an earlier visible clue so viewers rewatch or inspect earlier cues.
+   - **Comment & Share Pull (`PASS` / `WEAK`):** Ending or rule naturally sparks viewer debate or "what would you do?" replies.
+3. **Token-efficient output:** Return a compact **5-row Viral Scorecard** plus **Surgical Line Rewrites** (rewriting only weak opening, sagging middle, or flat ending lines while keeping `media-researcher`'s Story Clarity Audit intact) before the creator approves the script for `src/audio.py`.
+
 ## Stage B: Post-production upload package
 
 ## 5. Build the per-platform upload package
 
-For any finished cut (and compatible with `review/<slug>/tiktok-upload.txt`), generate three distinct upload packages rather than copying one block everywhere:
+For any finished cut (and compatible with `review/<slug>/tiktok-upload.txt`), generate four platform-specific upload packages rather than copying one block everywhere:
 
 | Platform | Required fields | Guidelines |
 | --- | --- | --- |

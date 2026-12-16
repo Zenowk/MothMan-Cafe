@@ -104,8 +104,8 @@ All AI agent skills live in `.agents/skills/` and load automatically in compatib
 
 | Phase | Bundled skill(s) | Purpose & key tool |
 | --- | --- | --- |
-| **0. Hooks, niche math & sounds** | `channel-growth` | **Run first.** Runs `src/channel_metrics.py report`, keeps one Semantic ID lane, generates 3-5 spoken + muted hooks, and recommends 3 music/sound directions + cut choices before scripting. |
-| **1. Story research & cold read** | `media-researcher`, `unslop` | Researches genre mechanics, writes 5 original pitches (`work/pitch-options.json`), runs the 5-point Story Clarity Audit + cold read, and removes AI prose filler. |
+| **0. Hooks, niche math & sounds** | `channel-growth` *(Stage A1)* | **Run first.** Runs `src/channel_metrics.py report`, keeps one Semantic ID lane, generates 3-5 spoken + muted hooks, and recommends 3 music/sound directions + cut choices before scripting. |
+| **1. Story pitches, clarity & viral check** | `media-researcher`, `channel-growth` *(Stage A2)*, `unslop` | Researches genre mechanics, writes 5 original pitches (`work/pitch-options.json`), runs the Story Clarity Audit + cold read, and benchmarks the drafted script against real viral TikTok/Shorts/Reels (`Stage A2`) before `audio.py`. |
 | **2. Creating & reusing monsters** | `creature-foundry`, `roblox-rigging` | Checks local Monster Vault (`studio.cmd src/monsters.py list`) first; bans bare stick-block monsters; routes new creatures through 2D concept approval -> Roblox Studio free generators (`generate_avatar`, `generate_mesh`) or optional Blender MCP (`src/blender_mcp.py`) or Creator Store -> `Rig.inspect()`. |
 | **3. Directing, style & retention** | `directing-craft`, `lowpoly-analog-horror`, `roblox-studio-engine` *(opt-in)* | Enforces the Frame-1 (`0.0s`) muted hook gate (`frame1-hook.png`), 10-15s beat resets, dual `9:16` / `16:9` framing, PS1/VHS shaders (`src/lowpoly.py`), or opt-in Roblox Studio `StudioMCP` capture. |
 | **4. Animation & Motion QA** | `animation-craft`, `creature-animation`, `animation-library`, `motion-reference-researcher`, `animation-qa` | Composes layered 30 fps clips (`src/motion.py`, `src/roblox_motion.luau`), choreographs non-human crawls/climbs, studies reference mechanics, and runs automated defect detection via `studio.cmd src/motion_qa.py`. |
@@ -213,7 +213,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 
 | Skill | Purpose |
 | --- | --- |
-| `.agents/skills/channel-growth/` | **First step:** `channel_metrics.py` median/3x-hit/streak audit, Semantic ID lane check, 3-5 spoken + muted hooks, 3 sound/music recommendations, and Stage B upload packages (TikTok `61s+`, IG, YT Shorts & `8+ min` Long-Form). |
+| `.agents/skills/channel-growth/` | Three-stage growth skill (kept in one skill to save agent context): **(A1)** `channel_metrics.py` median/3x-hit/streak audit + hooks + 3 sound recommendations, **(A2)** pre-audio viral script benchmark against TikTok/Shorts/Reels, and **(B)** platform upload packages. |
 | `.agents/skills/media-researcher/` | Researches genre mechanics, writes 5 original pitches aligned with the chosen hook/sound brief, and runs the 5-point Story Clarity Audit + cold read. |
 | `.agents/skills/creature-foundry/` | Sources and generates 3D monsters via local Monster Vault (`src/monsters.py`), 2D concept sheets, Roblox Studio free generators (`generate_avatar` / `generate_mesh`), Creator Store assets, or optional Blender MCP. |
 | `.agents/skills/lowpoly-analog-horror/` | Guides PS1 low-poly and VHS/CRT analog horror builds (`style='lowpoly'` / `'analog'`) using `src/lowpoly.py` and retro shaders. |
@@ -291,15 +291,15 @@ Open this repository in any coding agent workspace (OMP, Codex CLI, Claude Code,
 
 1. **Pre-production: audit metrics, viral hooks, and music/sounds FIRST (`channel-growth`)**
 
-   > Read AGENTS.md and follow .agents/skills/channel-growth/SKILL.md Stage A first before any story research or scripting. Run `studio.cmd src/channel_metrics.py report` (or benchmark 3-5 viral shorts in `<genre/style>`), keep the channel inside one Semantic ID lane, check whether an active 3x-hit streak applies, and output: (1) winning format & hook structure, (2) 3-5 distinct 0-3s spoken + Frame-1 muted hook options + cover headlines, and (3) 3 music/sound recommendations with TikTok/Reels search keywords, target mood/BPM, volume mix, and TikTok vs. Scored/YouTube cut guidance. Stop for my selection.
+   > Read AGENTS.md and follow .agents/skills/channel-growth/SKILL.md Stage A1 first before any story research or scripting. Run `studio.cmd src/channel_metrics.py report` (or benchmark 3-5 viral shorts in `<genre/style>`), keep the channel inside one Semantic ID lane, check whether an active 3x-hit streak applies, and output: (1) winning format & hook structure, (2) 3-5 distinct 0-3s spoken + Frame-1 muted hook options + cover headlines, and (3) 3 music/sound recommendations with TikTok/Reels search keywords, target mood/BPM, volume mix, and TikTok vs. Scored/YouTube cut guidance. Stop for my selection.
 
 2. **Research and pitch 5 original stories (`media-researcher`)**
 
    > Follow .agents/skills/media-researcher/SKILL.md using my selected hook, streak format, and sound brief from channel-growth. Research `<genre or mix>` and pitch at least five distinct original `65-90s` stories built around that sound mood and hook shape. For each pitch include title, hook, one-sentence rule, four visual beats (spaced every 10-15s), planted payoff, anthology/sequel fit, and music cue direction. Save notes locally, recommend one, and stop for my selection.
 
-3. **Write and validate the script (`check.py` + cold read)**
+3. **Write, viral-benchmark, and validate the script (`channel-growth` Stage A2 + `check.py`)**
 
-   > Turn my selection into a self-contained `65-90s` script paced for the recommended sound vibe (`In this town,` at 0.00s for `style='roblox'`, or a cold tape/broadcast opener for `lowpoly`/`analog`). Pass the 5-point Story Clarity Audit and an independent cold-read test on the narration alone, register the episode locally, run `studio.cmd src/check.py ID` to confirm `61s+` TikTok eligibility and 10-15s beat pacing, save the private episode note, and stop for my script approval.
+   > Turn my selection into a self-contained `65-90s` script paced for the recommended sound vibe (`In this town,` at 0.00s for `style='roblox'`, or a cold tape/broadcast opener for `lowpoly`/`analog`). Run `.agents/skills/channel-growth/SKILL.md` Stage A2 to score it against 3-5 real viral TikTok/Shorts/Reels examples (returning surgical hook/twist rewrites if weak), pass the 5-point Story Clarity Audit and an independent cold read, register the episode locally, run `studio.cmd src/check.py ID` to confirm `61s+` TikTok eligibility and 10-15s beat pacing, save the private note, and stop for my script approval.
 
 4. **Source, generate, and bank 3D monsters (`creature-foundry` + `src/monsters.py`)**
 
