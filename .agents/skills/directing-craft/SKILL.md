@@ -1,0 +1,58 @@
+---
+name: directing-craft
+description: Vertical 9:16 directing, camera framing, staging by mood, blocky-character acting, and pre-render visual QA distilled from viral short-form story measurements. Use when planning shots, building scenes, or inspecting storyboards in either the default OpenGL renderer or the optional Roblox Studio engine.
+---
+
+# Directing Craft for Vertical Story Shorts
+
+Distilled from frame-by-frame measurements of viral "In this town, ..." Roblox shorts and classic film grammar (`laSenu/roblox-in-this-town`, MIT). Apply these rules on every episode regardless of renderer.
+
+## 1. The viral baseline (measured tendencies)
+
+- **Hook within 1.5s:** Frame one clear, well-lit character at medium distance (head ~10-15% of frame height) with the town rule visible immediately, even muted. Never open on an empty location, dark muddy shot, tiny distant dots, or foliage blocking the lens.
+- **Places, not random backgrounds:** Keep 49-83% of cuts inside 2-4 core locations revisited from new angles rather than spawning a fresh location every sentence.
+- **Give every location life and a landmark:** Give rooms a recognizable anchor (window lock, porch fixture, bedside lamp, counter) and visually change the room state when the story returns.
+- **One visible change per sentence:** Target median shot length `1.4-2.6s`. Never hold an identical dead frame longer than 3s unless deliberate stillness is the horror beat.
+
+## 2. Shot sizes and 9:16 vertical framing
+
+Keep important faces, props, and object inserts inside the mobile safe box (`x: 120-900 px`, `y: 240-1260 px` at `1080x1920`), clear of the bottom captions and right-edge UI buttons.
+
+| Shot size | Use when | Target share |
+| --- | --- | --- |
+| **Wide / Full** | Establishing a new place within 2s, full-body action, comedy | 45-55% |
+| **Medium** | Default storytelling, two-shots (2+ characters when scene allows) | 30-40% |
+| **Medium Close / Close-Up** | Key emotion, realization, shock, twist punchline (hold `<= 1.5s`, avoid two CUs in a row) | 10-15% |
+| **Object Insert** | Any prop the viewer must notice or read (phone text, sign, lock, crate, clock) | 5-10% |
+
+- **Avoid narrow-lens monotony:** Do not frame an entire video as single-character eye-level close-ups. Use raised "player camera" wide angles looking slightly down for room geography, then save tight close-ups for real turns.
+- **3/4 staging for flat 2D faces:** Pure 90-degree profiles hide flat facial decals. Turn speakers/reactors roughly 35-45 degrees toward the lens so both eyes read.
+- **Two-shots and groups:** Put two facing characters roughly 2.5-3 units apart at a readable three-quarter angle. Keep groups open toward the lens in a U-shape, never backs to the camera.
+
+## 3. Cuts, eyelines, and camera moves
+
+- **30-degree / 1.5x rule:** Two consecutive shots of the same subject must differ by at least 30 degrees or change scale by at least 1.5x (`1.6x+` for same-axis punch-ins) so cuts never feel like accidental jumps.
+- **Cut on action and spoken words:** Land new pictures 0-3 frames early on the naming noun or stressed verb. Cut during a turn or door swing, not before it starts.
+- **Respect punchline holds:** After a major horror twist or punchline, hold at least `0.8-1.5s` (`>= 24-30 frames`) so viewers absorb the visual before cutting away.
+- **Smooth eased motion only:** Ease camera moves in and out (`smoothstep`), never linear keyframes. Avoid mid-speed pure rotations that strobe without motion blur; prefer translating toward/past the subject or cutting cleanly.
+- **Interior line-of-sight discipline:** Never place the camera behind a wall, tree crown, door leaf, or shoulder. Keep minimum clearance from heads (`>= 2.5` units) and props.
+
+## 4. Directing toolbox by mood
+
+Never add unscripted plot events, dialogue, or characters. Put creativity into **how each sentence reads visually**:
+
+- **Eerie / Horror:**
+  - Sudden stillness (everyone freezes at once), drop room tone, hold slightly longer on purpose.
+  - Show only part of the threat first (eyes under bed frame, silhouette behind cracked door, pink slippers down a dark hall, shadow before the face).
+  - Uncanny repetition (identical doubles, unblinking wide stares, motionless smiles stretched too wide).
+  - One practical light source (porch bulb, bedside lamp, phone glow) carving contrast out of night.
+- **Mysterious:** Show bystanders reacting before showing the object; place a single wrong detail in an otherwise normal room; use pull-back reveals to expose what was above/behind the hero.
+- **Exciting:** Motivated push-ins (20-35% tighter over 2-4s) into decisions, visible countdowns/clocks, brief decaying camera impact shake (`0.3-0.6s`).
+- **Warm:** Golden practical lighting, slower eased moves, small physical gestures (shoulder hand, wave, shared table).
+
+## 5. Block-character acting and phone legibility
+
+- **Readable silhouettes:** Lift solid block arms away from torsos so limbs never melt into the shirt block in front view. Lean torsos `5-15 deg` along intent (forward = focus/threat, back = shock) and tilt heads `10-20 deg`. Keep moving holds (`1-3 deg` drift) instead of frozen statues on tense beats.
+- **Value separation:** Contrast character luminance against the wall behind them (`>= 1.3:1` difference). Use cool moonlight/rim separation on dark coats and dark fur so coal-black silhouettes stay sharp on phone screens.
+- **Grade for small phones, not bright desktop monitors:** Keep night interiors readable (`mean luma >= 0.15`, key faces `>= 0.35`) with practical lamps/bounce light, while limiting oversaturated neon hues that clip shadows.
+- **Storyboard inspection checklist:** Before rendering full video, check every panel for wall obstructions, hidden faces, overlapping caption bars on chins/phone text, and unintended solid-block pose intersections.

@@ -12,6 +12,12 @@
 !/.agents/skills/
 !/.agents/skills/media-researcher/
 !/.agents/skills/media-researcher/SKILL.md
+!/.agents/skills/directing-craft/
+!/.agents/skills/directing-craft/SKILL.md
+!/.agents/skills/directing-craft/LICENSE
+!/.agents/skills/roblox-studio-engine/
+!/.agents/skills/roblox-studio-engine/SKILL.md
+!/.agents/skills/roblox-studio-engine/LICENSE
 !/.agents/skills/impeccable/
 !/.agents/skills/impeccable/agents/
 !/.agents/skills/impeccable/reference/
@@ -47,6 +53,8 @@
 !/src/publish.py
 !/src/render.py
 !/src/review_app.py
+!/src/roblox_studio_mcp.cmd
+!/src/roblox_studio_mcp.py
 !/src/soundtrack.py
 !/src/stage.py
 !/src/stories.py

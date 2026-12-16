@@ -86,6 +86,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | `src/narration.py`, `src/audio.py`, `src/soundtrack.py` | Cached local Kokoro (`classic` and `adam`) speech synthesis, foley mixer, and animated caption timing (`captions.json`) |
 | `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py` | Pre-render validation, 20-panel storyboards, H.264 vertical MP4 encoding, and clean `1080x1920` cover generation |
 | `src/stories.py`, `src/publish.py`, `src/review_app.py` | Private `src/productions/` loader, SHA-256 review/publish manifests, `published-videos/` storage cleanup, localhost review UI, `--inbox`, and Prompt Creator |
+| `src/roblox_studio_mcp.cmd`, `src/roblox_studio_mcp.py` | Optional Windows launcher, diagnostics (`--check`), and config writer for Roblox Studio's built-in `StudioMCP` |
 | `AGENTS.md`, `templates/`, `.agents/skills/` | Shared workspace rules, episode/production templates, and reusable skills for AI agents |
 
 ### Bundled AI agent skills
@@ -93,6 +94,8 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | Skill | License & Purpose |
 | --- | --- |
 | `.agents/skills/media-researcher/` | Researches horror/progression mechanics, runs the 5-point Story Clarity Audit, and runs a cold-read test before synthesis or 3D work. |
+| `.agents/skills/directing-craft/` | MIT (`laSenu/roblox-in-this-town`) vertical 9:16 directing, 1.5s hook rules, shot sizes, staging by mood, and lighting QA for either engine. |
+| `.agents/skills/roblox-studio-engine/` | MIT (`laSenu/roblox-in-this-town`) strictly opt-in alternate pipeline using live Roblox Studio over `StudioMCP`. |
 | `.agents/skills/impeccable/` | Apache-2.0 UI craft, Operate-mode layout, contrast, progressive disclosure, and anti-slop review checks. |
 | `.agents/skills/ui-ux-pro-max/` | MIT offline Python design-system and UX search tool (`studio.cmd .agents/skills/ui-ux-pro-max/scripts/search.py`). |
 
@@ -106,7 +109,15 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 
 ## Tools and AI workflow
 
-- The local runtime uses Python 3.12 installed automatically by portable `uv` through `studio.cmd`, OpenGL 3.3 (`moderngl`), `Pillow`, `numpy`, `scipy`, `soundfile`, `imageio-ffmpeg`, Kokoro ONNX (`classic` at 1.3x and `adam` at 1.0x using `am_adam`), and an optional local Obsidian vault.
+- The default runtime uses Python 3.12 installed automatically by portable `uv` through `studio.cmd`, OpenGL 3.3 (`moderngl`), `Pillow`, `numpy`, `scipy`, `soundfile`, `imageio-ffmpeg`, Kokoro ONNX (`classic` at 1.3x and `adam` at 1.0x using `am_adam`), and an optional local Obsidian vault.
+- **Optional Roblox Studio MCP engine:** If you prefer real Roblox Studio maps, R6 rigs, and Creator Store lighting over the fast headless OpenGL renderer (trading ~16-20s GPU renders for ~15-35 minute uncovered Studio viewport captures), install Roblox Studio, turn on **Assistant > ... > Manage MCP Servers > Enable Studio as MCP Server**, set `StarterPlayer.AvatarJointUpgrade = Disabled` in your `.rbxl` place, and verify with:
+
+  ```bat
+  studio.cmd src/roblox_studio_mcp.py --check
+  studio.cmd src/roblox_studio_mcp.py --print-config
+  ```
+
+  See [.agents/skills/roblox-studio-engine/SKILL.md](.agents/skills/roblox-studio-engine/SKILL.md) before running an episode in Roblox Studio.
 - Our studio drives builds with **OMP**, **Astra**, and **Neon** alongside Codex and Antigravity. The repository stays harness-agnostic and model-agnostic so any AI coding agent or human developer can operate it through `AGENTS.md`, `.agents/skills/`, `templates/`, and `studio.cmd`.
 
 ## Optional script handoff

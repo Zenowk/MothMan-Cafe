@@ -12,6 +12,7 @@ This repository is usable with any AI coding harness or model. In our studio wor
    Keep all scenes, characters, scores, scripts, prompts containing story details, research, vault notes, status, backups and outputs local. Never force-add ignored files, clean ignored paths or push private history. Only general-purpose tools, reusable prompts and blank templates belong in Git. Review file contents, not just names, before committing.
 8. Keep all scripts and docs free of AI filler prose (straight quotes, no em or en dashes, active verbs, concrete mechanisms).
 9. Follow `.agents/skills/media-researcher/SKILL.md` as the standard for every new episode or redo (standalone or series): start with live online media research saved in `studio/Roblox Studio/research/`, pass the 5-point Story Clarity Audit and an independent cold-read test on the script alone, and verify clear cause-and-effect logic before running audio synthesis or writing 3D scene code.
+10. Apply `.agents/skills/directing-craft/SKILL.md` for hooks, shot sizing, camera discipline, mood staging, and lighting contrast on every cut. Keep the headless OpenGL renderer (`src/stage.py`) as the default engine; use `.agents/skills/roblox-studio-engine/SKILL.md` and `src/roblox_studio_mcp.py` only when the creator explicitly opts into rendering in Roblox Studio.
 
 ## Who does what
 
