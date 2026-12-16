@@ -1,8 +1,8 @@
-# Short-Form & Long-Form 3D Story Video Toolkit
+# Short-Form & Long-Form 3D Horror Story Video Toolkit
 
-Create vertical **9:16** shorts (`1080x1920`, `65-90s` for TikTok Creator Rewards, YouTube Shorts, and Instagram Reels) and **16:9** YouTube Long-Form anthologies (`1920x1080`, `8-10+ min` with chapter cards and auto-timestamps) from the exact same 3D scenes, using local GPU rendering, offline voice synthesis, animated punch captions, cover thumbnails, music, and sound effects.
+Built primarily for **horror storytelling out of the box** (Roblox-style rule horror and PS1/low-poly VHS analog horror), this modular toolkit renders vertical **9:16** shorts (`1080x1920`, `65-90s` for TikTok Creator Rewards, YouTube Shorts, and Instagram Reels) and **16:9** YouTube Long-Form anthologies (`1920x1080`, `8-10+ min` with chapter cards and auto-timestamps) from the exact same 3D scenes, using local GPU rendering, offline voice synthesis, animated punch captions, cover thumbnails, music, and sound effects.
 
-No Roblox Studio, Blender, cloud rendering, or paid voice service is required to start. Both **Roblox Studio MCP** and **Blender MCP** are supported as optional 3D workflows.
+No Roblox Studio, Blender, cloud rendering, or paid voice service is required to start. Both **Roblox Studio MCP** and **Blender MCP** are supported as optional 3D workflows, and horror-specific modules can be removed in minutes if you adapt the engine for comedy, fantasy, sci-fi, LitRPG, or anime/manga recaps (see [Adapting this toolkit for another niche](#adapting-this-toolkit-for-another-niche-what-to-keep-vs-remove)).
 
 ## What this toolkit does (and why it exists)
 
@@ -226,6 +226,30 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 - `STATUS.md`: Auto-updated episode status table and manual session handoff notes.
 - `work/`: Cached TTS takes (`voice-cache/`), mixed WAV stems, `captions.json`, `monsters/catalog.json`, `channel-profile.json`, `review-notes/`, `pitch-options.json`, and reversible `scrapped/` archives.
 - `review/`, `ready-to-publish/`, and `published-videos/`: Rendered `TikTok.mp4`, `Scored.mp4`, `YouTube.mp4`, `frame1-hook.png`, `storyboard.jpg`, `thumbnail.png`, `thumbnail-youtube.png`, `youtube-chapters.txt`, `manifest.json`, and `tiktok-upload.txt`.
+
+## Adapting this toolkit for another niche (what to keep vs. remove)
+
+Out of the box, the defaults, prompt recipes, shaders, and voice pacing target **horror storytelling** (creatures, town rules, low-poly VHS dread). Because the horror add-ons are decoupled from the core OpenGL/audio pipeline, you can trim or swap pieces cleanly without breaking `render.py`, `audio.py`, `publish.py`, or `review_app.py`:
+
+### Safe-to-remove horror & optional files
+
+| If your channel does not need... | Safely delete these files/folders | Notes |
+| --- | --- | --- |
+| **Monsters / non-human creatures** | `.agents/skills/creature-foundry/`, `.agents/skills/creature-animation/`, `src/monsters.py`, `templates/monster.md` | No core Python module imports `monsters.py`; or keep `monsters.py` and repurpose it for recurring pets, mechs, or NPC casts. |
+| **PS1 / VHS analog horror visuals** | `.agents/skills/lowpoly-analog-horror/`, `src/lowpoly.py` | Delete if you only render clean stylized scenes (`style='roblox'` in `src/stage.py`). |
+| **Roblox Studio MCP pipeline** | `.agents/skills/roblox-studio-engine/`, `.agents/skills/roblox-rigging/`, `src/roblox_studio_mcp.py`, `src/roblox_studio_mcp.cmd`, `src/roblox_motion.luau` | Delete if you render exclusively in the default headless OpenGL engine (`src/stage.py`). |
+| **Blender MCP modeling helper** | `src/blender_mcp.py` | Delete if you do not use Blender. |
+| **Review App UI design skills** | `.agents/skills/impeccable/`, `.agents/skills/ui-ux-pro-max/` | Maintainer-only UI skills for modifying `src/review_app.py`; deleting them never affects video production. |
+
+### 3 quick tweaks for non-horror genres
+
+1. **Change or relax the `"In this town,"` hook rule:** By default, `style='roblox'` validates that scripts open with `"In this town,"` at `0.00s`. To use another opening hook (such as comedy, LitRPG, or anime/manhwa recaps), pass `require_town_hook=False` in `src/check.py` and `src/render.py`, and remove or adjust the `IN THIS TOWN,` caption check in `src/editor.py`.
+2. **Update niche instructions:** Adjust `AGENTS.md` Rules 11-12 and `.agents/skills/channel-growth/SKILL.md` / `media-researcher/SKILL.md` to reflect your genre's Semantic ID lane, hooks, and music mood.
+3. **Sync `.gitignore`:** If you delete any optional tracked files in your own fork, remove their corresponding `!` allowlist lines in `.gitignore`.
+
+### Core files to keep (works for any niche)
+
+Keep `studio.cmd`, `Open-Review-App.cmd`, `bootstrap.ps1`, `requirements.txt`, `assets/font/`, `templates/episode.md`, `templates/production.md`, `templates/channel-profile.md`, the core engine (`src/stage.py`, `src/shaders/`, `src/avatars.py`, `src/faces.py`, `src/motion.py`, `src/motion_qa.py`, `src/narration.py`, `src/audio.py`, `src/soundtrack.py`, `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py`, `src/compile_longform.py`, `src/channel_metrics.py`, `src/stories.py`, `src/publish.py`, `src/review_app.py`, `src/typography.py`), and the core skills (`channel-growth`, `media-researcher`, `directing-craft`, `animation-craft`, `animation-library`, `motion-reference-researcher`, `animation-qa`).
 
 ## Quick start
 
