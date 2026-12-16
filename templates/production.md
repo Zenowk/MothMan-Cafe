@@ -1,6 +1,6 @@
 # Private production template
 
-Copy `templates/episode.md` to `studio/Roblox Studio/episodes/<slug>.md`. Fill it in there, not in Git. Use a short unique lowercase ID with hyphens, a file-safe title with hyphens instead of spaces, and a valid Python module name with underscores. For a standalone, use `part=None` in Python and `part: null` in the note. For a series, use `part=N`, `type: series`, and append `-Part-N` only to the folder and note slug, not the base title.
+Copy `templates/episode.md` to `studio/Roblox Studio/episodes/<slug>.md`. Fill it in there, not in Git. Use a short unique lowercase ID with hyphens, a file-safe title with hyphens instead of spaces, and a valid lowercase JS filename with underscores. For a standalone, use `part=None` in Python and `part: null` in the note. For a series, use `part=N`, `type: series`, and append `-Part-N` only to the folder and note slug, not the base title.
 
 Create `src/productions/` on first use. The following are **file templates**, not an included story. Substitute your private values for all angle brackets. If either registry already exists, add only the new entry to the returned dictionary; never replace the other entries.
 
@@ -17,13 +17,14 @@ def episodes():
                 (0, 'In this town, <rule>'),
                 # Add all approved (start_seconds, spoken_text) cues in order.
             ],
-            scene_module='productions.<module_name>', sound_key='<id>',
+            scene_module='src/productions/<scene_name>.js', sound_key='<id>',
             voice='classic',  # Natural Kokoro Adam take played at 1.3x.
+            style='roblox',   # 'roblox', 'lowpoly', or 'analog'
         ),
     }
 ```
 
-Use a whole number of seconds, at least 60. Start at zero, increase cue times strictly and finish speaking before the end. The first caption must be `IN THIS TOWN,`. Check the gaps between lines with `studio.cmd src/check.py ID --audio`. For a quick read, start with 0.25 to 0.45 seconds between takes. Reserve longer holds for an action or reveal. Move the matching shots and sound cues with the lines.
+Use a whole number of seconds, at least 61 for TikTok Creator Rewards eligibility. Start at zero, increase cue times strictly, and finish speaking before the end. Check pacing and gaps with `studio.cmd src/check.py ID --audio`.
 
 ## `src/productions/scores.py`
 
@@ -34,37 +35,61 @@ def build_scores():
     return {'<id>': standard_score()}
 ```
 
-`standard_score()` synthesizes an instrumental bed. For synchronized effects pass a local function as `standard_score(foley=your_function)`. It receives `(bus, rng)` and adds samples in place to a 48 kHz stereo float array, with time on the first axis. Keep custom melodies, effect timing and scene imports private. The mixer produces one cut with music and one without.
+`standard_score()` synthesizes an instrumental bed. For synchronized effects pass a local function as `standard_score(foley=your_function)`. It receives `(bus, rng)` and adds samples in place to a 48 kHz stereo float array, with time on the first axis. Keep custom melodies, effect timing, and scene imports private.
 
-## `src/productions/<module_name>.py`
+## `src/productions/<scene_name>.js` (Three.js ES module)
 
-Use this framing setup to check the rig, then direct the approved beats with your own sets, blocking, camera moves, expressions and timing. Replace the six colors with local hex values. Do not ship a framing test as a video.
+Write each episode scene as a plain Three.js ES module exporting `setup(THREE, ctx)` and `direct(t, ctx)`. Zero Node.js or bundler step is required: `src/three_engine/stage_host.html` maps `'three'` and `'three/addons/'` offline and renders deterministically at any timestamp `t`.
 
-Keep arms solid from shoulder to flat end. Pose the whole arm to point or reach. For a tight insert, use `from avatars import block_arm_closeup` and `block_arm_closeup(stage, contact, palette, scale=0.5)` with an `Avatar` palette and a `transform` at the prop. The sleeve extends along local -Y. Keep the block clear of text. Never add fingers or thumbs.
+```javascript
+import { createAvatar, poseAvatar } from '/src/three_engine/avatars.js';
+import { idleBreath, recoilFear } from '/src/three_engine/motion.js';
+import { createRoom, createCrate, loadGLB } from '/src/three_engine/props.js';
 
-```python
-from math import sin
-from avatars import Avatar, Avatars
-from stage import I, transform
+export async function setup(THREE, ctx) {
+  const { scene } = ctx;
+  scene.background = new THREE.Color('#090d18');
+  scene.fog = new THREE.FogExp2('#090d18', 0.04);
 
-rig = Avatars({'lead': Avatar('<skin>', '<shadow>', '<hair>', '<highlight>', '<shirt>', '<trim>')})
+  scene.add(new THREE.HemisphereLight('#7898d4', '#221814', 0.65));
+  const key = new THREE.DirectionalLight('#ffdcb4', 1.4);
+  key.position.set(3.0, 5.0, 4.0);
+  key.castShadow = true;
+  scene.add(key);
 
+  scene.add(createRoom({ width: 9, height: 4.4, depth: 9 }));
 
-def images():
-    return rig.build_faces()
+  const lead = createAvatar({
+    skin: '#f2c8a2',
+    shirt: '#b8242a',
+    pants: '#1d2432',
+    hair: '#221814',
+    hairStyle: 'parted',
+    face: 'neutral',
+  });
+  scene.add(lead.root);
 
+  // Optional: load a rigged .glb monster from work/monsters/
+  // const monster = await loadGLB('/work/monsters/<slug>.glb');
+  // scene.add(monster.scene);
 
-def direct(stage, t):
-    stage.clear()
-    stage.time = t
-    stage.box(I, (0, -.1, 0), (18, .2, 18), '#8797a5')
-    root = transform((0, 0, 0), (0, 6 * sin(t), 0))
-    rig.actor(stage, root, 'lead', mood='smile', blink=t % 3 < .1, arms=(0, 12 * sin(t)))
-    stage.camera((0, 2.25, 0), 3.4 + .15 * sin(t), yaw=5 * sin(.5 * t))
+  ctx.state.lead = lead;
+}
+
+export function direct(t, ctx) {
+  const { camera, state } = ctx;
+  const pose = t < 2.0 ? idleBreath(t, { face: 'neutral' }) : recoilFear(t, 2.0, 0.8);
+  pose.root_pos = [0, 0, -0.5];
+  pose.root_rot = [0, 10, 0];
+  poseAvatar(state.lead, pose);
+
+  camera.position.set(0.3, 1.85, 3.6);
+  camera.lookAt(0, 1.35, -0.5);
+}
 ```
 
-The stage uses X right, Y up, +Z toward the viewer. `images()` returns a texture dictionary; add PIL images for `stage.card`. Use `typography.font` and `typography.lettering` for readable props. `direct(stage, t)` gets absolute seconds and must set a camera every frame. The renderer samples times out of order for previews, so derive poses from time, not the previous frame. Keep important details clear of the caption area. Use `prepare(stage)` only for additional textures generated on the GPU.
+`direct(t, ctx)` receives absolute seconds `t` and must be deterministic (previews sample timestamps out of order, so compute every pose from `t` rather than frame-to-frame mutable state). Keep solid block arms with zero sculpted fingers on character rigs, and keep key subjects clear of the lower caption zone.
 
 ## Handoff
 
-Follow [the render steps](../README.md#from-storyboard-to-review). Save the research, QA, continuity notes and review decision locally. Use the status table to check which cuts exist. Neither rendering nor syncing authorizes publication.
+Save research, QA, continuity notes, and review decisions locally. Neither rendering nor syncing authorizes publication.

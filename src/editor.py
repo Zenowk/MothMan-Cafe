@@ -1,5 +1,4 @@
-"""Timed punch captions and a streaming, bottom-up RGB to MP4 edit."""
-from bisect import bisect_right
+"""Caption cue loader and streaming RGB-to-MP4 FFmpeg encoder for Three.js renders."""
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -7,65 +6,23 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import imageio_ffmpeg
-from PIL import Image, ImageDraw, ImageFont
 import soundfile as sf
 
 from stories import FPS, audio_dir, get_episode, review_dir
 
-FONT = Path(__file__).resolve().parents[1] / 'assets' / 'font' / 'Montserrat.ttf'
 
-
-class Captions:
-    def __init__(self, story):
-        ep = get_episode(story)
-        path = audio_dir(story) / 'captions.json'
-        self.cues = json.loads(path.read_text(encoding='utf-8'))
-        if ep.style == 'roblox' and (not self.cues or self.cues[0][0] != 0 or self.cues[0][2] != 'IN THIS TOWN,'):
-            raise ValueError(f'{path} must open with "IN THIS TOWN," at 0s')
-        self.starts = [start for start, _, _ in self.cues]
-        self.font = ImageFont.truetype(FONT, 90)
-        self.font.set_variation_by_axes([900])
-        self.texture = self.text = None
-
-    def _label(self, text):
-        # Only shrink lines that exceed the title-safe box, never enlarge short words.
-        font = self.font
-        left, top, right, bottom = font.getbbox(text)
-        fit = min(960 / max(1, right - left), 100 / max(1, bottom - top))
-        if fit < 1:
-            font = font.font_variant(size=int(font.size * fit))
-            font.set_variation_by_axes([900])
-            left, top, right, bottom = font.getbbox(text)
-
-        image = Image.new('RGBA', (1024, 128))
-        draw = ImageDraw.Draw(image)
-        x = (1024 - left - right) // 2
-        y = (128 - top - bottom) // 2
-        draw.rectangle((x + left - 14, y + top - 10, x + right + 13, y + bottom + 9), fill='black')
-        draw.text((x, y), text, font=font, fill='white')
-        return image
-
-    def apply(self, stage, t):
-        index = bisect_right(self.starts, t) - 1
-        if index < 0 or t >= self.cues[index][1]:
-            stage.caption = (0., 0.)
-            return
-        start, _, text = self.cues[index]
-        if stage.label is not self.texture or text != self.text:
-            image = self._label(text)
-            stage.label.write(image.tobytes())
-            self.texture, self.text = stage.label, text
-
-        # 90 px Montserrat Black at this texture scale has a ~54 px cap height at 1080p.
-        u = min((t - start) / .15, 1.) - 1.
-        pop = 1. + u * u * (.38 * u + .28)
-        base_scale = .44 if stage.size[0] > stage.size[1] else .79
-        stage.caption = (base_scale * pop, min(1., .92 + 2.4 * (t - start)))
+def load_captions(story: str) -> list:
+    ep = get_episode(story)
+    path = audio_dir(story) / 'captions.json'
+    cues = json.loads(path.read_text(encoding='utf-8'))
+    if ep.style == 'roblox' and (not cues or cues[0][0] != 0 or cues[0][2] != 'IN THIS TOWN,'):
+        raise ValueError(f'{path} must open with "IN THIS TOWN," at 0s')
+    return cues
 
 
 @contextmanager
 def movie(story, width, height, scored=False, aspect='9:16', clean_only=False):
-    """Encode the picture cleanly, defaulting to TikTok.mp4 (9:16) or YouTube.mp4 (16:9)."""
+    """Encode top-down RGB24 frames cleanly into TikTok.mp4 / Scored.mp4 (9:16) or YouTube.mp4 (16:9)."""
     ep = get_episode(story)
     duration = ep.duration
     if duration < 60:
@@ -106,7 +63,7 @@ def movie(story, width, height, scored=False, aspect='9:16', clean_only=False):
         command = [
             *ffmpeg, '-f', 'rawvideo', '-pixel_format', 'rgb24', '-video_size', f'{width}x{height}',
             '-framerate', str(FPS), '-i', 'pipe:0', '-i', str(primary_audio),
-            '-vf', 'vflip,scale=in_range=full:out_range=tv:out_color_matrix=bt709',
+            '-vf', 'scale=in_range=full:out_range=tv:out_color_matrix=bt709',
             '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
             '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
             *mux, str(primary),

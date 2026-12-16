@@ -46,8 +46,17 @@ def _sha256(path: Path) -> str:
 
 
 def _source_files(ep: Episode) -> dict[str, float]:
-    scene = Path('src', *ep.scene_module.split('.')).with_suffix('.py')
-    files = [CATALOG.relative_to(Path.cwd()), scene]
+    raw = ep.scene_module.strip().replace('\\', '/')
+    candidates = [
+        Path(raw),
+        Path('src', raw),
+        Path('src', *raw.split('.')).with_suffix('.js'),
+        Path('src', *raw.split('.')).with_suffix('.py'),
+    ]
+    scene = next((p for p in candidates if p.is_file()), None)
+    files = [CATALOG.relative_to(Path.cwd())]
+    if scene is not None:
+        files.append(scene)
     return {str(p).replace('\\', '/'): p.stat().st_mtime for p in files if p.exists()}
 
 

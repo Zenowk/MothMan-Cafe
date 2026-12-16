@@ -1,8 +1,8 @@
 # Short-Form & Long-Form 3D Horror Story Video Toolkit
 
-Built primarily for **horror storytelling out of the box** (Roblox-style rule horror and PS1/low-poly VHS analog horror), this modular toolkit renders vertical **9:16** shorts (`1080x1920`, `65-90s` for TikTok Creator Rewards, YouTube Shorts, and Instagram Reels) and **16:9** YouTube Long-Form anthologies (`1920x1080`, `8-10+ min` with chapter cards and auto-timestamps) from the exact same 3D scenes, using local GPU rendering, offline voice synthesis, animated punch captions, cover thumbnails, music, and sound effects.
+Built primarily for **horror storytelling out of the box** (Roblox-style rule horror and PS1/low-poly VHS analog horror), this modular toolkit renders vertical **9:16** shorts (`1080x1920`, `65-90s` for TikTok Creator Rewards, YouTube Shorts, and Instagram Reels) and **16:9** YouTube Long-Form anthologies (`1920x1080`, `8-10+ min` with chapter cards and auto-timestamps) from the exact same **Three.js (WebGL2)** 3D scenes, using offline GPU rendering via Playwright + Edge/Chromium, offline voice synthesis, animated punch captions, cover thumbnails, music, and sound effects.
 
-No Roblox Studio, Blender, cloud rendering, or paid voice service is required to start. Both **Roblox Studio MCP** and **Blender MCP** are supported as optional 3D workflows, and horror-specific modules can be removed in minutes if you adapt the engine for comedy, fantasy, sci-fi, LitRPG, or anime/manga recaps (see [Adapting this toolkit for another niche](#adapting-this-toolkit-for-another-niche-what-to-keep-vs-remove)).
+No Node.js, Roblox Studio, Blender, cloud rendering, or paid voice service is required to start. Both **Roblox Studio MCP** and **Blender MCP** are supported as optional 3D workflows, and horror-specific modules can be removed in minutes if you adapt the engine for comedy, fantasy, sci-fi, LitRPG, or anime/manga recaps (see [Adapting this toolkit for another niche](#adapting-this-toolkit-for-another-niche-what-to-keep-vs-remove)).
 
 ## What this toolkit does (and why it exists)
 
@@ -30,7 +30,7 @@ flowchart TD
 0. **Channel growth, median audit & music/sound lookup FIRST (`channel-growth` + `src/channel_metrics.py`):** Before writing a script, check your local channel metrics (`studio.cmd src/channel_metrics.py report`) or benchmark 3-5 viral shorts in one consistent niche lane. Lock **3-5 spoken + muted Frame-1 hooks** and **3 music/sound recommendations** (TikTok/Reels search keywords, mood/BPM, volume mix, and cut choice).
 1. **Pitch, script & retention pacing audit (`media-researcher` + `src/check.py`):** Turn the brief into 5 original pitches inside `work/pitch-options.json`, pick one, pass the 5-point Story Clarity Audit + cold read, register it in private `src/productions/catalog.py` ([templates/production.md](templates/production.md)), and run `studio.cmd src/check.py ID` to verify narration, `61s+` TikTok length, short hook timing, and `10-15s` beat resets.
 2. **Audio synthesis & captions (`src/audio.py`):** Run `studio.cmd src/audio.py ID` to cache local Kokoro ONNX dialogue takes (`work/voice-cache/`), build word-timed `captions.json`, and mix `clean.wav` (voice + SFX for TikTok trending overlays) and `mix.wav` (voice + SFX + original music for YouTube / `Scored.mp4`).
-3. **Create or reuse 3D monsters & rigs (`creature-foundry` + `src/monsters.py`):** Check your local Monster Vault (`studio.cmd src/monsters.py list`) first so recurring creatures load in one second. For new creatures, use procedural/low-poly OpenGL geometry (`src/lowpoly.py`), **Roblox Studio's free native generators** (`generate_avatar` / `generate_mesh` / `segment_mesh`), rigged Creator Store models, or **optional Blender MCP** (`src/blender_mcp.py`).
+3. **Create or reuse 3D monsters & rigs (`creature-foundry` + `src/monsters.py`):** Check your local Monster Vault (`studio.cmd src/monsters.py list`) first so recurring creatures load in one second. For new creatures, load rigged `.glb` models directly into Three.js (`loadGLB` in `src/three_engine/props.js`), use **Roblox Studio's free native generators** (`generate_avatar` / `generate_mesh` / `segment_mesh`), rigged Creator Store models, or **optional Blender MCP** (`src/blender_mcp.py`).
 4. **Inspect Frame-1 muted hook, storyboard & Motion QA (`render.py --preview` + `motion_qa.py`):** Run `studio.cmd src/render.py ID --preview` to generate `frame1-hook.png` and `storyboard.jpg` (featuring the `0.00s` & `1.00s` Muted Scroll-Stop Check at the top). For articulated character or creature actions, run a 2-5s preview through `studio.cmd src/motion_qa.py` and inspect `motion_strip.jpg` before full capture.
 5. **Render native `9:16` + optional `16:9` YouTube cuts & thumbnails:** Run `render.py ID` for `TikTok.mp4` (`1080x1920`, optional `--scored`), pass `--aspect 16:9` for native `YouTube.mp4` (`1920x1080`, zero cropping), and generate both `9:16` and `16:9` covers with `src/thumbnail.py`. Stitch 4-6 episodes into an 8-10+ minute YouTube video with `src/compile_longform.py`.
 6. **Review, approve, post & free local disk space:** Inspect cuts in `Open-Review-App.cmd`, promote via `publish.py approve`, generate platform-tailored captions/titles with `channel-growth` Stage B, then click **Mark as Published** to move media to `published-videos/` for backup and optional MP4 cleanup.
@@ -107,15 +107,15 @@ All AI agent skills live in `.agents/skills/` and load automatically in compatib
 | **0. Hooks, niche math & sounds** | `channel-growth` *(Stage A1)* | **Run first.** Runs `src/channel_metrics.py report`, keeps one Semantic ID lane, generates 3-5 spoken + muted hooks, and recommends 3 music/sound directions + cut choices before scripting. |
 | **1. Story pitches, clarity & viral check** | `media-researcher`, `channel-growth` *(Stage A2)*, `unslop` | Researches genre mechanics, writes 5 original pitches (`work/pitch-options.json`), runs the Story Clarity Audit + cold read, and benchmarks the drafted script against real viral TikTok/Shorts/Reels (`Stage A2`) before `audio.py`. |
 | **2. Creating & reusing monsters** | `creature-foundry`, `roblox-rigging` | Checks local Monster Vault (`studio.cmd src/monsters.py list`) first; bans bare stick-block monsters; routes new creatures through 2D concept approval -> Roblox Studio free generators (`generate_avatar`, `generate_mesh`) or optional Blender MCP (`src/blender_mcp.py`) or Creator Store -> `Rig.inspect()`. |
-| **3. Directing, style & retention** | `directing-craft`, `lowpoly-analog-horror`, `roblox-studio-engine` *(opt-in)* | Enforces the Frame-1 (`0.0s`) muted hook gate (`frame1-hook.png`), 10-15s beat resets, dual `9:16` / `16:9` framing, PS1/VHS shaders (`src/lowpoly.py`), or opt-in Roblox Studio `StudioMCP` capture. |
-| **4. Animation & Motion QA** | `animation-craft`, `creature-animation`, `animation-library`, `motion-reference-researcher`, `animation-qa` | Composes layered 30 fps clips (`src/motion.py`, `src/roblox_motion.luau`), choreographs non-human crawls/climbs, studies reference mechanics, and runs automated defect detection via `studio.cmd src/motion_qa.py`. |
+| **3. Directing, style & retention** | `directing-craft`, `lowpoly-analog-horror`, `roblox-studio-engine` *(opt-in)* | Enforces the Frame-1 (`0.0s`) muted hook gate (`frame1-hook.png`), 10-15s beat resets, dual `9:16` / `16:9` framing, PS1/VHS retro styles (`style='lowpoly'` / `'analog'` in `stage_host.html`), or opt-in Roblox Studio `StudioMCP` capture. |
+| **4. Animation & Motion QA** | `animation-craft`, `creature-animation`, `animation-library`, `motion-reference-researcher`, `animation-qa` | Composes layered 30 fps clips (`src/three_engine/motion.js`, `src/motion.py`, `src/roblox_motion.luau`), choreographs non-human crawls/climbs, studies reference mechanics, and runs automated defect detection via `studio.cmd src/motion_qa.py`. |
 | **5. Final cut review & retake prompt** | `video-critic` | Runs `studio.cmd src/video_review.py <mp4>`, inspects `sheet_*.jpg` + stills against captions, ranks timestamped defects, and writes a surgical copy-paste retake prompt for OMP. |
 | **6. Platform upload packages** | `channel-growth` *(Stage B)* | Generates separate copy-paste captions, hashtags, titles, and sound search hints for TikTok `61s+`, IG Reels, YT Shorts, and YT Long-Form (`youtube-chapters.txt`). |
 | **7. Review App UI** *(maintainers)* | `impeccable`, `ui-ux-pro-max` | Offline UX design system and interface checks when updating `src/review_app.py`. |
 
 ## Optional 3D engines & MCP setup (Roblox Studio & Blender)
 
-The toolkit's **default renderer** is local headless OpenGL 3.3 (`src/stage.py` + `src/render.py`, ~16-20s per 65s 1080p MP4). You can also opt into **Roblox Studio MCP**, **Blender MCP**, or both:
+The toolkit's **default renderer** is offline **Three.js (WebGL2)** driven by Python Playwright + built-in Edge/Chromium GPU (`src/three_engine/` + `src/three_render.py`). You can also opt into **Roblox Studio MCP**, **Blender MCP**, or both:
 
 ### Option A: Roblox Studio MCP (`src/roblox_studio_mcp.py`)
 
@@ -136,7 +136,7 @@ Best for authentic R6/R15 Roblox worlds, Creator Store props, and Roblox Studio'
 
 ### Option B: Blender MCP (`src/blender_mcp.py`)
 
-Best for **PS1/low-poly analog horror monsters**, **custom non-humanoid `Armature` rigging**, and **kitbashing or resizing recurring monsters** (exporting `.glb`/`.obj` to OpenGL `src/stage.py` or `.fbx` to Roblox Studio):
+Best for **PS1/low-poly analog horror monsters**, **custom non-humanoid `Armature` rigging**, and **kitbashing or resizing recurring monsters** (exporting `.glb`/`.gltf` straight into Three.js `loadGLB()` or `.fbx` to Roblox Studio):
 
 1. Install **Blender 3.0+** and the `blender-mcp` addon (`addon.py`) inside Blender **Edit > Preferences > Add-ons**.
 2. Open Blender, open the sidebar (`N`) -> **BlenderMCP** -> click **Connect to MCP server**.
@@ -200,8 +200,8 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | --- | --- |
 | `Open-Review-App.cmd` | Double-click Windows launcher for the localhost Review App with auto-bootstrap and single-instance reuse |
 | `studio.cmd`, `bootstrap.ps1`, `requirements.txt` | Portable `uv` bootstrapper and isolated Python 3.12 virtual environment runner |
-| `src/stage.py`, `src/shaders/` | ModernGL 3.3 forward & shadow renderer (`box`, `ball`, `wedge`, `cone`, `card`), dynamic lights, bloom, fog, DOF, PS1/VHS passes, and native `9:16` / `16:9` projection |
-| `src/avatars.py`, `src/faces.py`, `src/lowpoly.py`, `src/motion.py`, `src/roblox_motion.luau`, `src/typography.py` | Solid block-arm character rig, 8 reusable hairstyles, swappable 2D expressions, PS1 low-poly builders, parameterized `Timeline`/`Clip` animation library, Studio Luau rig/IK/telemetry helpers, and badges |
+| `src/three_engine/`, `src/three_render.py` | Offline vendored Three.js (MIT, `three@0.174.0` + `GLTFLoader`), WebGL2 `stage_host.html` (`9:16` & `16:9` + `roblox`/`lowpoly`/`analog` styles + interactive scrubber), solid block-arm `avatars.js` (8 hairstyles + flush `CanvasTexture` faces), `motion.js`, `props.js`, `demo_scene.js`, and headless Playwright/Edge GPU driver |
+| `src/motion.py`, `src/roblox_motion.luau` | Python motion helpers and Roblox Studio Luau rig/IK/telemetry helpers |
 | `src/monsters.py`, `src/motion_qa.py`, `src/video_review.py`, `src/channel_metrics.py` | Local Monster Vault CLI, automated Motion QA telemetry/frame checker (`motion_strip.jpg`), post-render MP4 forensics extractor (`sheet_*.jpg`), and median/3x-hit/streak analyzer |
 | `src/narration.py`, `src/audio.py`, `src/soundtrack.py` | Cached local Kokoro (`classic` and `adam`) speech synthesis, foley mixer, and animated caption timing (`captions.json`) |
 | `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py`, `src/compile_longform.py` | Pre-render + pacing validation, Frame-1 muted hook + 20-panel storyboards, `9:16` + `16:9` H.264 encoding, covers, and 8-10+ min YouTube anthology compiler |
@@ -216,7 +216,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | `.agents/skills/channel-growth/` | Three-stage growth skill (kept in one skill to save agent context): **(A1)** `channel_metrics.py` median/3x-hit/streak audit + hooks + 3 sound recommendations, **(A2)** pre-audio viral script benchmark against TikTok/Shorts/Reels, and **(B)** platform upload packages. |
 | `.agents/skills/media-researcher/` | Researches genre mechanics, writes 5 original pitches aligned with the chosen hook/sound brief, and runs the 5-point Story Clarity Audit + cold read. |
 | `.agents/skills/creature-foundry/` | Sources and generates 3D monsters via local Monster Vault (`src/monsters.py`), 2D concept sheets, Roblox Studio free generators (`generate_avatar` / `generate_mesh`), Creator Store assets, or optional Blender MCP. |
-| `.agents/skills/lowpoly-analog-horror/` | Guides PS1 low-poly and VHS/CRT analog horror builds (`style='lowpoly'` / `'analog'`) using `src/lowpoly.py` and retro shaders. |
+| `.agents/skills/lowpoly-analog-horror/` | Guides PS1 low-poly and VHS/CRT analog horror builds (`style='lowpoly'` / `'analog'`) using Three.js retro modes and optional Blender MCP `.glb` exports. |
 | `.agents/skills/directing-craft/` | MIT (`laSenu/roblox-in-this-town`) Frame-1 muted scroll-stop rules, 10-15s beat resets, dual `9:16`/`16:9` framing, and lighting QA for either engine. |
 | `.agents/skills/animation-craft/` | Pose-to-pose blocking, anticipation, follow-through, weight transfer, and 30 fps action recipes (`references/recipes.md`). |
 | `.agents/skills/roblox-rigging/` | R6/R15/custom `Motor6D`/`Bone` rigging rules, script sanitation, `Rig.inspect()` gate, and Studio MCP tool contracts. |
@@ -239,15 +239,15 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 
 ## Adapting this toolkit for another niche (what to keep vs. remove)
 
-Out of the box, the defaults, prompt recipes, shaders, and voice pacing target **horror storytelling** (creatures, town rules, low-poly VHS dread). Because the horror add-ons are decoupled from the core OpenGL/audio pipeline, you can trim or swap pieces cleanly without breaking `render.py`, `audio.py`, `publish.py`, or `review_app.py`:
+Out of the box, the defaults, prompt recipes, retro passes, and voice pacing target **horror storytelling** (creatures, town rules, low-poly VHS dread). Because the horror add-ons are decoupled from the core Three.js/audio pipeline, you can trim or swap pieces cleanly without breaking `render.py`, `audio.py`, `publish.py`, or `review_app.py`:
 
 ### Safe-to-remove horror & optional files
 
 | If your channel does not need... | Safely delete these files/folders | Notes |
 | --- | --- | --- |
 | **Monsters / non-human creatures** | `.agents/skills/creature-foundry/`, `.agents/skills/creature-animation/`, `src/monsters.py`, `templates/monster.md` | No core Python module imports `monsters.py`; or keep `monsters.py` and repurpose it for recurring pets, mechs, or NPC casts. |
-| **PS1 / VHS analog horror visuals** | `.agents/skills/lowpoly-analog-horror/`, `src/lowpoly.py` | Delete if you only render clean stylized scenes (`style='roblox'` in `src/stage.py`). |
-| **Roblox Studio MCP pipeline** | `.agents/skills/roblox-studio-engine/`, `.agents/skills/roblox-rigging/`, `src/roblox_studio_mcp.py`, `src/roblox_studio_mcp.cmd`, `src/roblox_motion.luau` | Delete if you render exclusively in the default headless OpenGL engine (`src/stage.py`). |
+| **PS1 / VHS analog horror visuals** | `.agents/skills/lowpoly-analog-horror/` | Delete if you only render clean stylized scenes (`style='roblox'` in `stage_host.html`). |
+| **Roblox Studio MCP pipeline** | `.agents/skills/roblox-studio-engine/`, `.agents/skills/roblox-rigging/`, `src/roblox_studio_mcp.py`, `src/roblox_studio_mcp.cmd`, `src/roblox_motion.luau` | Delete if you render exclusively in the default Three.js engine (`src/three_engine/`). |
 | **Blender MCP modeling helper** | `src/blender_mcp.py` | Delete if you do not use Blender. |
 | **Review App UI design skills** | `.agents/skills/impeccable/`, `.agents/skills/ui-ux-pro-max/` | Maintainer-only UI skills for modifying `src/review_app.py`; deleting them never affects video production. |
 
@@ -259,11 +259,11 @@ Out of the box, the defaults, prompt recipes, shaders, and voice pacing target *
 
 ### Core files to keep (works for any niche)
 
-Keep `studio.cmd`, `Open-Review-App.cmd`, `bootstrap.ps1`, `requirements.txt`, `assets/font/`, `templates/episode.md`, `templates/production.md`, `templates/channel-profile.md`, the core engine (`src/stage.py`, `src/shaders/`, `src/avatars.py`, `src/faces.py`, `src/motion.py`, `src/motion_qa.py`, `src/video_review.py`, `src/narration.py`, `src/audio.py`, `src/soundtrack.py`, `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py`, `src/compile_longform.py`, `src/channel_metrics.py`, `src/stories.py`, `src/publish.py`, `src/review_app.py`, `src/typography.py`), and the core skills (`channel-growth`, `media-researcher`, `directing-craft`, `animation-craft`, `animation-library`, `motion-reference-researcher`, `animation-qa`, `video-critic`).
+Keep `studio.cmd`, `Open-Review-App.cmd`, `bootstrap.ps1`, `requirements.txt`, `assets/font/`, `templates/episode.md`, `templates/production.md`, `templates/channel-profile.md`, the core engine (`src/three_engine/`, `src/three_render.py`, `src/motion.py`, `src/motion_qa.py`, `src/video_review.py`, `src/narration.py`, `src/audio.py`, `src/soundtrack.py`, `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py`, `src/compile_longform.py`, `src/channel_metrics.py`, `src/stories.py`, `src/publish.py`, `src/review_app.py`), and the core skills (`channel-growth`, `media-researcher`, `directing-craft`, `animation-craft`, `animation-library`, `motion-reference-researcher`, `animation-qa`, `video-critic`).
 
 ## Quick start
 
-Use Windows x64, Git for Windows, and a GPU driver supporting OpenGL 3.3 with multisampling. Run these commands in Command Prompt outside a cloud-synced folder:
+Use Windows x64, Git for Windows, and Microsoft Edge (or Chrome) with WebGL2 GPU support. Run these commands in Command Prompt outside a cloud-synced folder:
 
 ```bat
 git clone https://github.com/Zenowk/MothMan-Cafe.git
@@ -315,7 +315,7 @@ Open this repository in any coding agent workspace (OMP, Codex CLI, Claude Code,
 
 7. **Alternative visual style: PS1 low-poly or VHS analog horror (`lowpoly-analog-horror`)**
 
-   > Follow `.agents/skills/lowpoly-analog-horror/SKILL.md` and `src/lowpoly.py` using `style='lowpoly'` or `style='analog'` inside the local OpenGL renderer (optionally paired with Blender MCP faceted `.glb`/`.obj` exports). Deliver `frame1-hook.png` and the 20-panel storyboard before rendering the full cut.
+   > Follow `.agents/skills/lowpoly-analog-horror/SKILL.md` using `style='lowpoly'` or `style='analog'` inside the Three.js engine (`src/three_engine/`, optionally paired with Blender MCP `.glb` exports). Deliver `frame1-hook.png` and the 20-panel storyboard before rendering the full cut.
 
 8. **Review a finished MP4 and generate a targeted OMP retake prompt (`video-critic`)**
 

@@ -1,12 +1,11 @@
 """Generate clean 9:16 (1080x1920) or 16:9 YouTube (1920x1080) thumbnails from any episode scene."""
 import argparse
-import importlib
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from stage import Stage
 from stories import EPISODES, get_episode, publish_dir, review_dir
+from three_render import ThreeSession
 
 FONT = Path(__file__).resolve().parents[1] / 'assets' / 'font' / 'Montserrat.ttf'
 
@@ -102,14 +101,9 @@ def _vignette_wide(size):
 def render_thumbnail(story, time_sec, *, badge='', title='', subtitle='',
                      accent='#d92626', sub_color='#ffdf7a', aspect='9:16', out_path=None):
     ep = get_episode(story)
-    mod = importlib.import_module(ep.scene_module)
     size = (1920, 1080) if aspect == '16:9' else (1080, 1920)
-    stage = Stage(*size, mod.images(), extra_textures=ep.extra_textures)
-    stage.default_style = ep.style
-    if hasattr(mod, 'prepare'):
-        mod.prepare(stage)
-    mod.direct(stage, time_sec)
-    raw = Image.frombytes('RGB', stage.size, stage.render()).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    with ThreeSession(ep.scene_module, *size, style=ep.style, captions_data=None) as session:
+        raw = session.render_image(time_sec)
     im = raw.convert('RGBA')
     im.alpha_composite(_vignette_wide(im.size) if aspect == '16:9' else _vignette(im.size))
 

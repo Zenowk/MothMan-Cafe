@@ -1,15 +1,14 @@
-"""Render a storyboard or vertical (9:16) / YouTube widescreen (16:9) MP4s into review/."""
+"""Render a storyboard or vertical (9:16) / YouTube widescreen (16:9) MP4s via Three.js into review/."""
 import argparse
-import importlib
 from pathlib import Path
 from time import perf_counter
 
 from PIL import Image, ImageDraw, ImageFont
 
-from editor import Captions, movie
+from editor import load_captions, movie
 from publish import record_render
-from stage import Stage
 from stories import EPISODES, FPS, get_episode, review_dir, validate
+from three_render import ThreeSession
 
 FONT_PATH = Path(__file__).resolve().parents[1] / 'assets' / 'font' / 'Montserrat.ttf'
 
@@ -22,16 +21,13 @@ def _load_ui_font(size: int):
     return ImageFont.load_default()
 
 
-def build_storyboard_sheet(shot_fn, size: tuple[int, int], ep, *, aspect: str = '9:16') -> tuple[Image.Image, Image.Image]:
+def build_storyboard_sheet(capture_fn, ep, *, aspect: str = '9:16') -> tuple[Image.Image, Image.Image]:
     """Build 20-panel storyboard with a top Frame-1 (0.0s) & 1.0s Muted Scroll-Stop Hook strip."""
     tile_w, tile_h = (320, 180) if aspect == '16:9' else (252, 448)
     grid_w, grid_h = 5 * tile_w, 4 * tile_h
 
-    def capture(t: float) -> Image.Image:
-        return Image.frombytes('RGB', size, shot_fn(t)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-
-    frame0 = capture(0.0)
-    frame1 = capture(min(1.0, max(0.0, ep.duration - 0.1)))
+    frame0 = capture_fn(0.0)
+    frame1 = capture_fn(min(1.0, max(0.0, ep.duration - 0.1)))
 
     banner_h = 44
     hook_pad = 16
@@ -76,7 +72,7 @@ def build_storyboard_sheet(shot_fn, size: tuple[int, int], ep, *, aspect: str = 
         samples.insert(gap + 1, .5 * (samples[gap] + samples[gap + 1]))
 
     for n, t in enumerate(samples):
-        im = capture(t)
+        im = capture_fn(t)
         sheet.paste(im.resize((tile_w, tile_h), Image.Resampling.LANCZOS), (n % 5 * tile_w, hook_row_h + n // 5 * tile_h))
 
     return sheet, frame0
@@ -92,34 +88,23 @@ def run(story, preview, scored=False, aspect='9:16', no_captions=False, clean_on
         size = (960, 540) if preview else (1920, 1080)
     else:
         size = (720, 1280) if preview else (1080, 1920)
-    mod = importlib.import_module(ep.scene_module)
-    stage = Stage(*size, mod.images(), extra_textures=ep.extra_textures)
-    stage.default_style = ep.style
-    if hasattr(mod, 'prepare'):
-        mod.prepare(stage)
-    captions = None if no_captions else Captions(story)
 
-    def shot(t):
-        mod.direct(stage, t)
-        if captions is not None:
-            captions.apply(stage, t)
+    captions_data = None if no_captions else load_captions(story)
+    with ThreeSession(ep.scene_module, *size, style=ep.style, captions_data=captions_data) as session:
+        if preview:
+            sheet, frame0 = build_storyboard_sheet(session.render_image, ep, aspect=aspect)
+            hook_name = 'frame1-hook-16x9.png' if aspect == '16:9' else 'frame1-hook.png'
+            board_name = 'storyboard-16x9.jpg' if aspect == '16:9' else 'storyboard.jpg'
+            frame0.save(target / hook_name)
+            sheet.save(target / board_name, quality=95, subsampling=0)
         else:
-            stage.caption = (0., 0.)
-        return stage.render()
+            total = ep.duration * FPS
+            with movie(story, *size, scored=scored, aspect=aspect, clean_only=clean_only) as write:
+                for frame in range(total):
+                    write(session.render_rgb_bytes(frame / FPS))
+                    if (frame + 1) % 300 == 0:
+                        print(f'{frame + 1}/{total}', flush=True)
 
-    if preview:
-        sheet, frame0 = build_storyboard_sheet(shot, stage.size, ep, aspect=aspect)
-        hook_name = 'frame1-hook-16x9.png' if aspect == '16:9' else 'frame1-hook.png'
-        board_name = 'storyboard-16x9.jpg' if aspect == '16:9' else 'storyboard.jpg'
-        frame0.save(target / hook_name)
-        sheet.save(target / board_name, quality=95, subsampling=0)
-    else:
-        total = ep.duration * FPS
-        with movie(story, *stage.size, scored=scored, aspect=aspect, clean_only=clean_only) as write:
-            for frame in range(total):
-                write(shot(frame / FPS))
-                if (frame + 1) % 510 == 0:
-                    print(f'{frame + 1}/{total}', flush=True)
     record_render(story)
     print(f'{story} ({aspect}) completed in {perf_counter() - start:.1f}s')
 
