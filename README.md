@@ -90,6 +90,14 @@ studio.cmd src/monsters.py add shadow-guard --name "Shadow Guardian" --engine ro
 studio.cmd src/blender_mcp.py --check
 ```
 
+### Example 5: Review a rendered video and generate an OMP retake prompt (`src/video_review.py`)
+
+```bat
+studio.cmd src/video_review.py review/<slug>/TikTok.mp4
+```
+
+Extracts 1 fps timeline contact sheets (`sheet_1.jpg`, `sheet_2.jpg`), `frame1_0.0s.png`, audio stats, and auto-flagged dark/blown-out/void stills so `video-critic` can inspect every second and write a targeted retake prompt for OMP.
+
 ## How to use the bundled skills
 
 All AI agent skills live in `.agents/skills/` and load automatically in compatible coding harnesses (OMP, Codex CLI, Claude Code, Antigravity, Cursor):
@@ -101,8 +109,9 @@ All AI agent skills live in `.agents/skills/` and load automatically in compatib
 | **2. Creating & reusing monsters** | `creature-foundry`, `roblox-rigging` | Checks local Monster Vault (`studio.cmd src/monsters.py list`) first; bans bare stick-block monsters; routes new creatures through 2D concept approval -> Roblox Studio free generators (`generate_avatar`, `generate_mesh`) or optional Blender MCP (`src/blender_mcp.py`) or Creator Store -> `Rig.inspect()`. |
 | **3. Directing, style & retention** | `directing-craft`, `lowpoly-analog-horror`, `roblox-studio-engine` *(opt-in)* | Enforces the Frame-1 (`0.0s`) muted hook gate (`frame1-hook.png`), 10-15s beat resets, dual `9:16` / `16:9` framing, PS1/VHS shaders (`src/lowpoly.py`), or opt-in Roblox Studio `StudioMCP` capture. |
 | **4. Animation & Motion QA** | `animation-craft`, `creature-animation`, `animation-library`, `motion-reference-researcher`, `animation-qa` | Composes layered 30 fps clips (`src/motion.py`, `src/roblox_motion.luau`), choreographs non-human crawls/climbs, studies reference mechanics, and runs automated defect detection via `studio.cmd src/motion_qa.py`. |
-| **5. Platform upload packages** | `channel-growth` *(Stage B)* | Generates separate copy-paste captions, hashtags, titles, and sound search hints for TikTok `61s+`, IG Reels, YT Shorts, and YT Long-Form (`youtube-chapters.txt`). |
-| **6. Review App UI** *(maintainers)* | `impeccable`, `ui-ux-pro-max` | Offline UX design system and interface checks when updating `src/review_app.py`. |
+| **5. Final cut review & retake prompt** | `video-critic` | Runs `studio.cmd src/video_review.py <mp4>`, inspects `sheet_*.jpg` + stills against captions, ranks timestamped defects, and writes a surgical copy-paste retake prompt for OMP. |
+| **6. Platform upload packages** | `channel-growth` *(Stage B)* | Generates separate copy-paste captions, hashtags, titles, and sound search hints for TikTok `61s+`, IG Reels, YT Shorts, and YT Long-Form (`youtube-chapters.txt`). |
+| **7. Review App UI** *(maintainers)* | `impeccable`, `ui-ux-pro-max` | Offline UX design system and interface checks when updating `src/review_app.py`. |
 
 ## Optional 3D engines & MCP setup (Roblox Studio & Blender)
 
@@ -193,12 +202,12 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | `studio.cmd`, `bootstrap.ps1`, `requirements.txt` | Portable `uv` bootstrapper and isolated Python 3.12 virtual environment runner |
 | `src/stage.py`, `src/shaders/` | ModernGL 3.3 forward & shadow renderer (`box`, `ball`, `wedge`, `cone`, `card`), dynamic lights, bloom, fog, DOF, PS1/VHS passes, and native `9:16` / `16:9` projection |
 | `src/avatars.py`, `src/faces.py`, `src/lowpoly.py`, `src/motion.py`, `src/roblox_motion.luau`, `src/typography.py` | Solid block-arm character rig, 8 reusable hairstyles, swappable 2D expressions, PS1 low-poly builders, parameterized `Timeline`/`Clip` animation library, Studio Luau rig/IK/telemetry helpers, and badges |
-| `src/monsters.py`, `src/motion_qa.py`, `src/channel_metrics.py` | Local Monster Vault CLI, automated Motion QA telemetry/frame checker (`motion_strip.jpg`), and post median/3x-hit/streak analyzer |
+| `src/monsters.py`, `src/motion_qa.py`, `src/video_review.py`, `src/channel_metrics.py` | Local Monster Vault CLI, automated Motion QA telemetry/frame checker (`motion_strip.jpg`), post-render MP4 forensics extractor (`sheet_*.jpg`), and median/3x-hit/streak analyzer |
 | `src/narration.py`, `src/audio.py`, `src/soundtrack.py` | Cached local Kokoro (`classic` and `adam`) speech synthesis, foley mixer, and animated caption timing (`captions.json`) |
 | `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py`, `src/compile_longform.py` | Pre-render + pacing validation, Frame-1 muted hook + 20-panel storyboards, `9:16` + `16:9` H.264 encoding, covers, and 8-10+ min YouTube anthology compiler |
 | `src/stories.py`, `src/publish.py`, `src/review_app.py` | Private `src/productions/` loader, SHA-256 manifests, `published-videos/` cleanup, localhost review UI, `--inbox`, and Prompt Creator |
 | `src/roblox_studio_mcp.cmd`, `src/roblox_studio_mcp.py`, `src/blender_mcp.py` | Optional Windows launchers, health checks (`--check`), and harness MCP config writers for Roblox Studio and Blender |
-| `AGENTS.md`, `templates/`, `.agents/skills/` | Shared workspace rules, blank Markdown/production/monster/channel templates, and 14 reusable agent skills |
+| `AGENTS.md`, `templates/`, `.agents/skills/` | Shared workspace rules, blank Markdown/production/monster/channel templates, and 15 reusable agent skills |
 
 ### Bundled AI agent skills
 
@@ -212,6 +221,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | `.agents/skills/animation-craft/` | Pose-to-pose blocking, anticipation, follow-through, weight transfer, and 30 fps action recipes (`references/recipes.md`). |
 | `.agents/skills/roblox-rigging/` | R6/R15/custom `Motor6D`/`Bone` rigging rules, script sanitation, `Rig.inspect()` gate, and Studio MCP tool contracts. |
 | `.agents/skills/animation-qa/` | Automated `src/motion_qa.py` telemetry/frame validation and calibrated visual motion inspection before full renders. |
+| `.agents/skills/video-critic/` | Post-render MP4 inspection via `src/video_review.py`: checks decoded frames against captions/story rules, ranks exact timestamped defects, and generates targeted OMP retake prompts. |
 | `.agents/skills/creature-animation/` | Non-human crawls, stalks, climbing, pounces, head tracking, R15 beast crouching, and the 12-stage surface climb choreography. |
 | `.agents/skills/animation-library/` | Usage and extension contracts for `src/motion.py` (`Timeline`/`Clip`) and `src/roblox_motion.luau`. |
 | `.agents/skills/motion-reference-researcher/` | Movement, weight, contact, and horror timing reference analysis (pairs with `media-researcher`). |
@@ -249,7 +259,7 @@ Out of the box, the defaults, prompt recipes, shaders, and voice pacing target *
 
 ### Core files to keep (works for any niche)
 
-Keep `studio.cmd`, `Open-Review-App.cmd`, `bootstrap.ps1`, `requirements.txt`, `assets/font/`, `templates/episode.md`, `templates/production.md`, `templates/channel-profile.md`, the core engine (`src/stage.py`, `src/shaders/`, `src/avatars.py`, `src/faces.py`, `src/motion.py`, `src/motion_qa.py`, `src/narration.py`, `src/audio.py`, `src/soundtrack.py`, `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py`, `src/compile_longform.py`, `src/channel_metrics.py`, `src/stories.py`, `src/publish.py`, `src/review_app.py`, `src/typography.py`), and the core skills (`channel-growth`, `media-researcher`, `directing-craft`, `animation-craft`, `animation-library`, `motion-reference-researcher`, `animation-qa`).
+Keep `studio.cmd`, `Open-Review-App.cmd`, `bootstrap.ps1`, `requirements.txt`, `assets/font/`, `templates/episode.md`, `templates/production.md`, `templates/channel-profile.md`, the core engine (`src/stage.py`, `src/shaders/`, `src/avatars.py`, `src/faces.py`, `src/motion.py`, `src/motion_qa.py`, `src/video_review.py`, `src/narration.py`, `src/audio.py`, `src/soundtrack.py`, `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py`, `src/compile_longform.py`, `src/channel_metrics.py`, `src/stories.py`, `src/publish.py`, `src/review_app.py`, `src/typography.py`), and the core skills (`channel-growth`, `media-researcher`, `directing-craft`, `animation-craft`, `animation-library`, `motion-reference-researcher`, `animation-qa`, `video-critic`).
 
 ## Quick start
 
@@ -306,6 +316,10 @@ Open this repository in any coding agent workspace (OMP, Codex CLI, Claude Code,
 7. **Alternative visual style: PS1 low-poly or VHS analog horror (`lowpoly-analog-horror`)**
 
    > Follow `.agents/skills/lowpoly-analog-horror/SKILL.md` and `src/lowpoly.py` using `style='lowpoly'` or `style='analog'` inside the local OpenGL renderer (optionally paired with Blender MCP faceted `.glb`/`.obj` exports). Deliver `frame1-hook.png` and the 20-panel storyboard before rendering the full cut.
+
+8. **Review a finished MP4 and generate a targeted OMP retake prompt (`video-critic`)**
+
+   > Follow `.agents/skills/video-critic/SKILL.md`. Run `studio.cmd src/video_review.py review/<slug>/TikTok.mp4`, inspect every generated contact sheet and key still, compare what is on screen against the burned-in captions, list what works alongside exact timestamped defects, and give me a single copy-paste retake prompt for OMP that checks a compact 4-6 still sheet before re-rendering video.
 
 ## Optional script handoff (split writer mode)
 

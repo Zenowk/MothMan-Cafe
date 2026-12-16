@@ -62,6 +62,10 @@
 !/.agents/skills/ui-ux-pro-max/scripts/tests/fixtures/
 !/.agents/skills/ui-ux-pro-max/scripts/tests/fixtures/catalogs/
 !/.agents/skills/ui-ux-pro-max/**
+!/.agents/skills/video-critic/
+!/.agents/skills/video-critic/SKILL.md
+!/.agents/skills/video-critic/references/
+!/.agents/skills/video-critic/references/defect-rubric.md
 !/templates/
 !/templates/channel-profile.md
 !/templates/episode.md
@@ -98,6 +102,7 @@
 !/src/stories.py
 !/src/thumbnail.py
 !/src/typography.py
+!/src/video_review.py
 !/src/shaders/
 !/src/shaders/finish.frag
 !/src/shaders/screen.vert
