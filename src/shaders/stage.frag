@@ -5,8 +5,8 @@ flat in vec4 color,matp;
 flat in float tex;
 uniform sampler2DArray images;
 uniform sampler2DShadow shadows;
-uniform vec3 eye,light;
-uniform float night;
+uniform vec3 eye,light,fog_color;
+uniform float night,tex_quant,fog_density;
 uniform int light_count;
 uniform vec4 light_pos[4];
 uniform vec4 light_col[4];
@@ -23,7 +23,9 @@ float visibility(float nl){
 void main(){
     vec3 albedo=color.rgb;
     if(tex>=0.){
-        vec4 p=texture(images,vec3(uv,tex));
+        vec2 tuv=uv;
+        if(tex_quant>0.) tuv=(floor(tuv*tex_quant)+.5)/tex_quant;
+        vec4 p=texture(images,vec3(tuv,tex));
         if(p.a<.48) discard;
         albedo=p.rgb;
     }
@@ -51,6 +53,8 @@ void main(){
         }
     }
     res=mix(res,base,min(1.,color.w))+base*max(0.,color.w-1.);
-    float fog=1.-exp(-max(0.,length(eye-P)-6.)*.024);
-    frag=vec4(mix(res,mix(vec3(.64,.78,.99),vec3(.035,.12,.29),night),fog),1.);
+    float dens=fog_density>0.?fog_density:.024;
+    float fog=1.-exp(-max(0.,length(eye-P)-6.)*dens);
+    vec3 fc=fog_color.r>=0.?fog_color:mix(vec3(.64,.78,.99),vec3(.035,.12,.29),night);
+    frag=vec4(mix(res,fc,fog),1.);
 }

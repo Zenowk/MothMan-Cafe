@@ -42,6 +42,7 @@ Recommend a favorite with a reason. Stop for the creator to compare, combine or 
 
 ### Reference and feedback videos
 
+- For movement mechanics, anticipation, weight transfer, foot/hand contacts, creature gaits, or horror stillness timing, use `.agents/skills/motion-reference-researcher/SKILL.md` (do not duplicate story research for motion-only studies).
 - Start with any moments the creator flagged. Otherwise sample the hook, a reaction and the payoff. Save only useful observations in the private research or QA note: `timestamp | observed detail | intended effect | change to test`.
 - For pictures, compare framing, silhouette, eyes and mouth, caption size and contrast side by side at phone size. For sound, compare equal-length reads at similar loudness and note pace, pauses and emphasis. Never identify a voice provider from pitch alone.
 - If only captions, a still or metadata are available, say so. Do not claim to have seen or heard more. Turn feedback into a short numbered list of fixes and check the affected moments before another full render.

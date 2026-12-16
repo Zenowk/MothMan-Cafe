@@ -28,25 +28,24 @@ description: Opt-in alternate renderer using real Roblox Studio via StudioMCP in
    - `--write-antigravity` adds `"Roblox_Studio"` to `~/.gemini/config/mcp_config.json`.
    - Keep `src/roblox_studio_mcp.cmd` as the MCP command on Windows; it forwards to `%LOCALAPPDATA%\Roblox\mcp.bat` when present or auto-discovers the newest `%LOCALAPPDATA%\Roblox\Versions\version-*\StudioMCP.exe`.
 
-## 2. Core Roblox Studio architecture rules
+## 2. Rigging, sanitation, and deterministic Studio animation
 
-Adapted from `laSenu/roblox-in-this-town` (`references/pipeline.md`, MIT):
+Follow `.agents/skills/roblox-rigging/SKILL.md` and use `src/roblox_motion.luau` before writing any shot timing:
 
 1. **Agents plan; Python + Luau execute loops:** Never capture frame-by-frame through MCP tool calls in chat. Run a local Python controller (`subprocess` JSON-RPC 2.0 to `StudioMCP`) that invokes one pure Luau `frame(t)` function per frame.
-2. **Target the right Studio window:** Call `list_roblox_studios` and match the place file name; always pass `studio_id` explicitly if multiple Studio windows are open. Only one process should talk to `StudioMCP` at a time.
-3. **Pure time-based `frame(t)`:** Every frame must rebuild camera, character joints/faces, lighting, and props purely from timestamp `t` (anchored to `audio.py` speech word timings). Avoid persistent mutable `_G` state that breaks after Studio restarts.
-4. **Luau syntax trap:** Never put a `--` comment on the same line right before `end` inside `execute_luau` snippets; Roblox Studio's single-line chunk parser fails on trailing comments before `end`.
+2. **Validate & bind every rig first (`Rig.sanitize` + `Rig.inspect` + `Rig.bind`):** Strip every embedded `Script`/`LocalScript`/`ModuleScript` immediately after `insert_asset`, reject rigid `0`-joint models for acting, verify `AvatarJointUpgrade = Disabled` for R6, and separate root placement (`PivotTo`) from local `Motor6D` joint articulation (`baseC0 * offset` in Edit mode, or `Motor6D.Transform` if layered over `Animator` in Play mode). Moving whole rigid models with `PivotTo()` alone is prohibited for character/creature acting.
+3. **Studio MCP animation tool compatibility limits (verified):**
+   - `generate_animation`: targets **R15+ rigs** only (or upscales R6 assets to R15); cannot drive R6 or custom non-humanoid `Motor6D` creatures natively. Keep reusable R6/custom creature choreography deterministic in `src/roblox_motion.luau` and `src/motion.py`.
+   - `auto_setup_avatar`: rigs static models as **R15** humanoids (3-5 min cloud job); avoid `r15_plus=true` when solid block hands are required.
+   - `screen_capture`: Edit-mode viewport capture (used by deterministic `frame(t)` loops). `video_capture`: **Client playtest mode only**.
+4. **Target the right Studio window & Luau parser trap:** Call `list_roblox_studios` and pass `studio_id` explicitly. Never place `--` comments on the same line immediately before `end` inside `execute_luau` snippets.
+5. **Prop contact & lighting warm-up:** Track exact contact anchors on doors, crates, and beds (`Rig.sampleTelemetry`), run a warm-up capture after swapping textures/lights so no single-frame flash leaks into frame 1, and always restore `CameraType = Fixed` and `EditQualityLevel = Automatic` in `finally`.
 
-## 3. Asset hygiene, quality, and rendering traps
+## 3. Motion previews, QA, and full capture efficiency
 
-- **Strip free-model scripts immediately:** Inspect every Creator Store model loaded into the place and remove embedded `Script`/`LocalScript` children before use.
-- **Do not upload assets without consent:** Never upload user images or decals to Roblox without explicit owner confirmation.
-- **Crisp custom 2D faces:** Weld an invisible thin front card (`Transparency = 1`, `CanCollide = false`, `Massless = true`) onto the head with a classic `Weld` (never `WeldConstraint`, which draws green viewport helpers) holding a `SurfaceGui` (`PixelsPerStud = 400`, `ImageLabel`). Wait 1 warm-up capture after swapping textures so Roblox flushes textures cleanly.
-- **Capture settings and safe cleanup (`finally` block):**
-  - Lock `settings().Rendering.EditQualityLevel = Enum.QualityLevel.Level21` while capturing frames (`Automatic` silently downgrades detail).
-  - Disable any leftover `DepthOfFieldEffect` or `BlurEffect` and keep only one `Atmosphere` so near characters stay sharp.
-  - Give decorative lights `Shadows = false` unless shadows drive the shot, or capture speed drops sharply.
-  - Always restore `workspace.CurrentCamera.CameraType = Enum.CameraType.Fixed` and `EditQualityLevel = Enum.QualityLevel.Automatic` in a `finally` block so the user's mouse camera is never locked after a run or error.
+- **Reuse approved rigs, environments, and animations:** Keep verified characters, rooms, and `roblox_motion.luau` clips cached across shots and sequels rather than rebuilding or re-sampling unchanged assets.
+- **Motion preview gate (`2-5s` @ `30 fps`):** Before full-episode capture (`15-35 min`), capture short previews for walks/turns, climbs, and key reactions, run `studio.cmd src/motion_qa.py --telemetry ... --frames-dir ...`, inspect `motion_strip.jpg`, and retake **only affected frame ranges** by global frame index.
+- **Crisp custom 2D faces & asset cleanup:** Use `Weld` (never `WeldConstraint`) + `SurfaceGui` (`PixelsPerStud = 400`), disable any stray `DepthOfFieldEffect` / `BlurEffect`, lock `EditQualityLevel.Level21` during capture, and never upload images/models without owner consent.
 
 ## 4. Workflow integration with MothMan-Cafe
 

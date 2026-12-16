@@ -56,3 +56,14 @@ Never add unscripted plot events, dialogue, or characters. Put creativity into *
 - **Value separation:** Contrast character luminance against the wall behind them (`>= 1.3:1` difference). Use cool moonlight/rim separation on dark coats and dark fur so coal-black silhouettes stay sharp on phone screens.
 - **Grade for small phones, not bright desktop monitors:** Keep night interiors readable (`mean luma >= 0.15`, key faces `>= 0.35`) with practical lamps/bounce light, while limiting oversaturated neon hues that clip shadows.
 - **Storyboard inspection checklist:** Before rendering full video, check every panel for wall obstructions, hidden faces, overlapping caption bars on chins/phone text, and unintended solid-block pose intersections.
+
+## 6. Performance direction and motion continuity
+
+Never use camera moves as a substitute for stiff or frozen character acting. Direct physical performance on every beat alongside `.agents/skills/animation-craft/SKILL.md` and `.agents/skills/creature-animation/SKILL.md`:
+
+- **Defined physical action & intention:** Every spoken beat needs a clear character intention plus distinct starting and ending poses (never statue-talking during narration).
+- **Character-specific movement style:** Contrast actors physically (hesitant teen steps vs rigid looming threat vs asymmetric crawling creature).
+- **Emotional progression:** Escalate body posture across the arc (upright open -> braced guard -> compressed recoil -> frozen stillness).
+- **Motion continuity & cutting on action:** Carry screen direction, velocity, and eyelines cleanly across cuts; cut mid-swing or mid-turn (`cut on action`) rather than cutting from dead stop to dead stop.
+- **Phone-size readability & motivated stillness:** Keep limb arcs clear of the silhouette so movement reads even at tiny phone widths; freeze ONLY on deliberate horror beats (`hold=True` in `.agents/skills/animation-qa/SKILL.md`).
+- **Two-stage visual gate:** **Storyboard approval is not animation approval.** Run short `2-5s` motion previews and `src/motion_qa.py` checks on key actions/climbs/reactions and obtain motion approval before running full captures.

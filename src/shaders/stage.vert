@@ -2,6 +2,7 @@
 in vec3 point,normal;
 in vec4 r0,r1,r2,r3,tint,mat;
 uniform mat4 vp,sunvp;
+uniform float vertex_snap;
 out vec3 P,N,shadowpos;
 out vec2 uv;
 flat out vec4 color,matp;
@@ -18,4 +19,8 @@ void main(){
     tex=-2.-r3.w;
     shadowpos=(sunvp*vec4(P,1.)).xyz*.5+.5;
     gl_Position=vp*vec4(P,1.);
+    if(vertex_snap>0.&&gl_Position.w>.001){
+        vec2 grid=vec2(vertex_snap,vertex_snap*1.7778);
+        gl_Position.xy=floor(gl_Position.xy/gl_Position.w*grid+.5)/grid*gl_Position.w;
+    }
 }

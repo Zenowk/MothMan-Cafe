@@ -11,7 +11,7 @@ from stories import EPISODES, audio_dir, get_episode, validate
 
 
 def check_script(ep):
-    validate(ep.script, ep.duration)
+    validate(ep.script, ep.duration, require_town_hook=(ep.style == 'roblox'))
     if ep.voice not in PROFILES:
         raise ValueError(f'Choose a voice from {", ".join(PROFILES)}')
     tokenizer = Narrator(ep.voice).tokenizer

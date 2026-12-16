@@ -13,13 +13,14 @@ from stories import EPISODES, FPS, get_episode, review_dir, validate
 
 def run(story, preview, scored=False):
     ep = get_episode(story)
-    validate(ep.script, ep.duration)
+    validate(ep.script, ep.duration, require_town_hook=(ep.style == 'roblox'))
     target = review_dir(story)
     target.mkdir(parents=True, exist_ok=True)
     start = perf_counter()
     size = (720, 1280) if preview else (1080, 1920)
     mod = importlib.import_module(ep.scene_module)
     stage = Stage(*size, mod.images(), extra_textures=ep.extra_textures)
+    stage.default_style = ep.style
     if hasattr(mod, 'prepare'):
         mod.prepare(stage)
     captions = Captions(story)

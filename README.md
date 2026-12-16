@@ -1,6 +1,6 @@
 # Mothman Cafe video toolkit
 
-Create vertical 1080x1920, 30 fps block-avatar shorts using local GPU rendering, offline voice synthesis, animated punch captions, cover thumbnails, music, and sound effects. No Roblox Studio, Blender, cloud rendering, or paid voice service is required.
+Create vertical 1080x1920, 30 fps Roblox block-avatar and PS1/low-poly analog horror shorts using local GPU rendering, offline voice synthesis, animated punch captions, cover thumbnails, music, and sound effects. No Roblox Studio, Blender, cloud rendering, or paid voice service is required.
 
 This repository holds only reusable engine tools, shaders, fonts, agent skills, and blank templates. All story scripts, 3D scene scripts, character casts, rendered videos, thumbnails, and Obsidian notes stay local on your machine.
 
@@ -81,8 +81,9 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | --- | --- |
 | `Open-Review-App.cmd` | Double-click Windows launcher for the localhost Review App with auto-bootstrap and single-instance reuse |
 | `studio.cmd`, `bootstrap.ps1`, `requirements.txt` | Portable `uv` bootstrapper and isolated Python 3.12 virtual environment runner |
-| `src/stage.py`, `src/shaders/` | ModernGL 3.3 forward and shadow renderer (`box`, `ball`, `card`), dynamic point lights, bloom, fog, and depth of field |
-| `src/avatars.py`, `src/faces.py`, `src/typography.py` | Solid block-arm character rig, 8 reusable 3D hairstyles, swappable 2D facial expressions, and pill badges |
+| `src/stage.py`, `src/shaders/` | ModernGL 3.3 forward and shadow renderer (`box`, `ball`, `wedge`, `cone`, `card`), dynamic point lights, bloom, fog, DOF, and PS1/VHS retro passes |
+| `src/avatars.py`, `src/faces.py`, `src/lowpoly.py`, `src/motion.py`, `src/roblox_motion.luau`, `src/typography.py` | Solid block-arm character rig, 8 reusable 3D hairstyles, swappable 2D expressions, PS1 low-poly builders, parameterized `Timeline`/`Clip` animation library, Studio Luau rig/telemetry helpers, and pill badges |
+| `src/motion_qa.py` | Automated joint/contact telemetry and frame-sequence Motion QA checker (`motion_strip.jpg` generator) |
 | `src/narration.py`, `src/audio.py`, `src/soundtrack.py` | Cached local Kokoro (`classic` and `adam`) speech synthesis, foley mixer, and animated caption timing (`captions.json`) |
 | `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py` | Pre-render validation, 20-panel storyboards, H.264 vertical MP4 encoding, and clean `1080x1920` cover generation |
 | `src/stories.py`, `src/publish.py`, `src/review_app.py` | Private `src/productions/` loader, SHA-256 review/publish manifests, `published-videos/` storage cleanup, localhost review UI, `--inbox`, and Prompt Creator |
@@ -94,8 +95,16 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | Skill | License & Purpose |
 | --- | --- |
 | `.agents/skills/media-researcher/` | Researches horror/progression mechanics, runs the 5-point Story Clarity Audit, and runs a cold-read test before synthesis or 3D work. |
-| `.agents/skills/directing-craft/` | MIT (`laSenu/roblox-in-this-town`) vertical 9:16 directing, 1.5s hook rules, shot sizes, staging by mood, and lighting QA for either engine. |
-| `.agents/skills/roblox-studio-engine/` | MIT (`laSenu/roblox-in-this-town`) strictly opt-in alternate pipeline using live Roblox Studio over `StudioMCP`. |
+| `.agents/skills/channel-growth/` | Audits TikTok/Instagram/YouTube niche & cross-platform gaps, generates 3-5 hooks, matches sounds, and writes platform upload descriptions. |
+| `.agents/skills/lowpoly-analog-horror/` | Guides PS1 low-poly and VHS/CRT analog horror builds (`style='lowpoly'` / `'analog'`) using `src/lowpoly.py` and retro shader passes. |
+| `.agents/skills/directing-craft/` | MIT (`laSenu/roblox-in-this-town`) vertical 9:16 directing, 1.5s hook rules, performance continuity, mood staging, and lighting QA for either engine. |
+| `.agents/skills/animation-craft/` | Pose-to-pose blocking, anticipation, follow-through, weight transfer, and 30 fps action recipes (`references/recipes.md`). |
+| `.agents/skills/roblox-rigging/` | R6/R15/custom `Motor6D`/`Bone` rigging rules, script sanitation, `Rig.inspect()` gate, and Studio MCP tool limits. |
+| `.agents/skills/animation-qa/` | Automated `src/motion_qa.py` telemetry/frame validation and calibrated visual motion inspection before full renders. |
+| `.agents/skills/creature-animation/` | Non-human crawls, stalks, climbing, pounces, head tracking, and the 12-stage surface climb choreography. |
+| `.agents/skills/animation-library/` | Usage and extension contracts for `src/motion.py` (`Timeline`/`Clip`) and `src/roblox_motion.luau`. |
+| `.agents/skills/motion-reference-researcher/` | Movement, weight, contact, and horror timing reference analysis (pairs with `media-researcher`). |
+| `.agents/skills/roblox-studio-engine/` | MIT (`laSenu/roblox-in-this-town`) strictly opt-in alternate pipeline using live Roblox Studio over `StudioMCP` and `src/roblox_motion.luau`. |
 | `.agents/skills/impeccable/` | Apache-2.0 UI craft, Operate-mode layout, contrast, progressive disclosure, and anti-slop review checks. |
 | `.agents/skills/ui-ux-pro-max/` | MIT offline Python design-system and UX search tool (`studio.cmd .agents/skills/ui-ux-pro-max/scripts/search.py`). |
 
@@ -109,6 +118,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 
 ## Tools and AI workflow
 
+- **Visual styles (`roblox`, `lowpoly`, `analog`):** Registered episodes in `src/productions/catalog.py` default to `style='roblox'` (rounded block avatars, smooth lighting, strict `"In this town,"` opener). Pass `style='lowpoly'` for crisp PS1 pixelation/dithering and sharp faceted geometry (`src/lowpoly.py`), or `style='analog'` for heavier VHS tracking, CRT scanlines, and thick analog horror fog (cold tape/broadcast openers allowed).
 - The default runtime uses Python 3.12 installed automatically by portable `uv` through `studio.cmd`, OpenGL 3.3 (`moderngl`), `Pillow`, `numpy`, `scipy`, `soundfile`, `imageio-ffmpeg`, Kokoro ONNX (`classic` at 1.3x and `adam` at 1.0x using `am_adam`), and an optional local Obsidian vault.
 - **Optional Roblox Studio MCP engine:** If you prefer real Roblox Studio maps, R6 rigs, and Creator Store lighting over the fast headless OpenGL renderer (trading ~16-20s GPU renders for ~15-35 minute uncovered Studio viewport captures), install Roblox Studio, turn on **Assistant > ... > Manage MCP Servers > Enable Studio as MCP Server**, set `StarterPlayer.AvatarJointUpgrade = Disabled` in your `.rbxl` place, and verify with:
 

@@ -72,6 +72,34 @@ def mesh(kind):
             d = (cos(u)*cos(v),sin(v),sin(u)*cos(v))
             return (*d,*d)
         grid(np.linspace(0,2*pi,21),np.linspace(-pi/2,pi/2,13),sphere)
+    elif kind == 'wedge':
+        def tri(a, b, c):
+            va, vb, vc = np.asarray(a, 'f4'), np.asarray(b, 'f4'), np.asarray(c, 'f4')
+            n = normalize(np.cross(vb - va, vc - va))
+            start = len(verts)
+            for p in (va, vb, vc):
+                verts.append((*p, *n))
+            indices.extend((start, start + 1, start + 2))
+        lbf, rbf, lbb, rbb = (-1, -1, 1), (1, -1, 1), (-1, -1, -1), (1, -1, -1)
+        ltb, rtb = (-1, 1, -1), (1, 1, -1)
+        tri(lbf, rbf, rtb); tri(lbf, rtb, ltb)
+        tri(lbf, ltb, lbb); tri(rbf, rbb, rtb)
+        tri(lbb, ltb, rtb); tri(lbb, rtb, rbb)
+        tri(lbf, lbb, rbb); tri(lbf, rbb, rbf)
+    elif kind == 'cone':
+        def tri(a, b, c):
+            va, vb, vc = np.asarray(a, 'f4'), np.asarray(b, 'f4'), np.asarray(c, 'f4')
+            n = normalize(np.cross(vb - va, vc - va))
+            start = len(verts)
+            for p in (va, vb, vc):
+                verts.append((*p, *n))
+            indices.extend((start, start + 1, start + 2))
+        apex, base_c = (0., 1., 0.), (0., -1., 0.)
+        ring = [(cos(2 * pi * k / 6), -1., sin(2 * pi * k / 6)) for k in range(6)]
+        for k in range(6):
+            a, b_pt = ring[k], ring[(k + 1) % 6]
+            tri(b_pt, a, apex)
+            tri(a, b_pt, base_c)
     else:
         grid([-1,1],[-1,1],lambda x,y:(x,y,0,0,0,1))
     return np.array(verts,'f4'),np.array(indices,'u2')
@@ -88,7 +116,7 @@ class Stage:
         self.post = c.program(vertex_shader=shader('screen.vert'),fragment_shader=shader('finish.frag'))
         self.quad = c.vertex_array(self.post,[])
         self.batches = {}
-        for kind in ('box','ball','card'):
+        for kind in ('box','ball','wedge','cone','card'):
             vertices,indices = mesh(kind)
             vbo,ibo = c.buffer(vertices),c.buffer(indices)
             buf = c.buffer(reserve=4096*24*4,dynamic=True)
@@ -117,6 +145,7 @@ class Stage:
         self.post['base'] = 2
         self.post['zmap'] = 3
         self.post['label'] = 4
+        self.default_style = 'roblox'
         self.clear()
 
     def image(self,key,im):
@@ -130,6 +159,28 @@ class Stage:
         self.brightness = 1.
         self.caption = (0.,0.)
         self.lights = []
+        self.apply_style(getattr(self, 'default_style', 'roblox'))
+
+    def apply_style(self, style='roblox'):
+        self.style = style
+        if style == 'lowpoly':
+            self.vertex_snap = 190.
+            self.tex_quant = 144.
+            self.fog_density = .045
+            self.fog_color = (-1., -1., -1.)
+            self.retro = (360., .75, .22, .08)
+        elif style == 'analog':
+            self.vertex_snap = 160.
+            self.tex_quant = 128.
+            self.fog_density = .075
+            self.fog_color = (.02, .03, .04)
+            self.retro = (300., .85, .36, .32)
+        else:
+            self.vertex_snap = 0.
+            self.tex_quant = 0.
+            self.fog_density = .024
+            self.fog_color = (-1., -1., -1.)
+            self.retro = (0., 0., 0., 0.)
 
     def light(self,pos,color='#ffffff',radius=8.,intensity=1.):
         if len(self.lights) < 4:
@@ -145,6 +196,12 @@ class Stage:
 
     def ball(self,parent,pos,size,color,rot=(0,0,0),glow=0,rough=.65,metal=0.):
         self.add('ball',parent,pos,size,-1,rgb(color),rot,glow,rough,metal)
+
+    def wedge(self,parent,pos,size,color,rot=(0,0,0),glow=0,rough=.85,metal=0.):
+        self.add('wedge',parent,pos,size,0.,rgb(color),rot,glow,rough,metal)
+
+    def cone(self,parent,pos,size,color,rot=(0,0,0),glow=0,rough=.85,metal=0.):
+        self.add('cone',parent,pos,size,0.,rgb(color),rot,glow,rough,metal)
 
     def card(self,parent,pos,size,texture,rot=(0,0,0),glow=0,rough=.65,metal=0.):
         self.add('card',parent,pos,(*size,0),-2-self.ids[texture],(1,1,1),rot,glow,rough,metal)
@@ -168,8 +225,12 @@ class Stage:
         sunvp[2,3] -= .5
         for p in (self.scene,self.shadow): matrix(p,'sunvp',sunvp)
         matrix(self.scene,'vp',self.vp)
+        self.scene['vertex_snap'] = float(self.vertex_snap)
         self.scene['eye'] = tuple(self.eye)
         self.scene['night'] = self.night
+        self.scene['tex_quant'] = float(self.tex_quant)
+        self.scene['fog_density'] = float(self.fog_density)
+        self.scene['fog_color'] = tuple(self.fog_color)
         self.scene['light'] = tuple(light)
         self.scene['light_count'] = len(self.lights)
         lpos = [p for p,_ in self.lights] + [(0.,0.,0.,1.)]*(4-len(self.lights))
@@ -190,6 +251,7 @@ class Stage:
         self.screen.use(); c.enable_only(0)
         self.color.use(2); self.depth.use(3); self.label.use(4)
         self.post['params'] = self.focus,self.night,self.brightness,self.flash
+        self.post['retro'] = tuple(self.retro)
         self.post['clock'] = self.time,self.shiver
         self.post['caption'] = self.caption
         self.quad.render(vertices=3)

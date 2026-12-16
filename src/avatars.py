@@ -154,11 +154,24 @@ class Avatars:
         return textures
 
     def actor(self, draw, root, who, *, mood='smile', blink=False, head=(0, 0, 0),
-              arms=(0, 0), stride=0, sit=False, tilt=(0, 0), hands=(1, 1)):
+              arms=(0, 0), stride=0, sit=False, tilt=(0, 0), hands=(1, 1),
+              torso=(0, 0, 0), hip_y=0., pose=None):
+        leg_angles = None
+        if pose is not None:
+            hip_y = pose.hip_y
+            torso = pose.torso
+            head = pose.head
+            arms = (pose.l_arm[0], pose.r_arm[0])
+            tilt = (pose.l_arm[2], pose.r_arm[2])
+            leg_angles = (pose.l_leg, pose.r_leg)
+            if mood == 'smile' and pose.expression != 'rest':
+                mood = pose.expression
         c = self.palette[who]
         b = draw.box
+        upper_root = root @ transform((0, 1.39 + hip_y, 0), torso) @ transform((0, -1.39, 0))
         for i, s in enumerate((-1, 1)):
-            leg = root @ transform((s * .369, 1.39, 0), (-90 if sit else s * stride, 0, 0))
+            leg_rot = (-90, 0, 0) if sit else (leg_angles[i] if leg_angles is not None else (s * stride, 0, 0))
+            leg = root @ transform((s * .369, 1.39 + hip_y, 0), leg_rot)
             if sit:
                 b(leg, (0, -.407, 0), (.72, 1.01, .722), c.pants, .016)
                 leg = leg @ transform((0, -.841, 0), (90, 0, 0))
@@ -168,7 +181,7 @@ class Avatars:
             b(leg, (0, .027 - length, 0), (.72, .054, .716), c.soles, .007)
             for j in range(3):
                 b(leg, (0, .39 - length - .061 * j, .36), (.64 - j * .07, .025, .012), c.laces, .001, rot=(0, 0, s * 4))
-            arm = shoulder(root, s, arms[i], tilt[i])
+            arm = shoulder(upper_root, s, arms[i], tilt[i])
             b(arm, (0, -.158, 0), (.735, .985, .745), c.sleeves, .014)
             for y in (.095, -.013):
                 b(arm, (0, y, 0), (.742, .058, .753), c.shirt, .005)
@@ -178,10 +191,10 @@ class Avatars:
                 palm = arm @ transform((0, -.833, 0))
                 palm[:3, :3] *= hands[i]
                 b(palm, (0, -.175, 0), (.731, .351, .741), c.skin, .025)
-        b(root, (0, 2.103, 0), (1.477, 1.463, .758), c.shirt, .015)
+        b(upper_root, (0, 2.103, 0), (1.477, 1.463, .758), c.shirt, .015)
         if self.uniform is not None:
-            draw.card(root, (0, 2.103, .384), (1.47, 1.456), who + '_uniform')
-        skull = root @ transform((0, 3.305, 0), head)
+            draw.card(upper_root, (0, 2.103, .384), (1.47, 1.456), who + '_uniform')
+        skull = upper_root @ transform((0, 3.305, 0), head)
         b(skull, (0, 0, 0), (1.117, .969, 1.024), c.skin, .221)
         expression = 'blink' if blink else mood
         draw.card(skull, (0, -.047, .517), (.799, .573), f'{expression}_{c.feminine}', glow=.44)

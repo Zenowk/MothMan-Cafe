@@ -113,7 +113,7 @@ def _speech(narrator, lines, duration):
 def produce(story):
     from soundtrack import mix
     ep = get_episode(story)
-    validate(ep.script, ep.duration)
+    validate(ep.script, ep.duration, require_town_hook=(ep.style == 'roblox'))
     narrator = Narrator(ep.voice)
     stem, cues = _speech(narrator, ep.script, ep.duration)
     scored, clean = mix(story, stem)

@@ -12,15 +12,28 @@ This repository is usable with any AI coding harness or model. In our studio wor
    Keep all scenes, characters, scores, scripts, prompts containing story details, research, vault notes, status, backups and outputs local. Never force-add ignored files, clean ignored paths or push private history. Only general-purpose tools, reusable prompts and blank templates belong in Git. Review file contents, not just names, before committing.
 8. Keep all scripts and docs free of AI filler prose (straight quotes, no em or en dashes, active verbs, concrete mechanisms).
 9. Follow `.agents/skills/media-researcher/SKILL.md` as the standard for every new episode or redo (standalone or series): start with live online media research saved in `studio/Roblox Studio/research/`, pass the 5-point Story Clarity Audit and an independent cold-read test on the script alone, and verify clear cause-and-effect logic before running audio synthesis or writing 3D scene code.
-10. Apply `.agents/skills/directing-craft/SKILL.md` for hooks, shot sizing, camera discipline, mood staging, and lighting contrast on every cut. Keep the headless OpenGL renderer (`src/stage.py`) as the default engine; use `.agents/skills/roblox-studio-engine/SKILL.md` and `src/roblox_studio_mcp.py` only when the creator explicitly opts into rendering in Roblox Studio.
+10. Apply `.agents/skills/directing-craft/SKILL.md` for hooks, shot sizing, camera discipline, performance direction, mood staging, and lighting contrast on every cut. Keep the headless OpenGL renderer (`src/stage.py`) as the default engine; use `.agents/skills/roblox-studio-engine/SKILL.md`, `src/roblox_studio_mcp.py`, and `src/roblox_motion.luau` only when the creator explicitly opts into rendering in Roblox Studio.
+11. Use `.agents/skills/channel-growth/SKILL.md` with local `studio/Roblox Studio/Channel-Profile.md` and `work/channel-profile.json` when identifying niches, writing 3-5 hooks, looking up sounds, or drafting TikTok/Instagram/YouTube descriptions. Use `.agents/skills/lowpoly-analog-horror/SKILL.md` and `src/lowpoly.py` when building non-Roblox PS1/low-poly or analog horror episodes (`style='lowpoly'` or `'analog'`).
+12. For rigging, motion blocking, and motion verification across either engine, load the matching skills on demand: `roblox-rigging`, `animation-craft`, `creature-animation`, `animation-library` (`src/motion.py`), `motion-reference-researcher`, and `animation-qa` (`src/motion_qa.py`).
 
 ## Who does what
 
-- Default: one agent handles research, scripting, revisions, checks and production. No second model or handoff file is required. A human can provide the independent cold read.
-- Only split the work if the creator opts in with `work/script-handoff.json` (see [setup](README.md#optional-script-handoff)). Use the configured labels, not assumptions about the current model.
+- Default: one capable lead handles research, scripting, rigging, animation, checks and production by loading the relevant skills (`SKILL.md` -> `references/`) as needed. Keep `work/script-handoff.json` intact when enabled; never launch overlapping agent chains or six separate model calls for one beat.
+- Only split writing if the creator opts in with `work/script-handoff.json` (see [setup](README.md#optional-script-handoff)). Use the configured labels, not assumptions about the current model.
+- Production responsibilities map directly to skills (a solo lead covers all six, delegating only truly independent deliverables):
+  - **Director:** storytelling, shot sizing, emotional intent, acting direction, continuity (`directing-craft`).
+  - **Rigging Specialist:** skeleton structure, script sanitation, `Motor6D`/`Bone` checks, rig capability gate (`roblox-rigging`, `src/roblox_motion.luau`).
+  - **Character Animator:** human acting, key poses, weight transfer, interactions (`animation-craft`, `animation-library`, `src/motion.py`).
+  - **Creature Animator:** non-human gaits, crawling/climbing, predatory timing (`creature-animation`).
+  - **Motion QA Specialist:** `src/motion_qa.py` telemetry + preview strip inspection and timestamped motion defects (`animation-qa`).
+  - **Producer:** audio sync, capture/render pipeline, editing, `check.py`, `publish.py`, and usage efficiency (`roblox-studio-engine` / `render.py`).
 - In split mode the producer researches each new batch, saves the pitch cards, then runs `studio.cmd src/review_app.py --script-brief` followed by every new pitch ID in presentation order. Give the creator the resulting private brief. A shortlist is not a selection.
 - The writer drafts or revises only the requested narration and returns timed Markdown. The writer does not edit registries, studio notes, media or approvals. The producer owns the session sync and handoff, script checks, independent cold read, registration, staging, casting, audio, editing, rendering, covers and QA. Send wording changes back to the writer.
-- In either mode, stop for owner script approval before audio or scene production. Changed narration needs fresh review. Never treat script approval as cut approval.
+- Stop at each approval gate cleanly: never treat script approval as storyboard approval, never treat storyboard approval as motion approval, and never treat a cut in `review/` as publish approval.
+
+## Production workflow gates
+
+1. Script approval (`check.py ID` + cold read) -> 2. Environment & character design (reuse approved sets/casts when unchanged) -> 3. Asset sanitation (`Rig.sanitize`) -> 4. Rig capability verification (`Rig.inspect`) -> 5. Storyboard / Place-1 visual approval (`--preview`) -> 6. Animation blocking (`motion.py` / `roblox_motion.luau`) -> 7. Key poses & world-space contact planning -> 8. Short motion previews (`2-5s` @ 30 fps for key climbs/interactions/reactions; reuse unchanged approved clips) -> 9. Motion QA (`studio.cmd src/motion_qa.py` + preview visual check) -> 10. Owner motion approval -> 11. Animation polishing (retake affected beats only) -> 12. Full capture / render -> 13. Final video QA (`check.py --audio` + FFmpeg + decoded frames) -> 14. Owner review in `review/`.
 
 ## Creative review
 

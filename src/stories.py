@@ -22,6 +22,7 @@ class Episode:
     sound_key: str
     extra_textures: int = 0
     voice: str = 'classic'
+    style: str = 'roblox'
 
     @property
     def slug(self) -> str:
@@ -62,9 +63,9 @@ def get_episode(story: str) -> Episode:
     return EPISODES[story]
 
 
-def validate(lines, duration):
-    if duration < 60 or not lines or lines[0][0] != 0 or not lines[0][1].startswith('In this town,'):
-        raise ValueError('Episodes must run at least one minute and open at zero with “In this town,”')
+def validate(lines, duration, *, require_town_hook=True):
+    if duration < 60 or not lines or lines[0][0] != 0 or (require_town_hook and not lines[0][1].startswith('In this town,')):
+        raise ValueError('Episodes must run at least one minute and open at zero' + (' with "In this town,"' if require_town_hook else ''))
     end = duration
     for start, text in reversed(lines):
         if not 0 <= start < end or not text.strip():
