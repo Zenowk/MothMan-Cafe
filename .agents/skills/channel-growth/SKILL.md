@@ -1,20 +1,23 @@
 ---
 name: channel-growth
-description: Audit a creator's TikTok, Instagram, and YouTube Shorts channels to identify winning niche patterns, fix cross-platform consistency gaps, generate 3-5 spoken and muted visual hooks, look up matching trending or atmospheric sounds, and draft ready-to-paste upload descriptions, hashtags, and CTAs. Use whenever preparing uploads, analyzing channel direction, or refreshing upload metadata.
+description: Run FIRST before pitching or scripting to audit existing channels or research viral niche benchmarks, extract winning hook formulas, generate 3-5 spoken and muted visual hooks, and recommend matching music and atmospheric sounds with cut strategy. Also run before upload to build TikTok, Instagram Reels, and YouTube Shorts descriptions, hashtags, and CTAs.
 ---
 
 # Channel Growth, Hooks, Sounds, and Descriptions
 
-Use local creator context (when present) to align every hook, sound choice, cover, and platform description with what actually performs across the creator's channels. Keep channel handles, account metrics, and private analytics strictly local inside `studio/Roblox Studio/Channel-Profile.md` and `work/channel-profile.json`.
+Run this skill at **two clear stages**:
+- **Stage A (Pre-production, FIRST step before pitching or scripting):** Audit local creator channels (or benchmark 3-5 top viral shorts in the target niche if starting fresh), lock the winning hook formula, deliver 3-5 spoken + muted visual hooks, and recommend specific music/sound choices before `media-researcher` drafts story pitches.
+- **Stage B (Post-production, before upload):** Refresh cross-platform upload packages (`TikTok`, `Instagram Reels`, `YouTube Shorts`) matching `review/<slug>/tiktok-upload.txt`.
 
-## 1. Load or refresh creator profile
+Keep channel handles, account metrics, and private analytics strictly local inside `studio/Roblox Studio/Channel-Profile.md` and `work/channel-profile.json`.
+
+## Stage A: Pre-production research (run FIRST)
+
+### 1. Load or benchmark creator/niche profile
 
 1. Read `studio/Roblox Studio/Channel-Profile.md` and `work/channel-profile.json` first if they exist.
-2. If neither file exists yet (or the user asks for a live refresh), copy `templates/channel-profile.md` to `studio/Roblox Studio/Channel-Profile.md`, inspect the user's TikTok, Instagram, and YouTube links once via browser research (never bypass login walls or CAPTCHAs), and record:
-   - Platform handles, bio, follower/view baseline, and brand visual identity (avatar emblem, color palette, thumbnail layout).
-   - Recent posts per platform (title, views/likes, caption pattern, hashtags, audio attribution).
-   - Recurring winning formats (e.g., serialized rules vs standalone folklore vs analog horror).
-   - Quick cross-platform fixes (title typos, mismatched covers across apps, missing platform cross-links, generic `"original sound"` labels).
+2. **If the creator already has channels** and neither file exists (or a refresh is requested): copy `templates/channel-profile.md` to `studio/Roblox Studio/Channel-Profile.md`, inspect the creator's TikTok, Instagram, and YouTube links once via browser/web research (never bypass login walls or CAPTCHAs), and log handles, baseline metrics, brand style, recent top/weak posts, and quick cross-platform consistency fixes.
+3. **If starting a brand-new channel or testing a new genre** with no accounts yet: research 3-5 public viral short-form videos in the target niche and extract their opening hooks, pacing rhythm, comment CTAs, and recurring music/sound textures into a local research summary (`studio/Roblox Studio/research/`).
 
 ## 2. Diagnose winning patterns and gaps
 
@@ -30,14 +33,32 @@ Before locking an upload or new episode opening, deliver 3 to 5 distinct options
 - **Muted visual hook (`0-1.5s`):** What stops the scroll with sound OFF (clear readable subject, visible rule prop, stark contrast, or analog HUD cue inside the TikTok safe zone).
 - **Cover thumbnail text:** Short 2-4 word all-caps headline (`+ PART N` badge only when part of a multi-part series) plus 2-5 word suspense subtitle.
 
-## 4. Sound lookup and audio strategy
+## 4. Sound lookup, music recommendations, and audio strategy
 
-Match the audio delivery to the platform and cut:
-1. Check `work/channel-profile.json` and recent genre winners (via web search or browser lookup when requested) for current high-retention horror/analog audio flavors (e.g., music-box ambient loops, low drone / VHS static, distorted synth textures, subtle clock ticks).
-2. Output 3 concrete TikTok / Reels search keywords, target mood/BPM (e.g., `muted horror ambience`, `weirdcore eerie music box`, `analog horror static drone`), and volume guidance (`8-12 dB` below voice or `8-15%` in-app slider).
-3. Recommend the right cut per platform:
-   - **TikTok:** Prefer clean voice-plus-foley `TikTok.mp4` (music overlaid in-app to ride trending sound discovery), and name the original sound cleanly if posting without external music.
-   - **YouTube Shorts / Instagram Reels:** Recommend `Scored.mp4` (when original atmospheric score carries pacing cleanly) or clean `TikTok.mp4` paired with a trending Reel sound.
+Match the audio delivery and pacing to the platform and cut **before scripting** so line pauses and reveals align with the soundtrack vibe:
+1. Inspect `work/channel-profile.json` (when present) and run live research on current high-retention shorts in the target niche (`@viral` horror/lore/analog sound patterns) to pick **3 music/sound recommendations**.
+2. For each recommendation, specify:
+   - **Track vibe / texture** (e.g., eerie music-box loop, sub-bass dread drone + VHS hiss, dry ticking clock + sparse piano)
+   - **TikTok / Reels in-app search keywords** (exact phrases to search on TikTok/IG audio library)
+   - **Target mood & BPM range** + **loudness rule** (`8-12 dB` below voice, or `8-15%` in-app music slider)
+   - **Cut strategy:** recommend clean voice-plus-foley `TikTok.mp4` (so the creator can overlay the recommended trending TikTok sound in-app and ride discovery), paired with `Scored.mp4` (generated via `src/productions/scores.py` matching the chosen mood/BPM) for YouTube Shorts or Instagram Reels when an original bed fits better.
+
+### Pre-production handoff brief (deliver before `media-researcher`)
+
+Before generating story pitches or scripts, output this concise brief and lock choices with the creator:
+
+```text
+Channel / Niche Brief:
+- Niche angle & pacing: <recommended style: roblox / lowpoly / analog, target 60-75s>
+- Hook options (3-5): <spoken 0-3s line + muted 0-1.5s visual hook + cover headline>
+- Recommended sounds (3): <1. mood/BPM + TikTok search term | 2. ... | 3. ...>
+- Cut plan: <TikTok clean voice+foley for in-app overlay; Scored.mp4 or trending Reels sound>
+- Consistency fixes (if existing channels): <any title/cover/sound fixes>
+```
+
+Pass the approved hooks, mood/BPM, and cut plan directly into `.agents/skills/media-researcher/SKILL.md`.
+
+## Stage B: Post-production upload package
 
 ## 5. Build the per-platform upload package
 

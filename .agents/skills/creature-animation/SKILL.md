@@ -5,7 +5,9 @@ description: Specialist choreography for non-human creatures (quadrupeds, long-l
 
 # Creature & Non-Human Animation
 
-Non-human monsters fail when agents slide an entire rigid creature model with `PivotTo()` or mirror human walk cycles onto four long limbs. Every creature motion starts from limb contacts, weight distribution, shoulder/spine mechanics, and head-first tracking.
+Non-human monsters fail when agents slide an entire rigid creature model with `PivotTo()` or mirror human walk cycles onto four long limbs. Before blocking creature motion, check `studio.cmd src/monsters.py list` and `.agents/skills/creature-foundry/SKILL.md` to confirm the rig's joint tree (`Motor6D` R15, custom `Motor6D`, or `Bone`). Every creature motion starts from limb contacts, weight distribution, shoulder/spine mechanics, and head-first tracking.
+
+- **Posing R15 `generate_avatar` beasts:** Keep legs flexed (`UpperLeg`/`LowerLeg` bent outward in a heavy beast crouch), pitch `LowerTorso`/`UpperTorso` forward (`15-35 deg`), widen `UpperArm` shoulders into an intimidating hunch, and keep head tucked forward (`Neck` counter-pitched so eyes lock on target). Never leave an R15 monster standing stiff like a stock human NPC.
 
 ## 1. Core creature mechanics
 
@@ -13,7 +15,7 @@ Non-human monsters fail when agents slide an entire rigid creature model with `P
 - **Shoulder & spine drive long-limbed anatomy:** Roll shoulders (`+-12-20 deg`) forward as a long forearm reaches, curve the spine/torso (`pitch`/`twist`) toward the load, and stagger rear legs `0.25-0.35` phase behind opposite front limbs (diagonal quadruped walk).
 - **Head-first tracking & predatory stillness:** Eyes and horns acquire the target **3-6 frames** before shoulders follow. During stalking or ambushes, hold the head locked razor-steady on the target while torso and shoulders creep underneath.
 - **Weight distribution across supported limbs:** Always keep at least **2-3 limbs planted** during slow creeping or surface climbs unless performing an explicit burst pounce (`ease_in_expo` launch -> `ease_in_quad` drop -> crouch compress).
-- **Supernatural, yet intentional:** Slow crawling can pause unnaturally mid-reach (`hold` for `0.25-0.4s`), twitch the neck off-axis (`12 deg` roll), or keep joints locked at sharp spider angles while climbing ceilings/walls — deliberate asymmetry reads terrifying; unintentional sliding reads broken.
+- **Supernatural, yet intentional:** Slow crawling can pause unnaturally mid-reach (`hold` for `0.25-0.4s`), twitch the neck off-axis (`12 deg` roll), or keep joints locked at sharp spider angles while climbing ceilings/walls. Deliberate asymmetry reads terrifying; unintentional sliding reads broken.
 - **Secondary overlap on horns, ears, fur, & tails:** Offset horns/head (`+2f`), tail/coat (`+3f`), and loose fur tufts slightly behind spinal impulses so heavy steps settle organically.
 
 ## 2. Locomotion & action modes

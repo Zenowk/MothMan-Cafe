@@ -30,7 +30,16 @@ description: Opt-in alternate renderer using real Roblox Studio via StudioMCP in
 
 ## 2. Rigging, sanitation, and deterministic Studio animation
 
-Follow `.agents/skills/roblox-rigging/SKILL.md` and use `src/roblox_motion.luau` before writing any shot timing:
+Follow `.agents/skills/creature-foundry/SKILL.md`, `.agents/skills/roblox-rigging/SKILL.md`, and use `src/roblox_motion.luau` before writing any shot timing:
+
+### Built-in free Roblox Studio 3D generators (check quota, $0 spend)
+
+Roblox Studio's native generators run on a **free daily allowance** inside Studio (view remaining quota in **Assistant > `...` > Usage**). Never enable paid Robux overage without explicit owner permission.
+
+- **Hero monsters & bulky/tall characters:** Use `generate_avatar` (`pipelineName="npc"`, `r15Plus=false`, `dynamicHead=false`) in upright neutral A-pose so you get a real textured, fully rigged R15 asset automatically. For exact control before generating 3D, pass an approved 2D A-pose sheet via `store_image` -> `attachedImageUri`.
+- **Non-humanoid crawlers / multi-limbed creatures:** Use `generate_mesh` (`segmentation="explicit"`, `partNames=[...]` up to 8 movable parts, optional `hintImage` from `store_image`), then wire `Motor6D` joints at limb seams and validate with `Rig.inspect()`.
+- **Existing single-piece meshes:** Slice with `segment_mesh` (up to 5 movable parts) or run `auto_setup_avatar` for humanoid shapes.
+- **No primitive stick monsters:** Never replace missing 3D assets with bare Luau stick cylinders/cubes. Check `studio.cmd src/monsters.py list` first, then Studio generators / Creator Store (`search_asset`) / optional Blender MCP.
 
 1. **Agents plan; Python + Luau execute loops:** Never capture frame-by-frame through MCP tool calls in chat. Run a local Python controller (`subprocess` JSON-RPC 2.0 to `StudioMCP`) that invokes one pure Luau `frame(t)` function per frame.
 2. **Validate & bind every rig first (`Rig.sanitize` + `Rig.inspect` + `Rig.bind`):** Strip every embedded `Script`/`LocalScript`/`ModuleScript` immediately after `insert_asset`, reject rigid `0`-joint models for acting, verify `AvatarJointUpgrade = Disabled` for R6, and separate root placement (`PivotTo`) from local `Motor6D` joint articulation (`baseC0 * offset` in Edit mode, or `Motor6D.Transform` if layered over `Animator` in Play mode). Moving whole rigid models with `PivotTo()` alone is prohibited for character/creature acting.
@@ -47,7 +56,7 @@ Follow `.agents/skills/roblox-rigging/SKILL.md` and use `src/roblox_motion.luau`
 - **Motion preview gate (`2-5s` @ `30 fps`):** Before full-episode capture (`15-35 min`), capture short previews for walks/turns, climbs, and key reactions, run `studio.cmd src/motion_qa.py --telemetry ... --frames-dir ...`, inspect `motion_strip.jpg`, and retake **only affected frame ranges** by global frame index.
 - **Crisp custom 2D faces & asset cleanup:** Use `Weld` (never `WeldConstraint`) + `SurfaceGui` (`PixelsPerStud = 400`), disable any stray `DepthOfFieldEffect` / `BlurEffect`, lock `EditQualityLevel.Level21` during capture, and never upload images/models without owner consent.
 
-## 4. Workflow integration with MothMan-Cafe
+## 4. Workflow integration with the toolkit
 
 1. Follow `.agents/skills/directing-craft/SKILL.md` for shot pacing, hooks, framing, and safe boxes.
 2. Validate the script and generate speech/foley/captions first using the standard pipeline (`studio.cmd src/check.py ID`, `studio.cmd src/audio.py ID`, `studio.cmd src/check.py ID --audio`).

@@ -40,6 +40,10 @@
 !/.agents/skills/creature-animation/references/bed-climb-choreography.md
 !/.agents/skills/animation-library/
 !/.agents/skills/animation-library/SKILL.md
+!/.agents/skills/creature-foundry/
+!/.agents/skills/creature-foundry/SKILL.md
+!/.agents/skills/creature-foundry/references/
+!/.agents/skills/creature-foundry/references/prompt-recipes.md
 !/.agents/skills/motion-reference-researcher/
 !/.agents/skills/motion-reference-researcher/SKILL.md
 !/.agents/skills/impeccable/
@@ -61,6 +65,7 @@
 !/templates/
 !/templates/channel-profile.md
 !/templates/episode.md
+!/templates/monster.md
 !/templates/production.md
 
 !/assets/
@@ -76,8 +81,10 @@
 !/src/editor.py
 !/src/faces.py
 !/src/lowpoly.py
+!/src/monsters.py
 !/src/motion.py
 !/src/motion_qa.py
+!/src/blender_mcp.py
 !/src/publish.py
 !/src/render.py
 !/src/review_app.py

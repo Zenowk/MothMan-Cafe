@@ -9,8 +9,9 @@ A model that looks good in a screenshot is **not** animation-ready until its ske
 
 ## 1. House rules (non-negotiable)
 
-- **Real Roblox humanoids in Studio:** Human characters in Roblox Studio must be proper **R6** (preferred for authentic classic style) or **R15** humanoid models — never handmade box characters glued together out of loose Parts.
-- **Solid block arms and hands:** Keep arms and hands strictly solid block geometry on character builds (avoid `r15Plus` articulated digits/knuckles when calling `generate_avatar`).
+- **Real Roblox humanoids in Studio:** Human characters in Roblox Studio must be proper **R6** (preferred for authentic classic style) or **R15** humanoid models, never handmade box characters glued together out of loose Parts.
+- **Never assemble hero monsters out of bare primitive sticks or cubes:** Follow `.agents/skills/creature-foundry/SKILL.md` and `studio.cmd src/monsters.py list` first. Source hero monsters from the local Monster Vault, Roblox Studio's native free generators (`generate_avatar`, `generate_mesh`, `segment_mesh`), rigged Creator Store assets, or optional Blender MCP, then inspect joints here.
+- **Solid block arms and hands:** Keep human arms and hands strictly solid block geometry on character builds (avoid `r15Plus` articulated digits/knuckles when calling `generate_avatar`).
 - **Disable `AvatarJointUpgrade` for R6:** Confirm `StarterPlayer.AvatarJointUpgrade = Enum.AvatarJointUpgrade.Disabled` before posing R6 `Motor6D` joints (`Roblox_Studio` MCP scripts check this automatically via `Rig.inspect`).
 - **Zero unauthorized uploads / free-model scripts:** Always run `Rig.sanitize(model)` immediately after `insert_asset` to strip every embedded `Script`, `LocalScript`, and `ModuleScript`. Never upload assets without explicit owner approval.
 - **Sharp faces with `Weld`, never `WeldConstraint`:** Attach a thin transparent front decal card (`Transparency=1`, `CanCollide=false`, `Massless=true`, `SurfaceGui` `PixelsPerStud=400`, `ImageLabel`) to `Head` using a classic `Weld` (`C0 = CFrame.new(0, 0, -Head.Size.Z * 0.5 - 0.02)`). `WeldConstraint` shows green viewport selection boxes.
@@ -20,8 +21,8 @@ A model that looks good in a screenshot is **not** animation-ready until its ske
 | Rig type | Joints | `IKControl` support | MCP `generate_animation` / `auto_setup_avatar` | Best use |
 | --- | --- | --- | --- | --- |
 | **R6 Humanoid** | `RootJoint`, `Neck`, `Left/Right Shoulder`, `Left/Right Hip` (`Motor6D`) | Limited (single-segment limbs look stiff with IK) | **No** (both MCP tools output/target R15/R15+ only!) | Classic boxy Roblox narrative cast (paired with `src/roblox_motion.luau` procedural clips). |
-| **R15 Humanoid** | 15 parts + `Motor6D` (with `AvatarJointUpgrade=Disabled`) | **Full** (`BaseParts` as `EndEffector` + `ChainRoot`) | **Yes** (`generate_animation` + `auto_setup_avatar`) | Characters needing elbows/knees or authored R15 clips (`KeyframeSequence` / `Animator`). |
-| **Custom `Motor6D` Creature** | Hierarchical `Motor6D` tree under `HumanoidRootPart`/`Root` | Optional on multi-segment chains | No (`auto_setup_avatar` forces humanoid R15 layout) | Bed monsters, crawlers, winged/horned creatures built from clean articulated sub-models. |
+| **R15 Humanoid** | 15 parts + `Motor6D` (with `AvatarJointUpgrade=Disabled`) | **Full** (`BaseParts` as `EndEffector` + `ChainRoot`) | **Yes** (`generate_avatar(pipelineName="npc", r15Plus=false)`, `generate_animation`, `auto_setup_avatar`) | Characters needing elbows/knees or bulky humanoid/tall monsters generated with `generate_avatar`. |
+| **Custom `Motor6D` Creature** | Hierarchical `Motor6D` tree under `HumanoidRootPart`/`Root` | Optional on multi-segment chains | `generate_mesh(segmentation="explicit", partNames=...)` / `segment_mesh` -> manual `Motor6D` joints | Quadrupeds, multi-limbed crawlers, winged/horned creatures split into up to 8 named movable parts (`partNames`). |
 | **Skinned Mesh (`Bone`)** | `MeshPart` with internal `Bone` hierarchy | **No direct `Bone` IK** unless bound to R15 BaseParts | Partial (depends on R15 naming) | Drive `Bone.CFrame` / `WorldCFrame` procedurally (`Rig.applyPose` supports `bones`). |
 | **RigidStatic (`0` joints)** | None (`MeshPart` / grouped `Parts` only) | None | Convert ONLY if `auto_setup_avatar` fits humanoid shape | **Reject** for creature/hero animation; rebuild into a `CustomMotor6D` hierarchy or replace asset. |
 

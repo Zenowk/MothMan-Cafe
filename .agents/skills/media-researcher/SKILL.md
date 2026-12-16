@@ -6,6 +6,10 @@ description: Research a genre online, pitch at least five original stories, then
 
 Run this procedure before writing dialogue, synthesizing audio, or coding 3D scenes for any new episode or redo. Keep research, pitches and scripts local.
 
+## 0. Read Pre-Production Channel Growth Brief first
+
+Before researching pitches or drafting narration, check the `channel-growth` Stage A brief (hooks, niche angle, target style `roblox`/`lowpoly`/`analog`, and the 3 music/sound recommendations). Feed the selected hook shape and music/sound mood directly into each pitch card's `hook`, `beats`, and `notes` (`music direction`) below.
+
 ## 1. Live online research
 
 Use live web search to study 2 to 3 real works in the target genre plus 60-second short-form narrative structures. Cite sources in the private research note:

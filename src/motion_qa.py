@@ -59,16 +59,20 @@ def analyze_telemetry(data: dict, tol: QATolerances | None = None) -> dict:
 
     # Pre-check floor contact errors on single samples
     for s in samples:
+        for key in ('contacts', 'joints'):
+            if isinstance(s.get(key), list):  # Luau encodes an empty table as []
+                s[key] = {}
         t = float(s['t'])
         for cname, cmeta in s.get('contacts', {}).items():
             pos = cmeta.get('pos')
             if not pos:
                 continue
             y = float(pos[1])
-            if y < floor_y - cfg.max_penetration_h * rig_h:
-                add('error', 'ground_penetration', t, f'{cname} y={y:.3f} below floor {floor_y:.3f}')
-            if cmeta.get('planted') and y > floor_y + cfg.max_float_h * rig_h:
-                add('warn', 'floating_planted_contact', t, f'{cname} marked planted at y={y:.3f} above floor {floor_y:.3f}')
+            support = float(cmeta.get('surface_y', floor_y))  # a bed or ledge replaces the floor for this contact
+            if y < support - cfg.max_penetration_h * rig_h:
+                add('error', 'ground_penetration', t, f'{cname} y={y:.3f} below surface {support:.3f}')
+            if cmeta.get('planted') and y > support + cfg.max_float_h * rig_h:
+                add('warn', 'floating_planted_contact', t, f'{cname} marked planted at y={y:.3f} above surface {support:.3f}')
 
     prev_joint_vel = None
     static_start = None
