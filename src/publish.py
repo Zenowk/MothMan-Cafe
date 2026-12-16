@@ -13,11 +13,21 @@ from stories import CATALOG, EPISODES, Episode, audio_dir, get_episode, publish_
 VAULT_ROOT = Path('studio/Roblox Studio')
 EPISODE_NOTES_DIR = VAULT_ROOT / 'episodes'
 STATUS_FILE = Path('STATUS.md')
-TRACKED_ARTIFACTS = ('Scored.mp4', 'TikTok.mp4', 'storyboard.jpg')
+TRACKED_ARTIFACTS = (
+    'Scored.mp4',
+    'TikTok.mp4',
+    'YouTube.mp4',
+    'storyboard.jpg',
+    'storyboard-16x9.jpg',
+    'frame1-hook.png',
+    'thumbnail-youtube.png',
+)
 CUT_FILES = {
     'tiktok': ('TikTok.mp4',),
     'scored': ('Scored.mp4',),
+    'youtube': ('YouTube.mp4',),
     'both': ('TikTok.mp4', 'Scored.mp4'),
+    'all': ('TikTok.mp4', 'Scored.mp4', 'YouTube.mp4'),
 }
 TABLE_START = '<!-- STATUS_TABLE_START -->'
 TABLE_END = '<!-- STATUS_TABLE_END -->'
@@ -136,19 +146,19 @@ def _episode_rows() -> list[dict[str, str]]:
         done_m = _read_manifest(done)
         cuts = []
         for folder in (pub, done, rev):
-            for name in ('TikTok.mp4', 'Scored.mp4'):
+            for name in ('TikTok.mp4', 'Scored.mp4', 'YouTube.mp4'):
                 if (folder / name).exists() and name not in cuts:
                     cuts.append(name)
 
-        if pub_m and any((pub / name).exists() for name in ('TikTok.mp4', 'Scored.mp4')):
+        if pub_m and any((pub / name).exists() for name in ('TikTok.mp4', 'Scored.mp4', 'YouTube.mp4')):
             stage = 'ready-to-publish'
         elif done_m:
             stage = 'published'
-            if not any((done / name).exists() for name in ('TikTok.mp4', 'Scored.mp4')) and not cuts:
+            if not any((done / name).exists() for name in ('TikTok.mp4', 'Scored.mp4', 'YouTube.mp4')) and not cuts:
                 cuts = ['cloud only (purged)']
         elif rev_m and _is_stale(ep, rev_m):
             stage = 'stale'
-        elif any((rev / name).exists() for name in ('TikTok.mp4', 'Scored.mp4', 'storyboard.jpg')):
+        elif any((rev / name).exists() for name in ('TikTok.mp4', 'Scored.mp4', 'YouTube.mp4', 'storyboard.jpg', 'storyboard-16x9.jpg')):
             stage = 'in-review'
         else:
             stage = 'script'
@@ -311,7 +321,7 @@ def mark_published(story: str, clean_review: bool = False, url: str = '') -> Pat
     ep = get_episode(story)
     pub = publish_dir(story)
     pub_m = _read_manifest(pub)
-    if pub_m is None or not any((pub / name).is_file() for name in ('TikTok.mp4', 'Scored.mp4')):
+    if pub_m is None or not any((pub / name).is_file() for name in ('TikTok.mp4', 'Scored.mp4', 'YouTube.mp4')):
         raise FileNotFoundError(f'No approved MP4 found in {pub}. Approve into ready-to-publish/ first.')
 
     done = published_dir(story)

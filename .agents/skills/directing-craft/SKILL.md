@@ -7,16 +7,16 @@ description: Vertical 9:16 directing, camera framing, staging by mood, blocky-ch
 
 Distilled from frame-by-frame measurements of viral "In this town, ..." Roblox shorts and classic film grammar (`laSenu/roblox-in-this-town`, MIT). Apply these rules on every episode regardless of renderer.
 
-## 1. The viral baseline (measured tendencies)
+## 1. Retention and scroll-stop baseline (measured tendencies)
 
-- **Hook within 1.5s:** Frame one clear, well-lit character at medium distance (head ~10-15% of frame height) with the town rule visible immediately, even muted. Never open on an empty location, dark muddy shot, tiny distant dots, or foliage blocking the lens.
+- **Frame-1 (`0.0s`) Muted Hook Gate:** Viewers decide to keep watching in under 1 second with sound muted. Frame 1 (`review/<slug>/frame1-hook.png`) MUST show something immediately readable, tense, or unusual (character reacting, glowing eyes under a bed, ominous rule sign, dark hallway contrast), NEVER a static figure standing in an empty room. Inspect `frame1-hook.png` and the top hook strip on `storyboard.jpg` before rendering full MP4s.
+- **10-15s beat-reset rule:** Long flat stretches stall around 20K-50K views. Introduce a visible camera shift, lighting/prop turn, or story beat every `10-15s` (monitored by `src/check.py` pacing checks), and target a median shot length of `1.4-2.6s`. Never hold an identical dead frame longer than `3s` unless deliberate horror stillness is the scare.
 - **Places, not random backgrounds:** Keep 49-83% of cuts inside 2-4 core locations revisited from new angles rather than spawning a fresh location every sentence.
 - **Give every location life and a landmark:** Give rooms a recognizable anchor (window lock, porch fixture, bedside lamp, counter) and visually change the room state when the story returns.
-- **One visible change per sentence:** Target median shot length `1.4-2.6s`. Never hold an identical dead frame longer than 3s unless deliberate stillness is the horror beat.
 
-## 2. Shot sizes and 9:16 vertical framing
+## 2. Shot sizes and dual-aspect (`9:16` + `16:9`) framing
 
-Keep important faces, props, and object inserts inside the mobile safe box (`x: 120-900 px`, `y: 240-1260 px` at `1080x1920`), clear of the bottom captions and right-edge UI buttons.
+Keep important faces, props, and object inserts centered inside the vertical mobile safe box (`x: 120-900 px`, `y: 240-1260 px` at `1080x1920`), clear of bottom captions and right-edge UI buttons. When an episode will also render in native `16:9` (`1920x1080`) for YouTube Long-Form compilations (`studio.cmd src/render.py ID --aspect 16:9`), dress the left and right edges of every room/street so wider widescreen frames show real environment depth instead of empty void edges.
 
 | Shot size | Use when | Target share |
 | --- | --- | --- |

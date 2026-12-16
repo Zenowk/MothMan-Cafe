@@ -17,10 +17,11 @@ FONT = Path(__file__).resolve().parents[1] / 'assets' / 'font' / 'Montserrat.ttf
 
 class Captions:
     def __init__(self, story):
+        ep = get_episode(story)
         path = audio_dir(story) / 'captions.json'
         self.cues = json.loads(path.read_text(encoding='utf-8'))
-        if not self.cues or self.cues[0][0] != 0 or self.cues[0][2] != 'IN THIS TOWN,':
-            raise ValueError(f'{path} must open with “IN THIS TOWN,” at 0s')
+        if ep.style == 'roblox' and (not self.cues or self.cues[0][0] != 0 or self.cues[0][2] != 'IN THIS TOWN,'):
+            raise ValueError(f'{path} must open with "IN THIS TOWN," at 0s')
         self.starts = [start for start, _, _ in self.cues]
         self.font = ImageFont.truetype(FONT, 90)
         self.font.set_variation_by_axes([900])
@@ -58,19 +59,23 @@ class Captions:
         # 90 px Montserrat Black at this texture scale has a ~54 px cap height at 1080p.
         u = min((t - start) / .15, 1.) - 1.
         pop = 1. + u * u * (.38 * u + .28)
-        stage.caption = (.79 * pop, min(1., .92 + 2.4 * (t - start)))
+        base_scale = .44 if stage.size[0] > stage.size[1] else .79
+        stage.caption = (base_scale * pop, min(1., .92 + 2.4 * (t - start)))
 
 
 @contextmanager
-def movie(story, width, height, scored=False):
-    """Encode the picture cleanly, defaulting to voice-plus-effects TikTok.mp4 only."""
+def movie(story, width, height, scored=False, aspect='9:16', clean_only=False):
+    """Encode the picture cleanly, defaulting to TikTok.mp4 (9:16) or YouTube.mp4 (16:9)."""
     ep = get_episode(story)
     duration = ep.duration
     if duration < 60:
         raise ValueError('Episodes must run at least one minute')
     source = audio_dir(story)
     mix, clean = source / 'mix.wav', source / 'clean.wav'
-    stems = (mix, clean) if scored else (clean,)
+    if aspect == '16:9':
+        stems = (clean if clean_only else mix,)
+    else:
+        stems = (mix, clean) if scored else (clean,)
     for stem in stems:
         info = sf.info(stem)
         expected_samples = duration * info.samplerate
@@ -91,8 +96,13 @@ def movie(story, width, height, scored=False):
     with TemporaryDirectory(dir=target) as temp:
         scored_out = Path(temp) / 'Scored.mp4'
         tiktok_out = Path(temp) / 'TikTok.mp4'
-        primary = scored_out if scored else tiktok_out
-        primary_audio = mix if scored else clean
+        youtube_out = Path(temp) / 'YouTube.mp4'
+        if aspect == '16:9':
+            primary = youtube_out
+            primary_audio = clean if clean_only else mix
+        else:
+            primary = scored_out if scored else tiktok_out
+            primary_audio = mix if scored else clean
         command = [
             *ffmpeg, '-f', 'rawvideo', '-pixel_format', 'rgb24', '-video_size', f'{width}x{height}',
             '-framerate', str(FPS), '-i', 'pipe:0', '-i', str(primary_audio),
@@ -116,10 +126,11 @@ def movie(story, width, height, scored=False):
                 raise subprocess.CalledProcessError(status, command)
             if count != expected:
                 raise ValueError(f'Expected {expected} frames, got {count}')
-        if scored:
+        if aspect == '9:16' and scored:
             subprocess.run([
                 *ffmpeg, '-nostdin', '-i', str(scored_out), '-i', str(clean),
                 '-c:v', 'copy', *mux, str(tiktok_out),
             ], check=True)
-        for cut in ((scored_out, tiktok_out) if scored else (tiktok_out,)):
+        outputs = (youtube_out,) if aspect == '16:9' else ((scored_out, tiktok_out) if scored else (tiktok_out,))
+        for cut in outputs:
             cut.replace(target / cut.name)

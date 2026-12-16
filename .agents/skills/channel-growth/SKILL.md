@@ -21,10 +21,15 @@ Keep channel handles, account metrics, and private analytics strictly local insi
 
 ## 2. Diagnose winning patterns and gaps
 
-Group recent uploads into formats and identify:
-- **Primary niche & sub-niches:** State the exact core hook formula (e.g., rule-driven horror micro-stories, regional folklore, low-poly PS1 analog horror) and which style each channel audience rewards.
-- **Visual consistency:** Flag any cover mismatch, cluttered thumbnail typography, or style drift between TikTok, Instagram Reels, and YouTube Shorts.
-- **Cross-platform hygiene:** Flag typos in titles, missing `tiktok-upload.txt` descriptions, or uploads using broken auto-generated sound names instead of curated original sound names or trending audio overlays.
+## 2. Diagnose winning patterns, baselines, and monetization readiness
+
+Run `studio.cmd src/channel_metrics.py report` before choosing a topic or pitching:
+- **Single Semantic ID lane:** Keep each channel strictly locked to one recognizable format (for example, 3D rule-horror micro-stories) so YouTube and TikTok know who to serve every upload. Never mix unrelated genres on the same channel.
+- **New-account warm-up:** On a fresh account, browse, watch, selectively like, comment, and subscribe naturally in the target niche for 2-3 days before posting the first video.
+- **Median / 3x Hit / 5-Streak rule:** Compute your channel's median ("Normal") views across the last 20 uploads (`src/channel_metrics.py`). Ignore posting-time, day-of-week, and volume myths. When a video scores **>=3x median**, immediately pitch **5 streak follow-ups** inside that exact format family with fresh twists. Give a new format ~10 uploads before judging; if **20-30 uploads** pass with zero 3x hits, pivot the format instead of tweaking upload times or hashtags.
+- **Dual-platform monetization cadence (`61s+` Shorts + `8+ min` 16:9 Long-Form):** Build episodes as tight **65-90s** stories in native `9:16` (eligible for TikTok `61s+` Creator Rewards and fast hook validation), then compile 4-6 winners natively in `16:9` (`studio.cmd src/render.py ID --aspect 16:9` + `studio.cmd src/compile_longform.py`) into an **8-10+ minute YouTube Long-Form anthology** (unlocking mid-roll ads and insulating revenue from the Feb 1, 2027 YouTube Partner Program shift requiring 8,000 watch hours or 20M Shorts views in 90 days for new channels and 10M/90d ongoing Shorts views).
+- **YPP 6-point audit & human authorship proof:** Before applying for YouTube Partner Program, audit main theme, most-viewed videos, newest videos, top watch-time videos, titles/thumbnails/descriptions, and the About section. Keep local scripts, voice/foley stems, 3D scene files, and manifests organized so an under-5-minute workflow walkthrough can clear any reused-content review.
+- **Visual & cross-platform consistency:** Flag any cover mismatch, cluttered thumbnail typography, style drift, typos in titles, or broken auto-generated sound names.
 
 ## 3. Generate a 3-5 Hook Pack for a video
 
@@ -66,6 +71,7 @@ For any finished cut (and compatible with `review/<slug>/tiktok-upload.txt`), ge
 
 | Platform | Required fields | Guidelines |
 | --- | --- | --- |
-| **TikTok** | Short punchy caption (`<= 150` chars teaser), 4-6 targeted hashtags, in-app sound search keyword, 1 rule-based comment CTA | Hook curiosity without spoiling the twist; ask viewers what they would do under the rule. |
-| **Instagram Reels** | 2-line atmospheric hook + whitespace, 5-8 mixed niche hashtags (`#inhistown #robloxhorror #analoghorror #storytime` etc.), share/save trigger | Keep text above the bottom reel chrome; align cover frame with `thumbnail.png`. |
-| **YouTube Shorts** | Clean searchable title (`<= 60` chars, zero typos), 2-sentence spoiler-free synopsis with series part link/hint, 3-5 tags | Include clear series label (`Part 1`, `Part 2`, `Final`) when serialized; avoid leading truncation bugs. |
+| **TikTok (`61s+`)** | Short punchy caption (`<= 150` chars teaser), 4-6 targeted hashtags, in-app sound search keyword, 1 rule-based comment CTA | Verify `duration >= 61s` (`src/check.py`) so the post qualifies for TikTok Creator Rewards; ask viewers what they would do under the rule. |
+| **Instagram Reels** | 2-line atmospheric hook + whitespace, 5-8 mixed niche hashtags, share/save trigger | Keep text above bottom reel chrome; align cover frame with `thumbnail.png`. |
+| **YouTube Shorts** | Clean searchable title (`<= 60` chars, zero typos), 2-sentence spoiler-free synopsis with series part link/hint, 3-5 tags | Put strong searchable keywords in title + description + opening audio; include clear series label (`Part 1`, `Part 2`) when serialized. |
+| **YouTube Long-Form (`16:9`, `8+ min`)** | High-curiosity title + `1920x1080` cover (`thumbnail-youtube.png`), 2-sentence premise synopsis, auto-generated `youtube-chapters.txt` from `src/compile_longform.py` | Keep native `16:9` framing (zero cropped sidebars), clean left-aligned thumbnail text, and verify runtime >= `8:00` for mid-roll eligibility. |

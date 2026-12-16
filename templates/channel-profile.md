@@ -31,8 +31,23 @@ Copy this file locally to `studio/Roblox Studio/Channel-Profile.md` (and keep st
 1. `<Opening hook pattern>`
 2. `<Rule-based comment CTA>`
 
-## Cross-Platform Audit Fixes
+## Semantic ID Lane & Warm-Up Checklist
+
+- **One-second channel format:** `<e.g., 65-90s first-person 3D horror stories starting with one town rule>`
+- **Primary monetization lane:** `<TikTok 61s+ Creator Rewards + 8-10 min 16:9 YouTube Long-Form anthologies>`
+- [ ] Account warmed up naturally for 2-3 days in target niche before first upload (new channels only).
+- [ ] Every upload stays inside the same Semantic ID lane (no random off-niche posts).
+
+## Median / 3x-Hit / Streak Tracker (`src/channel_metrics.py`)
+
+Run `studio.cmd src/channel_metrics.py report` before pitching new episodes:
+- **TikTok median ("Normal"):** `0` | **3x+ Hit threshold:** `0` | **Active streak format:** `<none>`
+- **YouTube median ("Normal"):** `0` | **3x+ Hit threshold:** `0` | **Switch check (<20-30 posts w/ 0 hits?):** `<ok>`
+
+## Cross-Platform & YPP Audit Checklist
 
 - [ ] Verify identical series part numbering and cover titles across TikTok, IG, and YT.
 - [ ] Proofread every platform title/caption for typos before uploading.
+- [ ] Confirm TikTok uploads meet `>= 61s` (`src/check.py`) and YouTube Long-Form compilations meet `>= 8:00` (`src/compile_longform.py`).
 - [ ] Replace generic auto sound labels by pairing clean `TikTok.mp4` with verified in-app sound searches.
+- [ ] Before YPP application: audit main theme, most-viewed, newest, top watch-time videos, titles/thumbnails/descriptions, About section, and keep workflow proof archived locally.

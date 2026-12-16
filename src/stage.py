@@ -212,7 +212,14 @@ class Stage:
         self.eye = center + rotation(-pitch,yaw,0)[:3,2]*self.focus
         n,f = .06,90.
         a = self.size[0]/self.size[1]
-        projection = np.array([[2*lens,0,0,0],[0,2*lens*a,0,0],
+        if a > 1.0:
+            # Preserve vertical headroom in landscape 16:9 instead of zooming tightly onto heads.
+            m11 = 2*lens*.78
+            m00 = m11/a
+        else:
+            m00 = 2*lens
+            m11 = 2*lens*a
+        projection = np.array([[m00,0,0,0],[0,m11,0,0],
                                [0,0,-(f+n)/(f-n),-2*f*n/(f-n)],[0,0,-1,0]],'f4')
         self.vp = projection @ view(self.eye,center,roll)
         self.center = center

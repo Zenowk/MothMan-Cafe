@@ -75,7 +75,10 @@
 
 !/src/
 !/src/audio.py
+!/src/blender_mcp.py
+!/src/channel_metrics.py
 !/src/check.py
+!/src/compile_longform.py
 !/src/narration.py
 !/src/avatars.py
 !/src/editor.py
@@ -84,7 +87,6 @@
 !/src/monsters.py
 !/src/motion.py
 !/src/motion_qa.py
-!/src/blender_mcp.py
 !/src/publish.py
 !/src/render.py
 !/src/review_app.py

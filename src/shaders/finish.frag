@@ -81,7 +81,8 @@ void main(){
         col=mix(col,vec3(1.),params.w);
     }
     if(caption.x>0.){
-        vec2 coord=(uv-vec2(.48,.315))*vec2(1.,-8./scale.y)/caption.x+.5;
+        vec2 cap_center=scale.y>1.0?vec2(.50,.14):vec2(.48,.315);
+        vec2 coord=(uv-cap_center)*vec2(1.,-8./scale.y)/caption.x+.5;
         if(all(lessThan(abs(coord-.5),vec2(.5)))){
             vec4 ink=texture(label,coord);
             col=mix(col,ink.rgb,ink.a*caption.y);

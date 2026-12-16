@@ -34,6 +34,62 @@ def check_script(ep):
     return labels, count
 
 
+def check_pacing(ep) -> dict:
+    """Check Option 3 retention heuristics: Frame-1 hook brevity, 10-15s beat resets, and cut lengths."""
+    warnings: list[str] = []
+    if not ep.script:
+        return {
+            'warnings': ['No timed cues found.'],
+            'first_cue_sec': 0.0,
+            'first_cue_words': 0,
+            'max_beat_span_sec': float(ep.duration),
+            'tiktok_61s_ok': ep.duration >= 61,
+            'youtube_midroll_ok': ep.duration >= 480,
+        }
+
+    first_start, first_text = ep.script[0]
+    first_end = ep.duration if len(ep.script) == 1 else ep.script[1][0]
+    first_sec = round(float(first_end - first_start), 2)
+    first_words = len(first_text.split())
+    if first_sec > 4.5 or first_words > 14:
+        warnings.append(
+            f'First cue takes {first_sec:.2f}s ({first_words} words); tighten under ~4.5s / 14 words '
+            'and ensure Frame 1 (0.0s) stops the scroll muted.'
+        )
+
+    max_span = 0.0
+    max_at = 0.0
+    for i, (start, _) in enumerate(ep.script):
+        end = ep.duration if i + 1 == len(ep.script) else ep.script[i + 1][0]
+        span = float(end - start)
+        if span > max_span:
+            max_span = span
+            max_at = float(start)
+    if max_span > 15.0:
+        warnings.append(
+            f'Long cue span {max_span:.2f}s at {max_at:.2f}s (>15s); break up beats every 10-15s '
+            'to protect retention.'
+        )
+    elif max_span > 12.0:
+        warnings.append(
+            f'Cue span {max_span:.2f}s at {max_at:.2f}s (>12s); verify a visual change or beat shift occurs within 10-15s.'
+        )
+
+    if ep.duration < 61:
+        warnings.append(
+            f'Duration {ep.duration}s is under 61s (ineligible for TikTok 61s+ Creator Rewards; raise to >=61s for TikTok monetization).'
+        )
+
+    return {
+        'warnings': warnings,
+        'first_cue_sec': first_sec,
+        'first_cue_words': first_words,
+        'max_beat_span_sec': round(max_span, 2),
+        'tiktok_61s_ok': ep.duration >= 61,
+        'youtube_midroll_ok': ep.duration >= 480,
+    }
+
+
 def check_audio(ep, labels):
     folder = audio_dir(ep.id)
     cues = json.loads((folder / 'captions.json').read_text(encoding='utf-8'))
@@ -73,10 +129,14 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('story', choices=EPISODES)
     parser.add_argument('--audio', action='store_true', help='Also inspect generated audio and caption timing')
+    parser.add_argument('--strict-pacing', action='store_true', help='Fail if retention/duration heuristics emit warnings')
     args = parser.parse_args()
     ep = get_episode(args.story)
     try:
         labels, count = check_script(ep)
+        pacing = check_pacing(ep)
+        if args.strict_pacing and pacing['warnings']:
+            raise ValueError('Pacing check failed: ' + ' | '.join(pacing['warnings']))
         if args.audio:
             total, longest = check_audio(ep, labels)
     except (ValueError, OSError, sf.LibsndfileError) as error:
@@ -84,3 +144,10 @@ if __name__ == '__main__':
     print(f'PASS {ep.id}: {ep.voice}, {count} words, {count*60/ep.duration:.0f} WPM, '
           f'{len(labels)} captions' + (f', timing and 3 WAVs, gaps between lines: '
                                      f'{total:.2f}s total, {longest:.2f}s longest' if args.audio else ''))
+    print(
+        f"PACING: hook {pacing['first_cue_sec']:.2f}s ({pacing['first_cue_words']}w), "
+        f"max beat span {pacing['max_beat_span_sec']:.2f}s, "
+        f"TikTok 61s+={'YES' if pacing['tiktok_61s_ok'] else 'NO'}"
+    )
+    for note in pacing['warnings']:
+        print(f'NOTE: {note}')
