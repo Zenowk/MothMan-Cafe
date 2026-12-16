@@ -23,7 +23,8 @@ description: Opt-in alternate renderer using real Roblox Studio via StudioMCP in
    studio.cmd src/roblox_studio_mcp.py --check
    ```
    Optional flags:
-   - `--print-config` prints ready-to-paste JSON (`mcp_config.json`) and Codex TOML snippets using `src/roblox_studio_mcp.cmd`.
+   - `--print-config` prints ready-to-paste JSON (`~/.omp/agent/mcp.json` for OMP, `mcp_config.json` for Antigravity/Claude/Cursor) and TOML snippets using `src/roblox_studio_mcp.cmd`.
+   - `--write-omp` adds `"Roblox_Studio"` to `~/.omp/agent/mcp.json`.
    - `--write-antigravity` adds `"Roblox_Studio"` to `~/.gemini/config/mcp_config.json`.
    - Keep `src/roblox_studio_mcp.cmd` as the MCP command on Windows; it forwards to `%LOCALAPPDATA%\Roblox\mcp.bat` when present or auto-discovers the newest `%LOCALAPPDATA%\Roblox\Versions\version-*\StudioMCP.exe`.
 

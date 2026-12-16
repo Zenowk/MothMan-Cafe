@@ -144,19 +144,25 @@ def probe_mcp(target: Path, timeout: float = 6.0) -> dict:
             proc.kill()
 
 
-def mcp_server_entry() -> dict:
-    return {
+def mcp_server_entry(*, include_type: bool = False) -> dict:
+    entry = {
         'command': 'cmd.exe',
         'args': ['/d', '/c', str(CMD_LAUNCHER)],
     }
+    if include_type:
+        return {'type': 'stdio', **entry}
+    return entry
 
 
 def antigravity_config_path() -> Path:
     return _real_userprofile() / '.gemini' / 'config' / 'mcp_config.json'
 
 
-def write_antigravity_config() -> Path:
-    path = antigravity_config_path()
+def omp_config_path() -> Path:
+    return _real_userprofile() / '.omp' / 'agent' / 'mcp.json'
+
+
+def _merge_server_json(path: Path, entry: dict) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     data: dict = {}
     if path.exists():
@@ -164,9 +170,17 @@ def write_antigravity_config() -> Path:
         if raw:
             data = json.loads(raw)
     servers = data.setdefault('mcpServers', {})
-    servers['Roblox_Studio'] = mcp_server_entry()
+    servers['Roblox_Studio'] = entry
     path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
     return path
+
+
+def write_antigravity_config() -> Path:
+    return _merge_server_json(antigravity_config_path(), mcp_server_entry())
+
+
+def write_omp_config() -> Path:
+    return _merge_server_json(omp_config_path(), mcp_server_entry(include_type=True))
 
 
 def cmd_check() -> int:
@@ -199,7 +213,9 @@ def cmd_check() -> int:
             status = 'error' if is_err else 'ok'
             print(f"list_roblox_studios  : [{status}] {text or '(empty response)'}")
     cfg_path = antigravity_config_path()
+    omp_path = omp_config_path()
     print(f"Antigravity config   : {cfg_path} ({'present' if cfg_path.exists() and cfg_path.stat().st_size > 0 else 'not configured'})")
+    print(f"OMP config           : {omp_path} ({'present' if omp_path.exists() and omp_path.stat().st_size > 0 else 'not configured'})")
     print('\nTo accept live MCP calls in Roblox Studio:')
     print('  1. Open Roblox Studio and open a place file.')
     print('  2. Click Assistant (top-right) -> ... -> Manage MCP Servers.')
@@ -209,8 +225,11 @@ def cmd_check() -> int:
 
 def cmd_print_config() -> int:
     json_cfg = {'mcpServers': {'Roblox_Studio': mcp_server_entry()}}
+    omp_cfg = {'mcpServers': {'Roblox_Studio': mcp_server_entry(include_type=True)}}
     escaped = str(CMD_LAUNCHER).replace('\\', '\\\\')
-    print('=== Antigravity / Claude / Cursor (mcp_config.json) ===')
+    print('=== OMP (~/.omp/agent/mcp.json) ===')
+    print(json.dumps(omp_cfg, indent=2))
+    print('\n=== Antigravity / Claude / Cursor (mcp_config.json) ===')
     print(json.dumps(json_cfg, indent=2))
     print('\n=== Codex (~/.codex/config.toml) ===')
     print('[mcp_servers.Roblox_Studio]')
@@ -224,12 +243,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--check', action='store_true', help='Locate binaries and test StudioMCP JSON-RPC handshake')
     parser.add_argument('--print-config', action='store_true', help='Print JSON and TOML MCP config snippets')
     parser.add_argument('--write-antigravity', action='store_true', help='Register Roblox_Studio in ~/.gemini/config/mcp_config.json')
+    parser.add_argument('--write-omp', action='store_true', help='Register Roblox_Studio in ~/.omp/agent/mcp.json')
     args = parser.parse_args(argv)
-    if not (args.check or args.print_config or args.write_antigravity):
+    if not (args.check or args.print_config or args.write_antigravity or args.write_omp):
         args.check = True
     rc = 0
     if args.write_antigravity:
         written = write_antigravity_config()
+        print(f'Wrote Roblox_Studio MCP config to {written}')
+    if args.write_omp:
+        written = write_omp_config()
         print(f'Wrote Roblox_Studio MCP config to {written}')
     if args.check:
         rc = cmd_check()

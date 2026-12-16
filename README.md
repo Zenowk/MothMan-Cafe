@@ -114,6 +114,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 
   ```bat
   studio.cmd src/roblox_studio_mcp.py --check
+  studio.cmd src/roblox_studio_mcp.py --write-omp
   studio.cmd src/roblox_studio_mcp.py --print-config
   ```
 
