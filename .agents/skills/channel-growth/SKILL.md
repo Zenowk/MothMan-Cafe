@@ -14,6 +14,15 @@ Keep channel handles, account metrics, viral benchmark caches, and private analy
 
 ## Stage A1: Pre-pitch research (run FIRST)
 
+### 0. Lock visual format first (ask if not already specified)
+
+Before researching hooks or pitching stories, if the creator has not already named the visual style for this episode, stop and ask them to pick one:
+1. **Roblox-style rule horror (`style='roblox'`):** Crisp beveled Three.js block characters, bold lighting, `"In this town,"` opening hook at `0.00s`.
+2. **PS1 low-poly horror (`style='lowpoly'`):** Crisp retro low-poly 3D (`lowpoly-analog-horror` skill), cold or diary/incident hook.
+3. **VHS / CRT analog horror (`style='analog'`):** Scanlines, chromatic fringe, analog dread (`lowpoly-analog-horror` skill), broadcast/tape/found-footage hook.
+
+Carry the selected `style` into every hook, sound recommendation, pitch card (`media-researcher`), and thumbnail preset (`src/thumbnail.py --style`).
+
 ### 1. Load or benchmark creator/niche profile
 
 1. Read `studio/Roblox Studio/Channel-Profile.md` and `work/channel-profile.json` first if they exist.
@@ -35,7 +44,7 @@ Run `studio.cmd src/channel_metrics.py report` before choosing a topic or pitchi
 Before locking an upload or new episode opening, deliver 3 to 5 distinct options for the first `0-3s`:
 - **Spoken opening line:** Under 14 words, concrete noun/number/rule up front (starts with `"In this town,"` for `style='roblox'`; cold tape/broadcast/diary hook allowed for `style='lowpoly'` or `style='analog'`).
 - **Muted visual hook (`0-1.5s`):** What stops the scroll with sound OFF (clear readable subject, visible rule prop, stark contrast, or analog HUD cue inside the TikTok safe zone).
-- **Cover thumbnail text:** Short 2-4 word all-caps headline (`+ PART N` badge only when part of a multi-part series) plus 2-5 word suspense subtitle.
+- **Cover thumbnail text (`src/thumbnail.py`):** Must pass the 3 profile-grid rules: readable in 0.5 seconds at `180x240` phone-grid size, **1 huge focal subject + 1 readable face + 3 words max** (with 1 punch word highlighted in `--accent`), matching the video's `roblox` or `analog` style, and verified via `<name>-grid-check.png`.
 
 ## 4. Sound lookup, music recommendations, and audio strategy
 
