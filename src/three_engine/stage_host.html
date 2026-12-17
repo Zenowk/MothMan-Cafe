@@ -72,6 +72,10 @@
 
   <script type="module">
     import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
     const glCanvas = document.getElementById('gl');
     const hudCanvas = document.getElementById('hud');
@@ -103,9 +107,16 @@
       const { width, height, style, captions } = state;
       hud.clearRect(0, 0, width, height);
 
+      // Subtle cinematic edge vignette to focus horror lighting
+      const rad = Math.max(width, height) * 0.72;
+      const vig = hud.createRadialGradient(width * 0.5, height * 0.48, rad * 0.35, width * 0.5, height * 0.5, rad);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, style === 'analog' ? 'rgba(3,5,10,0.52)' : 'rgba(3,5,10,0.34)');
+      hud.fillStyle = vig;
+      hud.fillRect(0, 0, width, height);
+
       if (style === 'analog') {
-        // Subtle VHS scanlines + faint analog timestamp cue
-        hud.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        hud.fillStyle = 'rgba(0, 0, 0, 0.16)';
         for (let y = 0; y < height; y += 4) {
           hud.fillRect(0, y, width, 1.5);
         }
@@ -169,7 +180,7 @@
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.08;
+        renderer.toneMappingExposure = 0.96;
         renderer.outputColorSpace = THREE.SRGBColorSpace;
 
         hudCanvas.width = width;
@@ -177,7 +188,7 @@
 
         const scene = new THREE.Scene();
         scene.background = new THREE.Color('#090d18');
-        scene.fog = new THREE.FogExp2('#090d18', style === 'analog' ? 0.085 : 0.035);
+        scene.fog = new THREE.FogExp2('#090d18', style === 'analog' ? 0.085 : 0.042);
 
         const aspect = width / height;
         const fov = aspect > 1.0 ? 44 : 52;
@@ -185,10 +196,28 @@
         camera.position.set(0, 2.0, 5.2);
         camera.lookAt(0, 1.4, 0);
 
+        // Post-processing pipeline with UnrealBloomPass for horror glow on eyes, bulbs, and screens
+        const composer = new EffectComposer(renderer);
+        composer.setPixelRatio(pixelScale);
+        composer.setSize(width, height);
+        const renderPass = new RenderPass(scene, camera);
+        const bloomPass = new UnrealBloomPass(
+          new THREE.Vector2(Math.max(64, Math.round(width * pixelScale)), Math.max(64, Math.round(height * pixelScale))),
+          0.55,
+          0.45,
+          0.72,
+        );
+        const outputPass = new OutputPass();
+        composer.addPass(renderPass);
+        composer.addPass(bloomPass);
+        composer.addPass(outputPass);
+
         const mod = await import(sceneUrl);
         const ctx = {
           THREE,
           renderer,
+          composer,
+          bloom: bloomPass,
           scene,
           camera,
           width,
@@ -208,7 +237,7 @@
         const grab = grabCanvas.getContext('2d');
         grab.imageSmoothingEnabled = pixelScale >= 1.0;
 
-        state = { renderer, scene, camera, mod, ctx, width, height, style, captions, grab };
+        state = { renderer, composer, scene, camera, mod, ctx, width, height, style, captions, grab };
         const gl = renderer.getContext();
         return {
           ok: true,
@@ -217,8 +246,7 @@
       },
 
       // Render frame t, composite the 3D layer and captions, and POST the frame to the local host
-      // server (/__frame) as a quality-0.95 JPEG. A page screenshot re-encodes a PNG through
-      // DevTools on every frame and was ~10x slower; raw pixels are 8 MB per 1080x1920 frame.
+      // server (/__frame) as a quality-0.95 JPEG for fast Python readback.
       async renderFramePixels(t, quality = 0.95) {
         await this.renderFrame(t);
         const { grab, width, height } = state;
@@ -236,7 +264,7 @@
           await state.mod.direct(Number(t), state.ctx);
         }
         state.camera.updateMatrixWorld();
-        state.renderer.render(state.scene, state.camera);
+        state.composer.render();
         drawHud(Number(t));
         return true;
       },
