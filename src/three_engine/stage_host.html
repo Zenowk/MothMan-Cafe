@@ -163,6 +163,7 @@
           preserveDrawingBuffer: true,
           powerPreference: 'high-performance',
         });
+        const debugInfo = renderer.getContext().getExtension('WEBGL_debug_renderer_info');
         renderer.setPixelRatio(pixelScale);
         renderer.setSize(width, height, false);
         renderer.shadowMap.enabled = true;
@@ -200,8 +201,33 @@
           await mod.setup(THREE, ctx);
         }
 
-        state = { renderer, scene, camera, mod, ctx, width, height, style, captions };
-        return { ok: true, renderer: renderer.getContext().getParameter(renderer.getContext().RENDERER) };
+        // Compositing canvas for frame readback: 3D layer (nearest-neighbor when pixelated) + caption HUD.
+        const grabCanvas = document.createElement('canvas');
+        grabCanvas.width = width;
+        grabCanvas.height = height;
+        const grab = grabCanvas.getContext('2d');
+        grab.imageSmoothingEnabled = pixelScale >= 1.0;
+
+        state = { renderer, scene, camera, mod, ctx, width, height, style, captions, grab };
+        const gl = renderer.getContext();
+        return {
+          ok: true,
+          renderer: debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+        };
+      },
+
+      // Render frame t, composite the 3D layer and captions, and POST the frame to the local host
+      // server (/__frame) as a quality-0.95 JPEG. A page screenshot re-encodes a PNG through
+      // DevTools on every frame and was ~10x slower; raw pixels are 8 MB per 1080x1920 frame.
+      async renderFramePixels(t, quality = 0.95) {
+        await this.renderFrame(t);
+        const { grab, width, height } = state;
+        grab.drawImage(glCanvas, 0, 0, width, height);
+        grab.drawImage(hudCanvas, 0, 0);
+        const blob = await new Promise((resolve) => grab.canvas.toBlob(resolve, 'image/jpeg', quality));
+        const res = await fetch('/__frame', { method: 'POST', body: blob });
+        if (!res.ok) throw new Error(`frame upload failed: ${res.status}`);
+        return true;
       },
 
       async renderFrame(t) {

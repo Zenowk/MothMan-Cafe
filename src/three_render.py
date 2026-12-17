@@ -28,6 +28,17 @@ class _SilentModuleHandler(SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         return
 
+    def do_POST(self):
+        # The stage posts raw RGBA frame pixels here; binary over localhost avoids the
+        # DevTools protocol's base64 string transfer, which dominated frame time.
+        if self.path != '/__frame':
+            self.send_error(404)
+            return
+        length = int(self.headers.get('Content-Length', 0))
+        self.server.frame = self.rfile.read(length)
+        self.send_response(204)
+        self.end_headers()
+
 
 def resolve_scene_url(scene_module: str) -> str:
     raw = scene_module.strip().replace('\\', '/')
@@ -142,10 +153,9 @@ class ThreeSession:
         return self
 
     def render_image(self, t: float) -> Image.Image:
-        assert self._page is not None
-        self._page.evaluate('t => window.__STUDIO__.renderFrame(t)', float(t))
-        png_bytes = self._page.screenshot(type='png')
-        return Image.open(BytesIO(png_bytes)).convert('RGB')
+        assert self._page is not None and self._server is not None
+        self._page.evaluate('t => window.__STUDIO__.renderFramePixels(t)', float(t))
+        return Image.open(BytesIO(self._server.frame)).convert('RGB')
 
     def render_rgb_bytes(self, t: float) -> bytes:
         return self.render_image(t).tobytes()
