@@ -200,8 +200,8 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | --- | --- |
 | `Open-Review-App.cmd` | Double-click Windows launcher for the localhost Review App with auto-bootstrap and single-instance reuse |
 | `studio.cmd`, `bootstrap.ps1`, `requirements.txt` | Portable `uv` bootstrapper and isolated Python 3.12 virtual environment runner |
-| `src/three_engine/`, `src/three_render.py` | Offline vendored Three.js (MIT, `three@0.174.0` + `GLTFLoader`), WebGL2 `stage_host.html` (`9:16` & `16:9` + `roblox`/`lowpoly`/`analog` styles + interactive scrubber), solid block-arm `avatars.js` (8 hairstyles + flush `CanvasTexture` faces), `motion.js`, `props.js`, `demo_scene.js`, and headless Playwright/Edge GPU driver |
-| `src/motion.py`, `src/roblox_motion.luau` | Python motion helpers and Roblox Studio Luau rig/IK/telemetry helpers |
+| `src/three_engine/`, `src/three_render.py` | Offline vendored Three.js (MIT, `three@0.174.0` + `GLTFLoader`), WebGL2 `stage_host.html` (`9:16` & `16:9` + `roblox`/`lowpoly`/`analog` styles + interactive scrubber), bevelled block `avatars.js` (painted clothing, elbows and knees, 9 hairstyles incl. hood, flush `CanvasTexture` faces), `motion.js` (velocity-continuous `keyframes` + acting clips), `props.js` (doors, stairs, bell, rug, lamp, dog and other house props), `demo_scene.js`, and headless Playwright/Edge GPU driver |
+| `src/motion.py`, `src/roblox_motion.luau`, `src/roblox_actors.luau`, `src/studio_capture.py` | Python motion helpers, Roblox Studio Luau rig/IK/telemetry helpers, clip-driven Studio actors (catalog avatars, block-head faces, scrubbed `AnimationTrack`s), and a persistent StudioMCP capture client |
 | `src/monsters.py`, `src/motion_qa.py`, `src/video_review.py`, `src/channel_metrics.py` | Local Monster Vault CLI, automated Motion QA telemetry/frame checker (`motion_strip.jpg`), post-render MP4 forensics extractor (`sheet_*.jpg`), and median/3x-hit/streak analyzer |
 | `src/narration.py`, `src/audio.py`, `src/soundtrack.py` | Cached local Kokoro (`classic` and `adam`) speech synthesis, foley mixer, and animated caption timing (`captions.json`) |
 | `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py`, `src/compile_longform.py` | Pre-render + pacing validation, Frame-1 muted hook + 20-panel storyboards, `9:16` + `16:9` H.264 encoding, covers, and 8-10+ min YouTube anthology compiler |
@@ -247,7 +247,7 @@ Out of the box, the defaults, prompt recipes, retro passes, and voice pacing tar
 | --- | --- | --- |
 | **Monsters / non-human creatures** | `.agents/skills/creature-foundry/`, `.agents/skills/creature-animation/`, `src/monsters.py`, `templates/monster.md` | No core Python module imports `monsters.py`; or keep `monsters.py` and repurpose it for recurring pets, mechs, or NPC casts. |
 | **PS1 / VHS analog horror visuals** | `.agents/skills/lowpoly-analog-horror/` | Delete if you only render clean stylized scenes (`style='roblox'` in `stage_host.html`). |
-| **Roblox Studio MCP pipeline** | `.agents/skills/roblox-studio-engine/`, `.agents/skills/roblox-rigging/`, `src/roblox_studio_mcp.py`, `src/roblox_studio_mcp.cmd`, `src/roblox_motion.luau` | Delete if you render exclusively in the default Three.js engine (`src/three_engine/`). |
+| **Roblox Studio MCP pipeline** | `.agents/skills/roblox-studio-engine/`, `.agents/skills/roblox-rigging/`, `src/roblox_studio_mcp.py`, `src/roblox_studio_mcp.cmd`, `src/roblox_motion.luau`, `src/roblox_actors.luau`, `src/studio_capture.py` | Delete if you render exclusively in the default Three.js engine (`src/three_engine/`). |
 | **Blender MCP modeling helper** | `src/blender_mcp.py` | Delete if you do not use Blender. |
 | **Review App UI design skills** | `.agents/skills/impeccable/`, `.agents/skills/ui-ux-pro-max/` | Maintainer-only UI skills for modifying `src/review_app.py`; deleting them never affects video production. |
 

@@ -28,4 +28,4 @@ Save reusable breakdowns concisely in `studio/Roblox Studio/qa/<slug>-motion-ref
 beat | duration (frames @ 30fps) | origin joint | planted contacts | weight shift | key easing & lag | original adaptation
 ```
 
-- **Translate, never copy:** Map observations onto our parameterized tools (`src/motion.py` clips / `src/roblox_motion.luau` joint offsets) adjusted to rigid Roblox R6/R15 or creature proportions. Never clone recognizable copyrighted sequences.
+- **Translate, never copy:** Map observations onto our parameterized tools (`src/three_engine/motion.js` keyframe clips / Roblox `AnimationTrack` clips) adjusted to rigid Roblox R6/R15 or creature proportions. Never clone recognizable copyrighted sequences.

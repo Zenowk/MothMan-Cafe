@@ -94,6 +94,8 @@
 !/src/roblox_motion.luau
 !/src/roblox_studio_mcp.cmd
 !/src/roblox_studio_mcp.py
+!/src/roblox_actors.luau
+!/src/studio_capture.py
 !/src/soundtrack.py
 !/src/stories.py
 !/src/three_render.py

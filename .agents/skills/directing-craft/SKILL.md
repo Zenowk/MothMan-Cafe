@@ -1,6 +1,6 @@
 ---
 name: directing-craft
-description: Vertical 9:16 directing, camera framing, staging by mood, blocky-character acting, and pre-render visual QA distilled from viral short-form story measurements. Use when planning shots, building scenes, or inspecting storyboards in either the default OpenGL renderer or the optional Roblox Studio engine.
+description: Vertical 9:16 directing, camera framing, staging by mood, blocky-character acting, and pre-render visual QA distilled from viral short-form story measurements. Use when planning shots, building scenes, or inspecting storyboards in either the default Three.js engine or the optional Roblox Studio engine.
 ---
 
 # Directing Craft for Vertical Story Shorts

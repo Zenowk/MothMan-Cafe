@@ -58,7 +58,7 @@ Every script must pass all five checks before audio synthesis or 3D scene coding
 1. **One-breath rule:** A first-time viewer can repeat the world rule in one plain sentence after second 5.
 2. **Zero math or logic leaps:** Every cause directly produces its effect with consistent numbers and physical actions. Never stack unrelated rules or reverse basic cause and effect.
 3. **One planted payoff:** The final twist reuses only a concrete detail already shown in seconds 0 to 30, ideally with symmetrical irony.
-4. **Mute-watch legibility:** Every beat maps to an unmistakable physical change on `src/stage.py` boxes, spheres, faces, or 768x768 PIL cards so the plot reads clearly with sound muted.
+4. **Mute-watch legibility:** Every beat maps to an unmistakable physical change on Three.js block avatars, flush CanvasTexture faces, props, or 768x768 PIL cards so the plot reads clearly with sound muted.
 5. **Independent cold-read test:** Give one fresh reader only the narration, with no outline or design notes. Ask for a plain retelling and any unclear beats. If they hesitate or misread a beat, get a revision and repeat the cold read. Choose word count from the approved pace and time available for speech. Never fill a pause just to hit a target.
 
 ## 3. Script sign-off and unslop

@@ -4,7 +4,7 @@ Never apply fixed arbitrary pixel or stud thresholds blindly across every creatu
 
 | Parameter | Default (Teen R6, `30 fps`, `H=4.0`) | How to scale |
 | --- | --- | --- |
-| `rig_height` (`H`) | `4.0` OpenGL / `5.0` Roblox R6 | All spatial thresholds (`max_root_speed_per_h`, `max_foot_slide_h`, `max_float_h`, `max_penetration_h`) multiply automatically by `rig_height` so giant or tiny creatures keep fair bounds. |
+| `rig_height` (`H`) | `2.6` Three.js block avatar / `5.0` Roblox R6 | All spatial thresholds (`max_root_speed_per_h`, `max_foot_slide_h`, `max_float_h`, `max_penetration_h`) multiply automatically by `rig_height` so giant or tiny creatures keep fair bounds. |
 | `max_root_speed_per_h` | `4.2 H/s` (walk/sprint range) | Lower to `1.8 H/s` for slow stalking creatures; raise to `6.5 H/s` for supernatural lunges or pounces. |
 | `max_joint_vel_deg_s` | `540 deg/s` | Tight close-ups (`head >= 30%`) reveal jitter more strongly — tighten to `360 deg/s`; fast slap/impact beats should carry `impact=True`. |
 | `max_foot_slide_h` | `0.045 H` per sample step | Keep tight (`<= 0.03 H`) on floor close-ups showing shoes/slippers/paws; allow up to `0.07 H` on distant wides or slipping ice/mud actions. |

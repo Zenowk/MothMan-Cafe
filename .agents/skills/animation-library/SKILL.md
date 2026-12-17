@@ -1,13 +1,34 @@
 ---
 name: animation-library
-description: Guide for composing, blending, layering, mirroring, and reusing parameterized animations via `src/motion.py` (Python/OpenGL) and `src/roblox_motion.luau` (Roblox Studio). Use instead of re-writing bespoke walk cycles or reactions per episode.
+description: Guide for composing, blending, layering, and reusing parameterized animations via `src/three_engine/motion.js` (default Three.js engine), `src/motion.py` (Python telemetry and QA), and `src/roblox_motion.luau` / Roblox clips (Roblox Studio). Use instead of re-writing bespoke walk cycles or reactions per episode.
 ---
 
-# Reusable Animation Library (`motion.py` & `roblox_motion.luau`)
+# Reusable Animation Library (`motion.js`, `motion.py` & `roblox_motion.luau`)
 
 Stop rebuilding basic locomotion and reaction poses from scratch on each episode. Compose episodes by scheduling parameterized clips into a deterministic `Timeline` evaluated at timestamp `t`, keeping private scene choreography completely separate in `src/productions/` or local Studio scripts.
 
-## 1. Python / OpenGL usage (`src/motion.py` + `src/avatars.py`)
+## 1. Three.js usage (`src/three_engine/motion.js` + `src/three_engine/avatars.js`)
+
+```javascript
+import { createAvatar, poseAvatar, handWorld } from '/src/three_engine/avatars.js';
+import { keyframes, knock, sleepwalk, coverMouth, breath, tremble, addPose, mergeDelta } from '/src/three_engine/motion.js';
+
+// In direct(t, ctx): every pose is a pure function of t, so any frame renders identically.
+const knockPose = addPose(knock(t - 17.4, { count: 3, rate: 0.36 }), breath(t, 0.6));
+poseAvatar(boy, { ...knockPose, root_pos: [0.45, 0, -1.0], root_rot: [0, 0, 0], face: 'void' });
+
+// Custom beat: velocity-continuous keys; `hold` pins a contact frame.
+const reach = keyframes(t - 46.9, [
+  [0.0, { r_arm: [0, 0, 6], r_elbow: [-6, 0, 0] }],
+  [0.12, { r_arm: [8, 0, 4] }],                       // anticipation
+  [0.4, { r_arm: [-70, 0, -34], r_elbow: [-62, 0, 0] }, { hold: true }],
+]);
+```
+
+### Built-in clips (`motion.js`)
+`idleBreath`, `walkCycle` (knee lift, elbow follow-through), `sleepwalk`, `turnHead`, `knock`, `tapGlass`, `rubEyes`, `pointAt`, `wave`, `nervousIdle`, `whisperLean`, `creepTilt`, `coverMouth`, `flinch` (returns `step` back distance), `crouch`, `recoilFear`. Life layers: `breath(t)`, `tremble(t)`. Composition: `keyframes`, `blendPoses`, `layerPose`, `addPose`, `mergeDelta`, `Timeline`. QA: `sampleTelemetry(avatar, t)` feeds `src/motion_qa.py`.
+
+## 2. Python usage (`src/motion.py`, telemetry and offline QA)
 
 ```python
 from motion import Clip, Timeline
@@ -19,8 +40,7 @@ hero_tl = Timeline([
     Clip('look_around', start=3.6, duration=1.0, overlay=True, priority=2),
 ], rig_name='hero', scale=1.0)
 
-pose = hero_tl.evaluate(t)
-cast_actor(d, root @ transform(pose.root_pos, pose.root_rot), 'narrator', pose=pose)
+pose = hero_tl.evaluate(t)  # offline planning, telemetry and QA; render poses come from motion.js
 ```
 
 ### Built-in parameterized clips (`motion.CLIPS`)
@@ -33,7 +53,7 @@ cast_actor(d, root @ transform(pose.root_pos, pose.root_rot), 'narrator', pose=p
 - **Layering (`overlay=True`, higher `priority`):** Overrides/adds head tracking, pointing, or arm reaches right over an active walk or idle without duplicating the walk cycle.
 - **Built-in QA export:** Call `hero_tl.sample_telemetry(times, rig_height=4.0, floor_y=0.0, cuts=(...), holds=(...), impacts=(...))` and pipe directly into `src/motion_qa.py`.
 
-## 2. Roblox Studio Luau usage (`src/roblox_motion.luau`)
+## 3. Roblox Studio Luau usage (`src/roblox_motion.luau`)
 
 ```lua
 local MotionLib = require(path.to.roblox_motion)
@@ -47,8 +67,8 @@ MotionLib.Rig.applyPose(rig, pose, baseCFrame) -- Edit mode deterministic baseC0
 local sample = MotionLib.Rig.sampleTelemetry(rig, t, { cut = false }, pose)
 ```
 
-## 3. Extending the library
+## 4. Extending the library
 
-- Put **general-purpose** new clips (applicable across 2+ genres/episodes) into `src/motion.py` and/or `src/roblox_motion.luau`.
-- Keep **episode-specific props/story beats** inside local private scene modules (`src/episode_*.py` or private Studio scripts) driving `Timeline` layers cleanly.
+- Put **general-purpose** new clips (applicable across 2+ genres/episodes) into `src/three_engine/motion.js` (and mirror into `src/motion.py` when Python telemetry needs it) or `src/roblox_motion.luau`.
+- Keep **episode-specific props/story beats** inside local private scene modules (`src/productions/<scene>.js` or private Studio scripts) driving `Timeline` layers cleanly.
 - Never add empty stubs, placeholder no-ops, or untested functions — add an entry to `test_animation_suite.py` or a synthetic check whenever adding a reusable clip.

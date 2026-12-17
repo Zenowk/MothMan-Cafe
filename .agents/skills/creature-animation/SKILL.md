@@ -1,6 +1,6 @@
 ---
 name: creature-animation
-description: Specialist choreography for non-human creatures (quadrupeds, long-limbed crawlers, ceiling/wall stalkers, predatory monsters). Use when animating creatures crawling, stalking, climbing onto surfaces, pouncing, crouching, dragging, or holding unsettling horror stillness in Studio or OpenGL.
+description: Specialist choreography for non-human creatures (quadrupeds, long-limbed crawlers, ceiling/wall stalkers, predatory monsters). Use when animating creatures crawling, stalking, climbing onto surfaces, pouncing, crouching, dragging, or holding unsettling horror stillness in Studio or the Three.js engine.
 ---
 
 # Creature & Non-Human Animation

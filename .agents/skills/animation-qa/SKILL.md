@@ -1,6 +1,6 @@
 ---
 name: animation-qa
-description: Automated and visual motion verification skill for Roblox Studio and OpenGL shorts. Use before full-resolution capture to catch pose snapping, teleports, foot sliding, floating/penetrating contacts, rigid PivotTo motion, frozen stretches, duplicate frames, and audio desync.
+description: Automated and visual motion verification skill for Roblox Studio and Three.js shorts. Use before full-resolution capture to catch pose snapping, teleports, foot sliding, floating/penetrating contacts, rigid PivotTo motion, frozen stretches, duplicate frames, and audio desync.
 ---
 
 # Animation Quality Assurance

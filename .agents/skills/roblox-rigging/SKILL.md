@@ -1,6 +1,6 @@
 ---
 name: roblox-rigging
-description: Technical rigging and asset validation guide for R6, R15, custom Motor6D creature rigs, Bone skinned meshes, SurfaceGui faces, and script sanitation in Roblox Studio and OpenGL. Always validate or bind rigs before blocking animation.
+description: Technical rigging and asset validation guide for R6, R15, custom Motor6D creature rigs, Bone skinned meshes, SurfaceGui faces, and script sanitation in Roblox Studio and Three.js (`.glb`). Always validate or bind rigs before blocking animation.
 ---
 
 # Roblox Rigging & Asset Validation

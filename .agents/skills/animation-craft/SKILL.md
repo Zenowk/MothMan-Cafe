@@ -1,11 +1,11 @@
 ---
 name: animation-craft
-description: Central animation discipline for fluid, weighted Roblox-style R6/R15, custom creature, and OpenGL block-character movement. Use when blocking character acting, choreographing physical interactions, choosing easings and timing at 30 fps, or converting static beats into expressive performances.
+description: Central animation discipline for fluid, weighted Roblox-style R6/R15, custom creature, and Three.js block-character movement. Use when blocking character acting, choreographing physical interactions, choosing easings and timing at 30 fps, or converting static beats into expressive performances.
 ---
 
 # Animation Craft for Blocky Characters
 
-Apply traditional animation principles to rigid Roblox-style limbs without breaking the blocky silhouette (`src/motion.py` and `src/roblox_motion.luau`). Never slide feet, teleport roots across shots, or leave speakers frozen during narration.
+Apply traditional animation principles to rigid Roblox-style limbs without breaking the blocky silhouette (`src/three_engine/motion.js` and `src/roblox_motion.luau`). Never slide feet, teleport roots across shots, or leave speakers frozen during narration.
 
 ## 1. Core mechanical principles (adapted for rigid limbs)
 
@@ -27,7 +27,7 @@ Apply traditional animation principles to rigid Roblox-style limbs without break
 
 ## 2. Adaptation by rig / engine
 
-- **OpenGL (`src/avatars.py` + `src/motion.py`):** Pass `pose=timeline.evaluate(t)` to `Avatars.actor(...)` (waist-pivoted `torso` lean/twist, `hip_y`, per-leg swing, solid block arms).
+- **Three.js (`src/three_engine/avatars.js` + `src/three_engine/motion.js`):** Call `poseAvatar(avatar, pose)` every frame from `direct(t, ctx)`. Avatars have waist-pivoted `torso`, `head`, two-segment arms and legs (`l_arm`/`l_elbow`, `l_leg`/`l_knee`), `hip_y`, and flush CanvasTexture faces. Build acting from `keyframes()` (velocity-continuous splines, `hold` for contacts) or the ready clips (`knock`, `tapGlass`, `rubEyes`, `sleepwalk`, `walkCycle`, `pointAt`, `wave`, `nervousIdle`, `whisperLean`, `creepTilt`, `coverMouth`, `flinch`, `crouch`), then layer `breath()` or `tremble()` with `addPose`/`mergeDelta` so nobody freezes. Plan contacts with `handWorld()` (for example, solve where a hand lands before placing the other character).
 - **Roblox R6 (`src/roblox_motion.luau`):** Pose `RootJoint`, `Neck`, `Left/Right Shoulder`, and `Left/Right Hip` around rest `C0` (`StarterPlayer.AvatarJointUpgrade = Disabled`). Use upper-body torso pitch (`4-18 deg`) and arm angle separation to express weight since R6 lacks elbows/knees.
 - **Roblox R15 / Custom Motor6D rigs:** Add elbow/knee bend on lifting, running, and crawling beats; blend `Motor6D.Transform` cleanly in Play mode or `baseC0 * offset` in Edit mode.
 

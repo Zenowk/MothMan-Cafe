@@ -58,7 +58,7 @@ When the creator enables **Blender MCP** (`blender-mcp` running inside Blender 3
    ```
    Use `--print-config` (or opt-in `--write-omp` / `--write-antigravity`) to wire the MCP entry, then click **Connect to MCP server** inside Blender's addon panel.
 2. **Use Blender MCP for its strengths:**
-   - **PS1 / low-poly analog horror creatures** (`style='lowpoly'` or `'analog'`): sharp faceted silhouettes, vertex colors, and crisp nearest-neighbor pixel textures exported to `src/stage.py` (`.glb`/`.obj`) or Roblox Studio (`.fbx`).
+   - **PS1 / low-poly analog horror creatures** (`style='lowpoly'` or `'analog'`): sharp faceted silhouettes, vertex colors, and crisp nearest-neighbor pixel textures loaded into Three.js with `loadGLB` (`.glb`) or Roblox Studio (`.fbx`).
    - **Kitbashing & customizing recurring monsters:** Adjust shoulder bulk, swap horns/claws/jaws, widen menacing grins, or refine silhouette proportions on an existing base mesh.
    - **Custom non-humanoid `Armature` rigging:** Build clean multi-limbed or winged skeletons and test weight paint before exporting `.fbx` cleanly.
 3. **What to avoid in Blender MCP:** Do not ask an LLM to script high-detail organic muscles from bare `bpy` code cubes/spheres from scratch. Start from sculpted/generated base meshes, low-poly block-outs, or modular horns/claws/heads.

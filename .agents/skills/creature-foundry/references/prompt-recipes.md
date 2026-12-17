@@ -55,9 +55,9 @@ After generation, attach `Motor6D` joints at each shoulder, hip, and neck seam (
 
 ---
 
-## Recipe E: PS1 / low-poly analog horror entity (Blender MCP + `src/lowpoly.py`)
+## Recipe E: PS1 / low-poly analog horror entity (Blender MCP + Three.js)
 
-- **Pipeline:** Blender 3.0+/5.x via `blender-mcp` -> export `.glb` / `.obj` (or procedural `src/lowpoly.py` geometry)
+- **Pipeline:** Blender 3.0+/5.x via `blender-mcp` -> export `.glb` / `.obj` (or procedural Three.js geometry in the scene module)
 - **Design brief for agent:**
 
 > Build a faceted PS1-era low-poly horror entity (`400-1,200` triangles total, flat shading, crisp silhouette). Proportions: asymmetrical hunched shoulders, elongated forearm silhouette, sharp angular jaw, and two stark pale eyes (`#e6ecff`) set in deep dark charcoal (`#1a1d24`) facial planes. Rig to a clean minimal bone hierarchy (`Root`, `Spine`, `Head`, `Arm.L/R`, `Leg.L/R`) and verify weight separation before exporting.
