@@ -1,5 +1,5 @@
 """Episode registry and shooting scripts. Seconds mark hard sync points, not speech pauses."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import importlib
 from pathlib import Path
 import sys
@@ -23,6 +23,8 @@ class Episode:
     extra_textures: int = 0
     voice: str = 'classic'
     style: str = 'roblox'
+    # Dialogue casting: script cue index -> narration profile (e.g. {13: 'mom'}); other cues use `voice`.
+    cast: dict[int, str] = field(default_factory=dict)
 
     @property
     def slug(self) -> str:

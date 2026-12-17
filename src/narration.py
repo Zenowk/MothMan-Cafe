@@ -1,4 +1,4 @@
-"""Local English Kokoro ONNX voices (classic and adam). Cache raw takes, not timing edits."""
+"""Local English Kokoro ONNX voices (classic, adam, mom, girl). Cache raw takes, not timing edits."""
 from functools import cached_property
 import hashlib
 import json
@@ -17,9 +17,12 @@ KOKORO = 'kokoro-v1.0.onnx'
 PROFILES = {
     'classic': (KOKORO, 'am_adam', 0),
     'adam': (KOKORO, 'am_adam', 0),
+    # Character voices for dialogue lines (Episode.cast): an adult woman and a young girl.
+    'mom': (KOKORO, 'af_bella', 0),
+    'girl': (KOKORO, 'af_sky', 0),
 }
-# Percent of natural playback speed. Both share the same cached, unshifted take.
-PLAYBACK = {'classic': 130, 'adam': 100}
+# Percent of natural playback speed; raising it raises pitch too. Profiles sharing a style share cached takes.
+PLAYBACK = {'classic': 130, 'adam': 100, 'mom': 112, 'girl': 150}
 
 
 def load_model(name=KOKORO):

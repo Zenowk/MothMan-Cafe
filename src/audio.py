@@ -1,4 +1,4 @@
-"""Synthesize a story with Kokoro classic or adam, then print both audio mixes."""
+"""Synthesize a story with Kokoro voices (narrator plus cast dialogue), then print both audio mixes."""
 import argparse
 from difflib import SequenceMatcher
 import json
@@ -81,16 +81,18 @@ def _clip(narrator, spoken):
     return _master(x), phones, edges, offsets
 
 
-def _speech(narrator, lines, duration):
+def _speech(narrator, lines, duration, cast=None):
+    """`cast` maps a cue index to another Narrator for dialogue lines."""
     stem = np.zeros(round(duration * RATE), 'f4')
     captions = []
     for i, (start, text) in enumerate(lines):
+        voice = (cast or {}).get(i, narrator)
         end = lines[i + 1][0] if i + 1 < len(lines) else duration
         spoken = text.translate(TRANSLATE)
         available = end - start - (.42 if end == duration else .16)
         if available <= 0:
             raise ValueError(f'Not enough time for cue at {start}s')
-        x, phones, edges, offsets = _clip(narrator, spoken)
+        x, phones, edges, offsets = _clip(voice, spoken)
         length = len(x) / RATE
         if length > available:
             raise ValueError(f'Cue at {start}s needs {length:.3f}s of speech, has {available:.3f}s. '
@@ -99,7 +101,7 @@ def _speech(narrator, lines, duration):
             raise ValueError(f'Narration overruns cut at {end}: {spoken}')
         pos = round(start * RATE)
         stem[pos:pos + len(x)] = x
-        for group, (offset, label) in enumerate(_offsets(narrator.tokenizer, phones, spoken.split())):
+        for group, (offset, label) in enumerate(_offsets(voice.tokenizer, phones, spoken.split())):
             cue = start if not group else start + edges[offsets[offset]] - .035
             cue = round(float(cue), 3)
             if group:
@@ -115,14 +117,16 @@ def produce(story):
     ep = get_episode(story)
     validate(ep.script, ep.duration, require_town_hook=(ep.style == 'roblox'))
     narrator = Narrator(ep.voice)
-    stem, cues = _speech(narrator, ep.script, ep.duration)
+    cast = {i: Narrator(profile) for i, profile in ep.cast.items()}
+    stem, cues = _speech(narrator, ep.script, ep.duration, cast)
     scored, clean = mix(story, stem)
     folder = audio_dir(story)
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in [('narration', stem), ('mix', scored), ('clean', clean)]:
         sf.write(folder / f'{name}.wav', data, RATE, subtype='PCM_24')
     (folder / 'captions.json').write_text(json.dumps(cues, indent=1), encoding='utf-8')
-    print(f'{story}: {ep.voice}, {narrator.hits}/{len(ep.script)} cached takes, {len(cues)} captions -> {folder}')
+    hits = narrator.hits + sum(v.hits for v in cast.values())
+    print(f'{story}: {ep.voice}, {hits}/{len(ep.script)} cached takes, {len(cues)} captions -> {folder}')
 
 
 def audition(path, profiles):

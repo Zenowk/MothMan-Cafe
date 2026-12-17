@@ -45,9 +45,7 @@ export async function setup(THREE, ctx) {
 
   const hero = createAvatar({
     skin: '#f2c8a2',
-    shirt: '#b8242a',
-    accent: '#eef1f6',
-    outfitStyle: 'flannel',
+    shirt: { color: '#b8242a', accent: '#1d1416', pattern: 'plaid' },
     pants: '#1d2432',
     hair: '#221814',
     hairStyle: 'parted',
