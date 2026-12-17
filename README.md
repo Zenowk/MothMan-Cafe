@@ -60,8 +60,10 @@ Open `review/<slug>/frame1-hook.png` and `review/<slug>/storyboard.jpg` first: c
 
 ```bat
 studio.cmd src/render.py ep01
-studio.cmd src/thumbnail.py ep01 --time 45.0 --badge "PART 1" --title "NIGHT RULES" --subtitle "LOCK THE WINDOW"
+studio.cmd src/thumbnail.py ep01 --time 45.0 --title "NOT MY DAD" --accent "#ff3333" --text-pos bottom --zoom 1.15 --focus 0.5,0.45
 ```
+
+`src/thumbnail.py` enforces a **3-word max** by default, supports `--video <mp4>` or `--image <png>` (handy for Roblox Studio or analog horror cuts), grades to match `--style roblox|analog`, and writes `<name>-grid-check.png` so you can verify half-second legibility at actual `180x240` phone-grid size.
 
 ### Example 3: Render native `16:9` episodes and compile an `8-10 min` YouTube anthology
 
@@ -70,7 +72,7 @@ Because your scenes live in 3D, you never crop portrait video for YouTube. Rende
 ```bat
 studio.cmd src/render.py ep01 --aspect 16:9 --preview
 studio.cmd src/render.py ep01 --aspect 16:9
-studio.cmd src/thumbnail.py ep01 --aspect 16:9 --time 45.0 --badge "5 STORIES" --title "RULES AFTER DARK" --subtitle "TRUE NIGHT HORROR"
+studio.cmd src/thumbnail.py ep01 --aspect 16:9 --time 45.0 --title "NEVER LOOK UP" --accent "#ffe047"
 studio.cmd src/compile_longform.py --episodes ep01 ep02 ep03 ep04 ep05 --title "5 HORROR RULES AFTER MIDNIGHT" --out review/Rules-Anthology/YouTube.mp4
 ```
 
