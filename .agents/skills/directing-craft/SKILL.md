@@ -1,6 +1,6 @@
 ---
 name: directing-craft
-description: Vertical 9:16 directing, camera framing, staging by mood, blocky-character acting, and pre-render visual QA distilled from viral short-form story measurements. Use when planning shots, building scenes, or inspecting storyboards in either the default Three.js engine or the optional Roblox Studio engine.
+description: Vertical 9:16 directing, camera framing, staging by mood, blocky-character acting, and pre-render visual QA. Use when planning shots, building scenes, or inspecting storyboards in Blender EEVEE, Three.js or Roblox Studio.
 ---
 
 # Directing Craft for Vertical Story Shorts
@@ -23,7 +23,7 @@ Keep important faces, props, and object inserts centered inside the vertical mob
 | **Wide / Full** | Establishing a new place within 2s, full-body action, comedy | 45-55% |
 | **Medium** | Default storytelling, two-shots (2+ characters when scene allows) | 30-40% |
 | **Medium Close / Close-Up** | Key emotion, realization, shock, twist punchline (hold `<= 1.5s`, avoid two CUs in a row) | 10-15% |
-| **Object Insert** | Any prop the viewer must notice or read (phone text, sign, lock, crate, clock) | 5-10% |
+| **Object Insert** | Any prop or decisive physical action named in narration (gavel bang, thrown rock, phone text, sign, lock, monitor, clock); never stay on a bystander face while a tiny dark prop acts | 5-10% |
 
 - **Avoid narrow-lens monotony:** Do not frame an entire video as single-character eye-level close-ups. Use raised "player camera" wide angles looking slightly down for room geography, then save tight close-ups for real turns.
 - **3/4 staging for flat 2D faces:** Pure 90-degree profiles hide flat facial decals. Turn speakers/reactors roughly 35-45 degrees toward the lens so both eyes read.
@@ -35,7 +35,12 @@ Keep important faces, props, and object inserts centered inside the vertical mob
 - **Cut on action and spoken words:** Land new pictures 0-3 frames early on the naming noun or stressed verb. Cut during a turn or door swing, not before it starts.
 - **Respect punchline holds:** After a major horror twist or punchline, hold at least `0.8-1.5s` (`>= 24-30 frames`) so viewers absorb the visual before cutting away.
 - **Smooth eased motion only:** Ease camera moves in and out (`smoothstep`), never linear keyframes. Avoid mid-speed pure rotations that strobe without motion blur; prefer translating toward/past the subject or cutting cleanly.
-- **Interior line-of-sight discipline:** Never place the camera behind a wall, tree crown, door leaf, or shoulder. Keep minimum clearance from heads (`>= 2.5` units) and props.
+- **Interior line-of-sight & camera safety discipline (3D Roblox / Blender):**
+  - Never place the camera behind a wall, tree crown, door leaf, or shoulder, and never clip inside a character mesh. Keep minimum clearance from heads (`>= 2.5` units) and props.
+  - **Follow moving and turning actors:** When a character walks or turns, track their path and swing with their turn so they never walk past the lens leaving only the back of their head.
+  - **Floor-clamp low-angle shots:** Strictly clamp camera vertical height above `floor_y + clearance` so low-angle shots never dip below the floor into a solid black frame.
+  - **Never aim VFX at the camera:** Film fireballs, explosions, muzzle flashes, or bright bursts from a side or 3/4 angle. Aiming an effect directly into the lens whites out the entire frame.
+  - **Outward normals on volumetric/smoke meshes:** Recalculate normals outward on procedural smoke or effect geometry; inside-out meshes render invisible in Blender with zero error.
 
 ## 4. Directing toolbox by mood
 
@@ -54,8 +59,9 @@ Never add unscripted plot events, dialogue, or characters. Put creativity into *
 
 - **Readable silhouettes:** Lift solid block arms away from torsos so limbs never melt into the shirt block in front view. Lean torsos `5-15 deg` along intent (forward = focus/threat, back = shock) and tilt heads `10-20 deg`. Keep moving holds (`1-3 deg` drift) instead of frozen statues on tense beats.
 - **Value separation:** Contrast character luminance against the wall behind them (`>= 1.3:1` difference). Use cool moonlight/rim separation on dark coats and dark fur so coal-black silhouettes stay sharp on phone screens.
-- **Grade for small phones, not bright desktop monitors:** Keep night interiors readable (`mean luma >= 0.15`, key faces `>= 0.35`) with practical lamps/bounce light, while limiting oversaturated neon hues that clip shadows.
-- **Storyboard inspection checklist:** Before rendering full video, check every panel for wall obstructions, hidden faces, overlapping caption bars on chins/phone text, and unintended solid-block pose intersections.
+- **Grade for small phones, not bright desktop monitors (3D Roblox / Blender lighting):** Keep night interiors readable (`mean luma >= 0.15`, key faces `>= 0.35`) with calibrated practical lamps and soft shadows. Never over-drive scene light until character skin washes out into flat gray, and watch compositor glare/color-filter thresholds so bright highlights do not cast a blue glow halo onto characters.
+- **Keep the most emotional frame unobstructed:** Never cover a character's face, chin, or climax reveal frame with emojis, stickers, badges, or caption bars.
+- **Proof-sheet gate, background render, and style persistence:** Before rendering full video, inspect the storyboard/proof sheet for empty frames, wall obstructions, hidden faces, washed-out skin, dark/black frames, floating actors, overlapping caption bars, and solid-block pose intersections. Run full Blender renders as resumable background processes so interrupted renders pick up from the last completed frame. When the creator gives a repeatable visual fix ("warmer light", "less glare"), save it once to `studio/Roblox Studio/Welcome.md` (`Creative direction`) so future 3D Roblox shorts inherit it.
 
 ## 6. Performance direction and motion continuity
 

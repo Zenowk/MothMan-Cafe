@@ -82,6 +82,8 @@
     const hud = hudCanvas.getContext('2d');
 
     let state = null;
+    // Vertical resolution of the 'lowpoly' and 'analog' 3D layer: 263x468 in 9:16.
+    const RETRO_ROWS = 468;
 
     function findCaption(captions, t) {
       if (!captions || !captions.length) return null;
@@ -116,9 +118,11 @@
       hud.fillRect(0, 0, width, height);
 
       if (style === 'analog') {
+        // One scanline per chunky pixel row, so the lines never beat against the upscale.
         hud.fillStyle = 'rgba(0, 0, 0, 0.16)';
-        for (let y = 0; y < height; y += 4) {
-          hud.fillRect(0, y, width, 1.5);
+        const row = height / RETRO_ROWS;
+        for (let y = 0; y < height; y += row) {
+          hud.fillRect(0, y, width, row * 0.375);
         }
       }
 
@@ -165,7 +169,8 @@
       async init(config) {
         await document.fonts.ready;
         const { sceneUrl, width, height, style = 'roblox', captions = null } = config;
-        const pixelScale = style === 'analog' ? 0.36 : (style === 'lowpoly' ? 0.48 : 1.0);
+        const retro = style === 'analog' || style === 'lowpoly';
+        const pixelScale = retro ? Math.min(1, RETRO_ROWS / height) : 1.0;
         glCanvas.classList.toggle('pixelated', pixelScale < 1.0);
 
         const renderer = new THREE.WebGLRenderer({
@@ -258,6 +263,14 @@
         return true;
       },
 
+      async sampleEevee(t) {
+        if (!state.sampler) {
+          const { createSampler } = await import('./eevee.js');
+          state.sampler = createSampler(state);
+        }
+        return state.sampler(t);
+      },
+
       async renderFrame(t) {
         if (!state) throw new Error('Stage not initialized');
         if (typeof state.mod.direct === 'function') {
@@ -266,6 +279,7 @@
         state.camera.updateMatrixWorld();
         state.composer.render();
         drawHud(Number(t));
+        state.mod.overlay?.(Number(t), hud, state.ctx);
         return true;
       },
     };

@@ -1,4 +1,4 @@
-"""Local English Kokoro ONNX voices (classic, adam, mom, girl). Cache raw takes, not timing edits."""
+"""Local English Kokoro ONNX voices (classic, adam, mom, girl, deep, gruff, soft). Cache raw takes, not timing edits."""
 from functools import cached_property
 import hashlib
 import json
@@ -20,9 +20,13 @@ PROFILES = {
     # Character voices for dialogue lines (Episode.cast): an adult woman and a young girl.
     'mom': (KOKORO, 'af_bella', 0),
     'girl': (KOKORO, 'af_sky', 0),
+    # Male character voices: a slowed, lowered giant; a clipped older man; a quiet young man.
+    'deep': (KOKORO, 'am_onyx', 0),
+    'gruff': (KOKORO, 'bm_george', 0),
+    'soft': (KOKORO, 'am_echo', 0),
 }
 # Percent of natural playback speed; raising it raises pitch too. Profiles sharing a style share cached takes.
-PLAYBACK = {'classic': 130, 'adam': 100, 'mom': 112, 'girl': 150}
+PLAYBACK = {'classic': 130, 'adam': 100, 'mom': 112, 'girl': 150, 'deep': 84, 'gruff': 112, 'soft': 104}
 
 
 def load_model(name=KOKORO):

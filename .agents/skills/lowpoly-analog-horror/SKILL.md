@@ -1,6 +1,6 @@
 ---
 name: lowpoly-analog-horror
-description: Build crisp PS1 low-poly and VHS/CRT analog horror shorts inside the default Three.js engine (`src/three_engine/`, `style='lowpoly'` or `'analog'`). Use when creating non-Roblox low-poly, PS1, or analog horror videos.
+description: Build crisp PS1 low-poly and VHS/CRT analog horror shorts with the Three.js retro presets (`src/three_engine/`, `style='lowpoly'` or `'analog'`). Use when creating non-Roblox low-poly, PS1, or analog horror videos.
 ---
 
 # Low-Poly and Analog Horror Mode (`style='lowpoly'` / `'analog'`)
@@ -13,8 +13,8 @@ Register episodes in `src/productions/catalog.py` with `style='lowpoly'` or `sty
 
 | Style | Best for | What the engine does | Script opening rule |
 | --- | --- | --- | --- |
-| `'lowpoly'` | Clean PS1 explainers, eerily quiet retro outdoors | Renders at `0.48x` pixel ratio with nearest-neighbor upscale (chunky pixels), no antialiasing, light fog (`0.035`) | Cold opening allowed (does not require `"In this town,"`) |
-| `'analog'` | Found footage, EAS broadcasts, security tapes, forest/bunker dread | Renders at `0.36x` pixel ratio, dense fog (`0.085`), VHS scanlines on the HUD layer | Cold opening allowed (`"Tape four..."`, `"Emergency alert..."`) |
+| `'lowpoly'` | Clean PS1 explainers, eerily quiet retro outdoors | Renders 468 rows (263x468 in 9:16) with nearest-neighbor upscale (chunky pixels), no antialiasing, light fog (`0.035`) | Cold opening allowed (does not require `"In this town,"`) |
+| `'analog'` | Found footage, EAS broadcasts, security tapes, forest/bunker dread | Renders 468 rows, dense fog (`0.085`), VHS scanlines on the HUD layer | Cold opening allowed (`"Tape four..."`, `"Emergency alert..."`) |
 
 Captions draw on the HUD canvas above the pixelated 3D layer, so every word stays sharp on phones.
 
@@ -27,6 +27,10 @@ Never mix the bevelled Roblox avatars (`createAvatar`) into `lowpoly` or `analog
 - **Ready props in `src/three_engine/props.js`:** `createStreetLamp`, `createCrtTv`, `createCrate`, `createRoom`, plus `loadGLB` for Blender MCP `.glb` exports (`creature-foundry`).
 
 ## 3. Directing & lighting for analog dread
+
+- **Never a frozen frame by accident:** give each shot a slow push, pull or drift, and give characters blinks, gaze shifts and narration-driven mouths.
+- **Readable darkness:** a mostly black frame works when one subject still reads on a phone. Lift shadows that only hide the set or faces.
+- **Build the hero:** sculpt faces and clothing for the characters on screen instead of stacking plain boxes.
 
 - **Single practical light + thick fog:** one amber streetlight, cabin window, or cyan CRT in heavy `scene.fog` (`FogExp2` `0.06-0.09`) so distant pines dissolve into black-teal mist (`directing-craft` value separation still applies).
 - **Stillness beats frenzy:** hold eerie shots slightly longer while silhouettes barely drift, or slowly push the camera down an empty corridor toward a glowing CRT or doorway.

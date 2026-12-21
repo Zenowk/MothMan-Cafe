@@ -1,5 +1,6 @@
 """Episode registry and shooting scripts. Seconds mark hard sync points, not speech pauses."""
 from dataclasses import dataclass, field
+from collections.abc import Callable
 import importlib
 from pathlib import Path
 import sys
@@ -25,6 +26,17 @@ class Episode:
     style: str = 'roblox'
     # Dialogue casting: script cue index -> narration profile (e.g. {13: 'mom'}); other cues use `voice`.
     cast: dict[int, str] = field(default_factory=dict)
+    require_town_hook: bool | None = None
+    renderer: str = 'eevee'
+    storyboard_times: tuple[float, ...] = ()
+    # Cue index -> vocal arrangement, returning absolute caption group boundaries.
+    arrangements: dict[int, Callable] = field(default_factory=dict)
+    # Alternate spoken spelling by cue, retaining the original words in captions.
+    pronunciations: dict[int, str] = field(default_factory=dict)
+
+    def validate_script(self):
+        hook = self.style == 'roblox' if self.require_town_hook is None else self.require_town_hook
+        validate(self.script, self.duration, require_town_hook=hook)
 
     @property
     def slug(self) -> str:

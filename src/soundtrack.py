@@ -152,6 +152,8 @@ class SoundSpec:
     octave_drop_phrase: int | None = None
     voice_lowpass_from: float | None = None
     beat_seconds: float = 60 / 90
+    dry: bool = False
+    instrumental: Callable | None = None
 
 
 def standard_score(foley: Callable[[np.ndarray, np.random.Generator], None] | None = None) -> SoundSpec:
@@ -252,9 +254,11 @@ def mix(story, stem):
     clean = np.zeros((length, 2), np.float32)
     if spec.foley is not None:
         spec.foley(clean, rng)
-        _room(clean, clean.mean(axis=1), rng, spec.room_decay, .098)
+        if not spec.dry:
+            _room(clean, clean.mean(axis=1), rng, spec.room_decay, .098)
 
-    _room(clean, stem, rng, .65, .027)
+    if not spec.dry:
+        _room(clean, stem, rng, .65, .027)
     for start, end in spec.ghosts:
         a, b = round(start * RATE), round(min(end, ep.duration) * RATE)
         _room(clean[a:], _fade(stem[a:b].copy(), .02, .04), rng, 1.65, .078)
@@ -265,12 +269,16 @@ def mix(story, stem):
     else:
         clean += stem[:, None]
 
-    scored = _score(spec, ep.duration, rng)
-    hop = RATE // 200
-    blocks = stem.reshape(-1, hop)
-    power = np.einsum('ij,ij->i', blocks, blocks) / hop
-    duck = np.minimum(np.sqrt(gaussian_filter1d(power, 19)) / .092, 1)
-    scored.reshape(-1, hop, 2)[:] *= (1 - .29 * duck)[:, None, None]
+    if spec.instrumental:
+        scored = np.zeros_like(clean)
+        spec.instrumental(scored, stem, rng)
+    else:
+        scored = _score(spec, ep.duration, rng)
+        hop = RATE // 200
+        blocks = stem.reshape(-1, hop)
+        power = np.einsum('ij,ij->i', blocks, blocks) / hop
+        duck = np.minimum(np.sqrt(gaussian_filter1d(power, 19)) / .092, 1)
+        scored.reshape(-1, hop, 2)[:] *= (1 - .29 * duck)[:, None, None]
     scored += clean
     for bus in (scored, clean):
         bus[-6000:] *= np.linspace(1, 0, 6000, dtype=np.float32)[:, None]

@@ -16,6 +16,9 @@
 !/.agents/skills/channel-growth/SKILL.md
 !/.agents/skills/lowpoly-analog-horror/
 !/.agents/skills/lowpoly-analog-horror/SKILL.md
+!/.agents/skills/ponytail/
+!/.agents/skills/ponytail/SKILL.md
+!/.agents/skills/ponytail/LICENSE
 !/.agents/skills/directing-craft/
 !/.agents/skills/directing-craft/SKILL.md
 !/.agents/skills/directing-craft/LICENSE
@@ -83,7 +86,10 @@
 !/src/channel_metrics.py
 !/src/check.py
 !/src/compile_longform.py
+!/src/data_sync.py
 !/src/editor.py
+!/src/eevee_render.py
+!/src/eevee_worker.py
 !/src/monsters.py
 !/src/motion.py
 !/src/motion_qa.py
@@ -104,6 +110,7 @@
 !/src/three_engine/
 !/src/three_engine/avatars.js
 !/src/three_engine/demo_scene.js
+!/src/three_engine/eevee.js
 !/src/three_engine/motion.js
 !/src/three_engine/props.js
 !/src/three_engine/stage_host.html

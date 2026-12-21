@@ -1,6 +1,6 @@
 ---
 name: animation-library
-description: Guide for composing, blending, layering, and reusing parameterized animations via `src/three_engine/motion.js` (default Three.js engine), `src/motion.py` (Python telemetry and QA), and `src/roblox_motion.luau` / Roblox clips (Roblox Studio). Use instead of re-writing bespoke walk cycles or reactions per episode.
+description: Guide for composing, blending, layering, and reusing parameterized animations via `src/three_engine/motion.js` (JS scenes directed for EEVEE or WebGL), `src/motion.py` (Python telemetry and QA), and `src/roblox_motion.luau` / Roblox clips (Roblox Studio). Use instead of re-writing bespoke walk cycles or reactions per episode.
 ---
 
 # Reusable Animation Library (`motion.js`, `motion.py` & `roblox_motion.luau`)

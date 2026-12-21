@@ -37,6 +37,12 @@ def build_scores():
 
 `standard_score()` synthesizes an instrumental bed. For synchronized effects pass a local function as `standard_score(foley=your_function)`. It receives `(bus, rng)` and adds samples in place to a 48 kHz stereo float array, with time on the first axis. Keep custom melodies, effect timing, and scene imports private.
 
+## Blender EEVEE (default)
+
+For a native production, set `scene_module='src/productions/<scene_name>.blend'`. Pack textures, set an active camera and time the first frame to zero seconds. The renderer samples from the scene start at its own frame rate. Check both aspect ratios if delivering both cuts.
+
+For rigid JS scenes the renderer evaluates `direct` and sends meshes, textures, poses and lights to EEVEE. Optional `eevee(t, ctx)` can return JSON for a sibling `<scene_name>.eevee.py` hook whose `setup(scene)` returns `direct(t, data)` for Blender-only assets. Mark replaced JS roots with `userData.eeveeReplace = true`.
+
 ## `src/productions/<scene_name>.js` (Three.js ES module)
 
 Write each episode scene as a plain Three.js ES module exporting `setup(THREE, ctx)` and `direct(t, ctx)`. Zero Node.js or bundler step is required: `src/three_engine/stage_host.html` maps `'three'` and `'three/addons/'` offline and renders deterministically at any timestamp `t`.

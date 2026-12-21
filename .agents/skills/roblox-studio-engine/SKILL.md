@@ -1,17 +1,17 @@
 ---
 name: roblox-studio-engine
-description: Opt-in alternate renderer using real Roblox Studio via StudioMCP instead of the default offline Three.js engine (`src/three_engine/` + `src/three_render.py`). Use ONLY when the user explicitly asks to render in Roblox Studio or asks about Roblox Studio MCP setup.
+description: Opt-in alternate renderer using Roblox Studio via StudioMCP instead of Blender EEVEE. Use ONLY when the user explicitly asks to render in Roblox Studio or asks about Roblox Studio MCP setup.
 ---
 
 # Optional Roblox Studio Engine (Opt-In Only)
 
-**Default rule:** This toolkit renders with the offline Three.js engine (`src/three_engine/`, `src/three_render.py`, `src/render.py`; scenes are `src/productions/<scene>.js` modules exporting `setup(THREE, ctx)` and `direct(t, ctx)`). Use **this** skill only when the creator explicitly opts into Roblox Studio.
+**Default rule:** Use Blender EEVEE for Roblox-style productions. Use **this** skill only when the creator explicitly opts into Roblox Studio.
 
-| Capability | Default Three.js (`src/render.py`) | Optional Roblox Studio (`StudioMCP`) |
+| Capability | Default EEVEE (`src/render.py`) | Optional Roblox Studio (`StudioMCP`) |
 | --- | --- | --- |
-| Render time (62s 1080p) | Minutes, headless Edge/Chromium WebGL2 | `~0.5-1.0s` per frame through `screen_capture` (`20-30 min`), Studio window must stay visible |
-| Assets | Block avatars, props, `.glb` monsters, CanvasTexture faces | Catalog avatars (`HumanoidDescription`), Creator Store props, Studio generators |
-| Motion | Keyframed clips in `src/three_engine/motion.js` | Real `AnimationTrack` clips (default R15 clips + `generate_animation`) |
+| Capture | Headless Blender | Studio window must stay visible |
+| Assets | Native `.blend` scenes or rigid Three.js scenes | Catalog avatars (`HumanoidDescription`), Creator Store props, Studio generators |
+| Motion | Blender timeline or directed JS clips | Real `AnimationTrack` clips (default R15 clips + `generate_animation`) |
 
 ## 1. Local setup and health check
 

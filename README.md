@@ -1,8 +1,8 @@
 # Short-Form & Long-Form 3D Horror Story Video Toolkit
 
-Built primarily for **horror storytelling out of the box** (Roblox-style rule horror and PS1/low-poly VHS analog horror), this modular toolkit renders vertical **9:16** shorts (`1080x1920`, `65-90s` for TikTok Creator Rewards, YouTube Shorts, and Instagram Reels) and **16:9** YouTube Long-Form anthologies (`1920x1080`, `8-10+ min` with chapter cards and auto-timestamps) from the exact same **Three.js (WebGL2)** 3D scenes, using offline GPU rendering via Playwright + Edge/Chromium, offline voice synthesis, animated punch captions, cover thumbnails, music, and sound effects.
+Render vertical **9:16** shorts (`1080x1920`) and **16:9** anthologies (`1920x1080`) with Blender EEVEE, offline voice synthesis, animated captions, thumbnails, music and sound effects. Three.js still directs existing scenes and renders the low-poly and analog presets.
 
-No Node.js, Roblox Studio, Blender, cloud rendering, or paid voice service is required to start. Both **Roblox Studio MCP** and **Blender MCP** are supported as optional 3D workflows, and horror-specific modules can be removed in minutes if you adapt the engine for comedy, fantasy, sci-fi, LitRPG, or anime/manga recaps (see [Adapting this toolkit for another niche](#adapting-this-toolkit-for-another-niche-what-to-keep-vs-remove)).
+Install Blender 5.3 for the default renderer. No Node.js, Roblox Studio, cloud rendering or paid voice service is required. Both **Roblox Studio MCP** and **Blender MCP** are optional authoring tools.
 
 ## What this toolkit does (and why it exists)
 
@@ -117,7 +117,7 @@ All AI agent skills live in `.agents/skills/` and load automatically in compatib
 
 ## Optional 3D engines & MCP setup (Roblox Studio & Blender)
 
-The toolkit's **default renderer** is offline **Three.js (WebGL2)** driven by Python Playwright + built-in Edge/Chromium GPU (`src/three_engine/` + `src/three_render.py`). You can also opt into **Roblox Studio MCP**, **Blender MCP**, or both:
+Install **Blender 5.3** for EEVEE storyboards, covers and final cuts. Set `BLENDER_BIN` to the executable if Blender is not on PATH or in its standard Windows installation folder. No MCP connection is required. Use a project-relative `.blend` scene with an active camera and an animated timeline, or keep an existing rigid Three.js scene. JS scenes still need Playwright and Edge/Chromium for direction. Use native Blender for skinned characters and instanced geometry. The `lowpoly` and `analog` presets keep their WebGL effects. Optional authoring integrations:
 
 ### Option A: Roblox Studio MCP (`src/roblox_studio_mcp.py`)
 
@@ -249,7 +249,7 @@ Out of the box, the defaults, prompt recipes, retro passes, and voice pacing tar
 | --- | --- | --- |
 | **Monsters / non-human creatures** | `.agents/skills/creature-foundry/`, `.agents/skills/creature-animation/`, `src/monsters.py`, `templates/monster.md` | No core Python module imports `monsters.py`; or keep `monsters.py` and repurpose it for recurring pets, mechs, or NPC casts. |
 | **PS1 / VHS analog horror visuals** | `.agents/skills/lowpoly-analog-horror/` | Delete if you only render clean stylized scenes (`style='roblox'` in `stage_host.html`). |
-| **Roblox Studio MCP pipeline** | `.agents/skills/roblox-studio-engine/`, `.agents/skills/roblox-rigging/`, `src/roblox_studio_mcp.py`, `src/roblox_studio_mcp.cmd`, `src/roblox_motion.luau`, `src/roblox_actors.luau`, `src/studio_capture.py` | Delete if you render exclusively in the default Three.js engine (`src/three_engine/`). |
+| **Roblox Studio MCP pipeline** | `.agents/skills/roblox-studio-engine/`, `.agents/skills/roblox-rigging/`, `src/roblox_studio_mcp.py`, `src/roblox_studio_mcp.cmd`, `src/roblox_motion.luau`, `src/roblox_actors.luau`, `src/studio_capture.py` | Optional for offline EEVEE and Three.js rendering. |
 | **Blender MCP modeling helper** | `src/blender_mcp.py` | Delete if you do not use Blender. |
 | **Review App UI design skills** | `.agents/skills/impeccable/`, `.agents/skills/ui-ux-pro-max/` | Maintainer-only UI skills for modifying `src/review_app.py`; deleting them never affects video production. |
 
@@ -342,4 +342,5 @@ Remove the JSON file and refresh to return to solo mode.
 
 - Keep private files local by never force-adding ignored folders (`review/`, `ready-to-publish/`, `published-videos/`, `work/`, `src/productions/`, `studio/Roblox Studio/`, `STATUS.md`, `backups/`) or placing story characters, channel handles, scripts, or titles inside tracked files. Always review `git diff --cached` before committing a reusable change.
 - Back up private work separately because a fresh Git clone recovers only the shared toolkit.
+- To work with a collaborator, create a private GitHub repo and run `studio.cmd src/data_sync.py init <url>` once, then `studio.cmd src/data_sync.py sync`. It shares scenes, scripts, vault notes, models and narration takes. Videos, voice models and `STATUS.md` stay on each machine. If two people changed the same lines, resolve the listed files and sync again.
 - Reclaim runtime space by closing the studio and deleting `.tools/`, `.venv/`, and downloaded model files in `assets/voice/` without touching private work. Running `studio.cmd bootstrap` restores the environment.

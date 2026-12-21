@@ -1,4 +1,4 @@
-"""Render a storyboard or vertical (9:16) / YouTube widescreen (16:9) MP4s via Three.js into review/."""
+"""Render an EEVEE storyboard or vertical / widescreen MP4 into review/."""
 import argparse
 from pathlib import Path
 from time import perf_counter
@@ -7,8 +7,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 from editor import load_captions, movie
 from publish import record_render
-from stories import EPISODES, FPS, get_episode, review_dir, validate
+from stories import EPISODES, FPS, get_episode, review_dir
 from three_render import ThreeSession
+from eevee_render import render_session
 
 FONT_PATH = Path(__file__).resolve().parents[1] / 'assets' / 'font' / 'Montserrat.ttf'
 
@@ -62,7 +63,7 @@ def build_storyboard_sheet(capture_fn, ep, *, aspect: str = '9:16') -> tuple[Ima
     draw.rectangle((0, hook_row_h - 6, grid_w, hook_row_h), fill=(28, 35, 48))
 
     starts = [cue[0] for cue in ep.script] + [ep.duration]
-    samples = [a + .46 * (b - a) for a, b in zip(starts, starts[1:])]
+    samples = list(ep.storyboard_times) or [a + .46 * (b - a) for a, b in zip(starts, starts[1:])]
     if len(samples) < 20:
         samples.insert(0, 0)
     if len(samples) < 20:
@@ -80,7 +81,7 @@ def build_storyboard_sheet(capture_fn, ep, *, aspect: str = '9:16') -> tuple[Ima
 
 def run(story, preview, scored=False, aspect='9:16', no_captions=False, clean_only=False):
     ep = get_episode(story)
-    validate(ep.script, ep.duration, require_town_hook=(ep.style == 'roblox'))
+    ep.validate_script()
     target = review_dir(story)
     target.mkdir(parents=True, exist_ok=True)
     start = perf_counter()
@@ -90,7 +91,8 @@ def run(story, preview, scored=False, aspect='9:16', no_captions=False, clean_on
         size = (720, 1280) if preview else (1080, 1920)
 
     captions_data = None if no_captions else load_captions(story)
-    with ThreeSession(ep.scene_module, *size, style=ep.style, captions_data=captions_data) as session:
+    capture = {'eevee': render_session, 'three': ThreeSession}[ep.renderer]
+    with capture(ep.scene_module, *size, style=ep.style, captions_data=captions_data) as session:
         if preview:
             sheet, frame0 = build_storyboard_sheet(session.render_image, ep, aspect=aspect)
             hook_name = 'frame1-hook-16x9.png' if aspect == '16:9' else 'frame1-hook.png'

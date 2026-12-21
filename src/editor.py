@@ -1,4 +1,4 @@
-"""Caption cue loader and streaming RGB-to-MP4 FFmpeg encoder for Three.js renders."""
+"""Caption cue loader and streaming RGB-to-MP4 FFmpeg encoder."""
 from contextlib import contextmanager
 import json
 from pathlib import Path

@@ -9,6 +9,7 @@
  * Pose angles are degrees [x, y, z]. Arms hang along -Y; negative X swings a limb forward.
  */
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // ---------------------------------------------------------------- geometry
 
@@ -630,6 +631,36 @@ function buildHair(style, color, H) {
       puff.position.set(x * (w / 0.8), y * (h / 0.74), z);
       g.add(puff);
     }
+  } else if (style === 'shards') {
+    // Chunky faceted spikes over a solid cap shell (stylized Roblox-story look).
+    add(w + 0.08, 0.16, d + 0.08, 0, h / 2 + 0.04, -0.01, 0, 0, 0, 0.06);
+    back(0.55);
+    sides(0.23, -0.06);
+    // A swept fringe and a staggered crown, with the brow line clear.
+    const tuft = new THREE.ConeGeometry(1, 1, 4);
+    const highlight = new THREE.MeshStandardMaterial({ color: shade(color, 0.055), roughness: 0.7 });
+    for (const [x, z, length, lean, pitch, light] of [
+      [-0.34, 0.05, 0.26, 0.58, -0.3, false],
+      [-0.12, 0.02, 0.34, 0.25, -0.4, true],
+      [0.13, 0.04, 0.28, -0.38, -0.5, false],
+      [0.35, 0.03, 0.22, -0.7, -0.3, true],
+      [-0.32, 0.38, 0.24, 0.35, 0.85, true],
+      [-0.10, 0.39, 0.29, -0.33, 0.82, false],
+      [0.12, 0.38, 0.32, -0.65, 0.78, true],
+      [0.33, 0.33, 0.24, -0.78, 0.64, false],
+    ]) {
+      const lock = mesh(tuft, light ? highlight : mat);
+      lock.scale.set(w * 0.26, length, d * 0.28);
+      lock.rotation.set(pitch, Math.PI / 4, lean, 'XZY');
+      lock.position.set(x * w, h / 2 + 0.115, z * d);
+      g.add(lock);
+    }
+  } else if (style === 'slab') {
+    // Flat block hair with a squared front overhang.
+    add(w + 0.1, 0.22, d + 0.1, 0, h / 2 + 0.06, -0.01, 0, 0, 0, 0.04);
+    add(w + 0.12, 0.12, 0.2, 0, h / 2 - 0.02, d / 2 + 0.04, 0, 0, 0, 0.03);
+    back(0.5);
+    sides(0.3, -0.06);
   } else if (style === 'parted' || style === 'swoop') {
     cap();
     back(0.4);
@@ -692,9 +723,29 @@ function wrapFace(mood, skin, vBand) {
   return t;
 }
 
-/** Classic R6 body: 2x2x1 torso, 1x2x1 arms and legs, rounded cylinder head (one stud = 0.52 units). */
+const TOON_CACHE = new Map();
+/** Face for the cube head: the face art cropped to its features and enlarged to fill the front. */
+function toonFace(mood, skin) {
+  const key = `${mood}|${skin}`;
+  if (TOON_CACHE.has(key)) return TOON_CACHE.get(key);
+  const src = drawFaceCanvas(mood, skin).image;
+  const [c, g] = canvas(512, 512);
+  g.fillStyle = skin;
+  g.fillRect(0, 0, 512, 512);
+  g.drawImage(src, 72, 112, 368, 320, 0, 40, 512, 445);
+  const t = tex(c);
+  TOON_CACHE.set(key, t);
+  return t;
+}
+
+/**
+ * R6 body: 2x2x1 torso, 1x2x1 arms and legs (one stud = 0.52 units). headShape 'classic' is the
+ * rounded cylinder head with a wrapped face; 'cube' is a large soft cube head with an enlarged
+ * cartoon face and softer body bevels.
+ */
 function buildR6(opts, shirt, pants, sleeve) {
-  const { skin = '#f2c9a0', shoes = '#2b2b33', hair = '#241a16', hairStyle = 'parted', face = 'neutral', scale = 1.0 } = opts;
+  const { skin = '#f2c9a0', shoes = '#2b2b33', hair = '#241a16', hairStyle = 'parted', face = 'neutral', scale = 1.0, headShape = 'classic' } = opts;
+  const cube = headShape === 'cube';
   const U = 0.52;
   const root = new THREE.Group();
   root.scale.setScalar(scale);
@@ -711,7 +762,7 @@ function buildR6(opts, shirt, pants, sleeve) {
     clothMat(pants, 'top', 0.78), clothMat(pants, 'top', 0.78),
     clothMat(pants, 'legFront', 0.78), clothMat(pants, 'leg', 0.78),
   ];
-  const bev = 0.025;
+  const bev = cube ? 0.07 : 0.025;
   const HIP = 2 * U;
 
   const torso = new THREE.Group();
@@ -724,13 +775,24 @@ function buildR6(opts, shirt, pants, sleeve) {
   const head = new THREE.Group();
   head.position.set(0, 2 * U, 0);
   torso.add(head);
-  const hr = 0.62 * U, hh = 1.2 * U;
-  const { geo, vBand } = r6HeadGeometry(hr, hh, 0.26 * U);
-  const faceMat = new THREE.MeshPhysicalMaterial({ map: wrapFace(face, skin, vBand), roughness: 0.55, specularIntensity: 0.15 });
-  const headMesh = mesh(geo, faceMat);
+  let headMesh, faceMat, faceFor, hw, hh, hd, vBand = null;
+  if (cube) {
+    hw = 1.56 * U; hh = 1.42 * U; hd = 1.46 * U;
+    faceFor = (mood) => toonFace(mood, skin);
+    faceMat = new THREE.MeshPhysicalMaterial({ map: faceFor(face), roughness: 0.55, specularIntensity: 0.15 });
+    headMesh = mesh(new RoundedBoxGeometry(hw, hh, hd, 4, 0.2 * U), [skinMat, skinMat, skinMat, skinMat, faceMat, skinMat]);
+  } else {
+    const hr = 0.62 * U;
+    hh = 1.2 * U; hw = hd = hr * 2;
+    const lathe = r6HeadGeometry(hr, hh, 0.26 * U);
+    vBand = lathe.vBand;
+    faceFor = (mood) => wrapFace(mood, skin, vBand);
+    faceMat = new THREE.MeshPhysicalMaterial({ map: faceFor(face), roughness: 0.55, specularIntensity: 0.15 });
+    headMesh = mesh(lathe.geo, faceMat);
+  }
   headMesh.position.set(0, hh / 2 + 0.01, 0);
   head.add(headMesh);
-  const hairGroup = buildHair(hairStyle, hair, { w: hr * 2, h: hh, d: hr * 2 });
+  const hairGroup = buildHair(hairStyle, hair, { w: hw, h: hh, d: hd });
   hairGroup.position.copy(headMesh.position);
   head.add(hairGroup);
 
@@ -779,9 +841,9 @@ function buildR6(opts, shirt, pants, sleeve) {
     leftHand: L.hand, rightHand: R.hand,
     leftLeg: LL.hip, rightLeg: RL.hip,
     leftKnee: dummy(), rightKnee: dummy(),
-    faceMat, vBand, skin, currentFace: face,
+    faceMat, faceFor, skin, currentFace: face,
     // Mouth point in headMesh space (front surface, below centre), for contact planning.
-    mouthLocal: new THREE.Vector3(0, -0.18 * hh, hr),
+    mouthLocal: new THREE.Vector3(0, -0.18 * hh, hd / 2),
     height: HIP + 2 * U + hh,
   };
 }
@@ -926,7 +988,7 @@ export function createAvatar(opts = {}) {
 
 export function setFace(avatar, mood) {
   if (avatar.currentFace === mood) return;
-  avatar.faceMat.map = avatar.rig === 'r6' ? wrapFace(mood, avatar.skin, avatar.vBand) : drawFaceCanvas(mood, avatar.skin);
+  avatar.faceMat.map = avatar.faceFor ? avatar.faceFor(mood) : drawFaceCanvas(mood, avatar.skin);
   avatar.faceMat.needsUpdate = true;
   avatar.currentFace = mood;
 }

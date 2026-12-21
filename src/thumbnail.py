@@ -5,7 +5,7 @@ Built around three profile-grid rules:
   2. One huge focal subject, one readable face (--zoom / --focus), and 3 words max.
   3. Matches the video's visual lane (roblox punch vs. analog VHS/CRT dread) from real frames.
 
-Supports Three.js episode IDs, rendered MP4s (--video), or existing stills (--image), and
+Supports EEVEE and retro episode IDs, rendered MP4s (--video), or existing stills (--image), and
 auto-generates a mobile profile grid check image (<name>-grid-check.png) so you can verify
 half-second readability at real phone tile scale.
 """
@@ -18,7 +18,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from stories import EPISODES, get_episode, publish_dir, review_dir
-from three_render import ThreeSession
+from eevee_render import render_session
 
 FONT = Path(__file__).resolve().parents[1] / 'assets' / 'font' / 'Montserrat.ttf'
 
@@ -303,7 +303,7 @@ def render_thumbnail(
     elif story:
         ep = get_episode(story)
         resolved_style = style or getattr(ep, 'style', 'roblox')
-        with ThreeSession(ep.scene_module, *size, style=resolved_style, captions_data=None) as session:
+        with render_session(ep.scene_module, *size, style=resolved_style, captions_data=None) as session:
             raw = session.render_image(time_sec)
     else:
         raise ValueError('Provide an episode ID, --video <mp4>, or --image <png/jpg>.')

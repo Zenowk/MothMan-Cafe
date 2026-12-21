@@ -17,9 +17,11 @@ Keep channel handles, account metrics, viral benchmark caches, and private analy
 ### 0. Lock visual format first (ask if not already specified)
 
 Before researching hooks or pitching stories, if the creator has not already named the visual style for this episode, stop and ask them to pick one:
-1. **Roblox-style rule horror (`style='roblox'`):** Crisp beveled Three.js block characters, bold lighting, `"In this town,"` opening hook at `0.00s`.
-2. **PS1 low-poly horror (`style='lowpoly'`):** Crisp retro low-poly 3D (`lowpoly-analog-horror` skill), cold or diary/incident hook.
-3. **VHS / CRT analog horror (`style='analog'`):** Scanlines, chromatic fringe, analog dread (`lowpoly-analog-horror` skill), broadcast/tape/found-footage hook.
+1. **3D Roblox Shorts (`style='roblox'`):** Crisp beveled Blender EEVEE / Three.js block characters with real shadows and lighting. Pick one sub-lane:
+   - **Rule-horror (`"In this town,"`):** Opening rule hook at `0.00s`, `61s+` for TikTok Creator Rewards or Shorts/Reels.
+   - **3D Roblox True Stories (less crowded lane):** Real documented human/heroic/medical stories acted by blocky Roblox characters. News-style title with ONE ALL-CAPS punch word (e.g., `"The Girl With BUTTERFLY Skin"`, `"This Boy SAVED His WHOLE School By Being Late"`). Runs tight `26-40s` for high-completion YouTube Shorts/Reels, or `61s+` when targeting TikTok Creator Rewards.
+2. **PS1 low-poly horror (`style='lowpoly'`):** Separate pipeline (`lowpoly-analog-horror` skill), cold or diary/incident hook.
+3. **VHS / CRT analog horror (`style='analog'`):** Separate pipeline (`lowpoly-analog-horror` skill), broadcast/tape/found-footage hook.
 
 Carry the selected `style` into every hook, sound recommendation, pitch card (`media-researcher`), and thumbnail preset (`src/thumbnail.py --style`).
 
@@ -42,7 +44,7 @@ Run `studio.cmd src/channel_metrics.py report` before choosing a topic or pitchi
 ## 3. Generate a 3-5 Hook Pack for a video
 
 Before locking an upload or new episode opening, deliver 3 to 5 distinct options for the first `0-3s`:
-- **Spoken opening line:** Under 14 words, concrete noun/number/rule up front (starts with `"In this town,"` for `style='roblox'`; cold tape/broadcast/diary hook allowed for `style='lowpoly'` or `style='analog'`).
+- **Spoken opening line:** Under 14 words, concrete noun/number/rule up front (`"In this town,"` for Roblox rule-horror; immediate news-style human hook for Roblox true stories; cold tape/broadcast/diary hook allowed for `style='lowpoly'` or `style='analog'`).
 - **Muted visual hook (`0-1.5s`):** What stops the scroll with sound OFF (clear readable subject, visible rule prop, stark contrast, or analog HUD cue inside the TikTok safe zone).
 - **Cover thumbnail text (`src/thumbnail.py`):** Must pass the 3 profile-grid rules: readable in 0.5 seconds at `180x240` phone-grid size, **1 huge focal subject + 1 readable face + 3 words max** (with 1 punch word highlighted in `--accent`), matching the video's `roblox` or `analog` style, and verified via `<name>-grid-check.png`.
 
@@ -79,8 +81,8 @@ Run this checkpoint **after** drafting the script and **before** running `studio
 2. **Score the drafted script against those real viral benchmarks:**
    - **0-3s Spoken Hook Punch (`PASS` / `WEAK`):** Immediate curiosity gap, strange rule, or physical threat in under 14 words with zero slow backstory setup.
    - **Frame-1 (`0.0s`) Muted Visual Hook (`PASS` / `WEAK`):** Opening cue forces an unmistakable strange or tense visual above the bottom caption bar with sound off.
-   - **10-15s Escalation Resets (`PASS` / `WEAK`):** Stakes and physical actions step up every `10-15s` with zero flat explanation stretches.
-   - **Payoff & Rewatch Loop (`PASS` / `WEAK`):** Final twist re-frames an earlier visible clue so viewers rewatch or inspect earlier cues.
+   - **10-15s Escalation Resets & Causal Spine (`PASS` / `WEAK`):** Every line causes the next (danger -> failed attempt -> turning point) with zero flat explanation stretches. Tension lands *before* the emotional resolution, never after a false ending.
+   - **Climax Peak & Rewatch Loop (`PASS` / `WEAK`):** One unmistakable audio-visual climax where camera, visual action, and music/bass hit together, and the ending re-frames an earlier visible clue or delivers a clean emotional payoff.
    - **Comment & Share Pull (`PASS` / `WEAK`):** Ending or rule naturally sparks viewer debate or "what would you do?" replies.
 3. **Token-efficient output:** Return a compact **5-row Viral Scorecard** plus **Surgical Line Rewrites** (rewriting only weak opening, sagging middle, or flat ending lines while keeping `media-researcher`'s Story Clarity Audit intact) before the creator approves the script for `src/audio.py`.
 
@@ -94,5 +96,5 @@ For any finished cut (and compatible with `review/<slug>/tiktok-upload.txt`), ge
 | --- | --- | --- |
 | **TikTok (`61s+`)** | Short punchy caption (`<= 150` chars teaser), 4-6 targeted hashtags, in-app sound search keyword, 1 rule-based comment CTA | Verify `duration >= 61s` (`src/check.py`) so the post qualifies for TikTok Creator Rewards; ask viewers what they would do under the rule. |
 | **Instagram Reels** | 2-line atmospheric hook + whitespace, 5-8 mixed niche hashtags, share/save trigger | Keep text above bottom reel chrome; align cover frame with `thumbnail.png`. |
-| **YouTube Shorts** | Clean searchable title (`<= 60` chars, zero typos), 2-sentence spoiler-free synopsis with series part link/hint, 3-5 tags | Put strong searchable keywords in title + description + opening audio; include clear series label (`Part 1`, `Part 2`) when serialized. |
+| **YouTube Shorts** | Clean searchable title (`<= 60` chars, zero typos; for 3D Roblox true stories use news-style phrasing with ONE ALL-CAPS punch word), 2-sentence spoiler-free synopsis with series part link/hint, 3-5 tags | Put strong searchable keywords in title + description + opening audio; include clear series label (`Part 1`, `Part 2`) when serialized. |
 | **YouTube Long-Form (`16:9`, `8+ min`)** | High-curiosity title + `1920x1080` cover (`thumbnail-youtube.png`), 2-sentence premise synopsis, auto-generated `youtube-chapters.txt` from `src/compile_longform.py` | Keep native `16:9` framing (zero cropped sidebars), clean left-aligned thumbnail text, and verify runtime >= `8:00` for mid-roll eligibility. |

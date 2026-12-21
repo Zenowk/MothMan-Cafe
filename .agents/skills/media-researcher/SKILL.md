@@ -20,6 +20,7 @@ Use live web search to study 2 to 3 real works in the target genre plus 60-secon
 - **Wuxia:** Test a martial oath against a personal debt or a rival school's code.
 - **Xianxia and cultivation:** Show a breakthrough, its visible cost and the choice to advance or protect someone.
 - **Anime, manga and manhwa:** Identify the specific appeal, such as a ranking reversal, a costly power or a second chance. These formats span many genres. Follow the creator's requested tone.
+- **3D Roblox true stories (`style='roblox'` only):** Research primary published accounts (news reports, hospital/official records, eyewitness quotes) and cite them in the private research note. Verify every name, date, headcount, and motive (never invent "by accident" when someone acted deliberately, never inflate numbers, and name real heroes respectfully). Treat real tragedies with dignity: never give real-world attackers cartoon villain grins or trivialize real deaths.
 
 Save citations and mechanics in `studio/Roblox Studio/research/<slug>-research.md`. Name the broad premise fans will recognize and what changes in our version. Keep source titles in research, not in the story. Invent the cast, setting, visual symbols, rule details, decisions and ending. If a scene-by-scene comparison still matches, start over.
 
@@ -30,8 +31,8 @@ For every new brainstorm, present **at least five distinct original pitches** in
 Save the cards privately in `work/pitch-options.json`. Create a JSON array if absent, otherwise append without losing earlier cards. Each field is a string:
 
 - `id` (unique lowercase slug), `title`, `genre`, `source_mode` (original, media or hybrid), `media_refs` (private references), `research_file` (relative note path).
-- `hook` starting with "In this town," and `one_sentence_rule` in plain language.
-- `beats`: a four-beat synopsis. Show the rule in the first five seconds, break the pattern, force a choice and show the consequence. Pick actions the block avatars can perform on screen.
+- `hook` starting with "In this town," for rule-horror or an immediate concrete news-style human hook for 3D Roblox true stories, plus `one_sentence_rule` (or core true-story stake) in plain language.
+- `beats`: a four-beat causal synopsis where each beat causes the next (setup/threat -> failed attempt or escalating obstacle -> turning point/choice -> consequence). Place all tension *before* the resolution, never after a false ending. Pick actions the block avatars can perform on screen.
 - `twist`: pay off an earlier visible clue. A victory or sacrifice can work better than a scare outside horror.
 - `notes`: suggest a length or part count, what each follow-up resolves, atmosphere and a music direction. Give each part at least 60 seconds and a payoff of its own. Keep music optional and separate from the TikTok cut.
 
@@ -55,10 +56,10 @@ Recommend a favorite with a reason. Stop for the creator to compare, combine or 
 
 Every script must pass all five checks before audio synthesis or 3D scene coding begins:
 
-1. **One-breath rule:** A first-time viewer can repeat the world rule in one plain sentence after second 5.
-2. **Zero math or logic leaps:** Every cause directly produces its effect with consistent numbers and physical actions. Never stack unrelated rules or reverse basic cause and effect.
-3. **One planted payoff:** The final twist reuses only a concrete detail already shown in seconds 0 to 30, ideally with symmetrical irony.
-4. **Mute-watch legibility:** Every beat maps to an unmistakable physical change on Three.js block avatars, flush CanvasTexture faces, props, or 768x768 PIL cards so the plot reads clearly with sound muted.
+1. **One-breath stake:** A first-time viewer can repeat the world rule (or true-story stake) in one plain sentence after second 5.
+2. **Causal chain & zero logic leaps:** Every line directly causes the next with consistent numbers, verified facts (for true stories), and physical actions. Never stack unrelated rules, reverse cause and effect, or introduce new obstacles after a false ending.
+3. **One planted payoff & climax peak:** The final twist reuses only a concrete detail already shown in the first half, or lands one unmistakable audio-visual climax beat.
+4. **Mute-watch legibility & caption chunking (3D Roblox shorts):** Every beat maps to an unmistakable physical change on block avatars, flush faces, or props. Chunk spoken lines into short `1-3` word caption beats with `1` stressed emphasis word, and sync captions to the actual synthesized voice timestamps (if TTS alters a word, update the caption to match spoken audio).
 5. **Independent cold-read test:** Give one fresh reader only the narration, with no outline or design notes. Ask for a plain retelling and any unclear beats. If they hesitate or misread a beat, get a revision and repeat the cold read. Choose word count from the approved pace and time available for speech. Never fill a pause just to hit a target.
 
 ## 3. Script sign-off and unslop

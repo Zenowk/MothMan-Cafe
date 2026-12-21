@@ -22,8 +22,12 @@ Apply traditional animation principles to rigid Roblox-style limbs without break
    - `hold`: deliberate unblinking stillness after a shock (`6-30f`, keeping tiny breath drift outside absolute freezes).
 6. **Weight transfer and counterbalance:** Before lifting a foot or reaching far forward, shift the torso and opposite arm to keep balance over the supporting foot. When carrying weight, lean back slightly and shorten stride length.
 7. **Continuous life vs deliberate horror stillness:** Give listening/standing characters `idle_breath` (`0.02` hip/chest pulse + subtle head drift). Only drop to near-zero stillness for intentional terror beats (`shock_freeze`).
-8. **Eye direction and head leads:** Always lead turns and reactions with the head (`3-5f` ahead of torso and `6-8f` after the triggering sound or flash). Keep eyes and 2D mouth decals swapped cleanly on key emotional turns (max once per shot).
-9. **Sync to voice and SFX:** Land physical impacts and reveals **0-2 frames early** on the stressed spoken word or foley transient (`BEATS` dict in `src/productions/scores.py`), never late.
+8. **Eye direction, head leads, and face-to-line emotional match (3D Roblox):** Always lead turns and reactions with the head (`3-5f` ahead of torso and `6-8f` after the triggering sound or flash). Swap 2D face decals on key emotional turns (max once per shot) and verify every expression reads unmistakably in `< 1 second` on a phone:
+   - Match the exact emotion of the spoken line (never leave a mischievous smirk, sly grin, or creepy laugh on a tender, tragic, or sincere beat).
+   - Check eyebrow slant polarity (inverted angry brows read as sad) and mouth layering (teeth must render in front of the mouth cavity, never hidden behind the mouth line).
+   - Keep hair geometry shaped cleanly around the head silhouette so side hair blocks do not read like headphones.
+9. **Complete named actions & stateful props:** If narration says a character throws, bangs, opens, or drops an object, animate the full physical action (never leave them holding a rock frozen). When a clock, countdown timer, or monitor appears across beats, advance its displayed reading so it never stays frozen on the same number.
+10. **Sync to voice, SFX, and music lifts:** Land physical impacts and reveals **0-2 frames early** on the stressed spoken word or foley transient (`BEATS` dict in `src/productions/scores.py`), never late. Align emotional music swells and bass drops directly to the climax hug, reveal, or impact frame; landing a second late on quiet bass flattens the peak.
 
 ## 2. Adaptation by rig / engine
 

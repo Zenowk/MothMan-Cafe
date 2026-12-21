@@ -10,7 +10,7 @@ from scipy import signal
 from scipy.ndimage import gaussian_filter1d
 
 from narration import Narrator, PROFILES
-from stories import EPISODES, audio_dir, get_episode, validate
+from stories import EPISODES, audio_dir, get_episode
 
 RATE = 48000
 TRANSLATE = str.maketrans({'’': "'", '“': '', '”': ''})
@@ -81,7 +81,7 @@ def _clip(narrator, spoken):
     return _master(x), phones, edges, offsets
 
 
-def _speech(narrator, lines, duration, cast=None):
+def _speech(narrator, lines, duration, cast=None, arrangements=None, pronunciations=None):
     """`cast` maps a cue index to another Narrator for dialogue lines."""
     stem = np.zeros(round(duration * RATE), 'f4')
     captions = []
@@ -92,7 +92,10 @@ def _speech(narrator, lines, duration, cast=None):
         available = end - start - (.42 if end == duration else .16)
         if available <= 0:
             raise ValueError(f'Not enough time for cue at {start}s')
-        x, phones, edges, offsets = _clip(voice, spoken)
+        reading = (pronunciations or {}).get(i, spoken)
+        if reading != spoken and len(reading.split()) != len(spoken.split()):
+            raise ValueError(f'Pronunciation at {start}s changes the word count')
+        x, phones, edges, offsets = _clip(voice, reading)
         length = len(x) / RATE
         if length > available:
             raise ValueError(f'Cue at {start}s needs {length:.3f}s of speech, has {available:.3f}s. '
@@ -101,6 +104,13 @@ def _speech(narrator, lines, duration, cast=None):
             raise ValueError(f'Narration overruns cut at {end}: {spoken}')
         pos = round(start * RATE)
         stem[pos:pos + len(x)] = x
+        if arrangements and i in arrangements:
+            times = arrangements[i](stem, phones, edges, offsets)
+            groups = list(_groups(spoken.split()))
+            if times[0] != start or times[-1] > end or len(times) != len(groups) + 1:
+                raise ValueError(f'Invalid arranged phrase at {start}s')
+            captions.extend([times[j], times[j + 1], label] for j, (_, label) in enumerate(groups))
+            continue
         for group, (offset, label) in enumerate(_offsets(voice.tokenizer, phones, spoken.split())):
             cue = start if not group else start + edges[offsets[offset]] - .035
             cue = round(float(cue), 3)
@@ -115,17 +125,18 @@ def _speech(narrator, lines, duration, cast=None):
 def produce(story):
     from soundtrack import mix
     ep = get_episode(story)
-    validate(ep.script, ep.duration, require_town_hook=(ep.style == 'roblox'))
+    ep.validate_script()
     narrator = Narrator(ep.voice)
-    cast = {i: Narrator(profile) for i, profile in ep.cast.items()}
-    stem, cues = _speech(narrator, ep.script, ep.duration, cast)
+    voices = {profile: Narrator(profile) for profile in set(ep.cast.values())}
+    cast = {i: voices[profile] for i, profile in ep.cast.items()}
+    stem, cues = _speech(narrator, ep.script, ep.duration, cast, ep.arrangements, ep.pronunciations)
     scored, clean = mix(story, stem)
     folder = audio_dir(story)
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in [('narration', stem), ('mix', scored), ('clean', clean)]:
         sf.write(folder / f'{name}.wav', data, RATE, subtype='PCM_24')
     (folder / 'captions.json').write_text(json.dumps(cues, indent=1), encoding='utf-8')
-    hits = narrator.hits + sum(v.hits for v in cast.values())
+    hits = narrator.hits + sum(v.hits for v in voices.values())
     print(f'{story}: {ep.voice}, {hits}/{len(ep.script)} cached takes, {len(cues)} captions -> {folder}')
 
 
