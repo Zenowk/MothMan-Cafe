@@ -33,6 +33,8 @@ class Episode:
     arrangements: dict[int, Callable] = field(default_factory=dict)
     # Alternate spoken spelling by cue, retaining the original words in captions.
     pronunciations: dict[int, str] = field(default_factory=dict)
+    # Cue index -> WAV to use instead of synthesis. An optional .json beside it holds [[start, end, word], ...] for captions.
+    recordings: dict[int, str] = field(default_factory=dict)
     # Phone, radio or through-the-wall treatment: voice_fx(stem, script, cast) edits the mono stem in place.
     voice_fx: Callable | None = None
     # Put the score in TikTok.mp4, for posting without an in-app sound.

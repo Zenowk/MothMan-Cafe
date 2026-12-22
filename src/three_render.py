@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class _SilentModuleHandler(SimpleHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'  # keep one connection open; a new one per frame drops at random in long renders
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
         '.js': 'application/javascript; charset=utf-8',

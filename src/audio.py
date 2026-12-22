@@ -81,7 +81,29 @@ def _clip(narrator, spoken):
     return _master(x), phones, edges, offsets
 
 
-def _speech(narrator, lines, duration, cast=None, arrangements=None, pronunciations=None):
+def _recorded(path, spoken):
+    """Load a performed take at the level of the synthesized ones, with a start time for every caption word."""
+    path = Path(path)
+    x, rate = sf.read(path, dtype='float32', always_2d=True)
+    x = x.mean(1)
+    if rate != RATE:
+        step = np.gcd(rate, RATE)
+        x = signal.resample_poly(x, RATE // step, rate // step)
+    x = signal.sosfilt(signal.butter(2, 70, btype='highpass', fs=RATE, output='sos'), x)
+    x = .76 * np.tanh(x * (.17 / np.sqrt(np.mean(x * x)))).astype('f4')
+    x[:240] *= np.linspace(0, 1, 240)
+    x[-960:] *= np.linspace(1, 0, 960)
+    words, sidecar = spoken.split(), path.with_suffix('.json')
+    heard = json.loads(sidecar.read_text(encoding='utf-8')) if sidecar.is_file() else []
+    if len(heard) == len(words):
+        starts = [w[0] for w in heard]
+    else:
+        reach = np.cumsum([0] + [len(w) + 1 for w in words])
+        starts = list(reach[:-1] / reach[-1] * len(x) / RATE)
+    return x, starts
+
+
+def _speech(narrator, lines, duration, cast=None, arrangements=None, pronunciations=None, recordings=None):
     """`cast` maps a cue index to another Narrator for dialogue lines."""
     stem = np.zeros(round(duration * RATE), 'f4')
     captions = []
@@ -95,7 +117,11 @@ def _speech(narrator, lines, duration, cast=None, arrangements=None, pronunciati
         reading = (pronunciations or {}).get(i, spoken)
         if reading != spoken and len(reading.split()) != len(spoken.split()):
             raise ValueError(f'Pronunciation at {start}s changes the word count')
-        x, phones, edges, offsets = _clip(voice, reading)
+        take = (recordings or {}).get(i)
+        if take:
+            x, starts = _recorded(take, spoken)
+        else:
+            x, phones, edges, offsets = _clip(voice, reading)
         length = len(x) / RATE
         if length > available:
             raise ValueError(f'Cue at {start}s needs {length:.3f}s of speech, has {available:.3f}s. '
@@ -104,6 +130,13 @@ def _speech(narrator, lines, duration, cast=None, arrangements=None, pronunciati
             raise ValueError(f'Narration overruns cut at {end}: {spoken}')
         pos = round(start * RATE)
         stem[pos:pos + len(x)] = x
+        if take:
+            for group, (first, label) in enumerate(_groups(spoken.split())):
+                cue = round(float(start + starts[first] - .035), 3) if group else start
+                if group:
+                    captions[-1][1] = cue
+                captions.append([cue, round(start + length, 3), label])
+            continue
         if arrangements and i in arrangements:
             times = arrangements[i](stem, phones, edges, offsets)
             groups = list(_groups(spoken.split()))
@@ -129,7 +162,7 @@ def produce(story):
     narrator = Narrator(ep.voice)
     voices = {profile: Narrator(profile) for profile in set(ep.cast.values())}
     cast = {i: voices[profile] for i, profile in ep.cast.items()}
-    stem, cues = _speech(narrator, ep.script, ep.duration, cast, ep.arrangements, ep.pronunciations)
+    stem, cues = _speech(narrator, ep.script, ep.duration, cast, ep.arrangements, ep.pronunciations, ep.recordings)
     if ep.voice_fx:
         ep.voice_fx(stem, ep.script, ep.cast)
     scored, clean = mix(story, stem)
