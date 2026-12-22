@@ -37,6 +37,8 @@ def build_scores():
 
 For phone, radio or through-the-wall voices, pass `voice_fx=your_function` to `Episode`. It receives `(stem, script, cast)` and edits the mono 48 kHz narration in place before mixing.
 
+`TikTok.mp4` carries voice and effects only, for adding an in-app sound. Set `music_in_tiktok=True` on the `Episode` to include the score.
+
 `standard_score()` synthesizes an instrumental bed. For synchronized effects pass a local function as `standard_score(foley=your_function)`. It receives `(bus, rng)` and adds samples in place to a 48 kHz stereo float array, with time on the first axis. Keep custom melodies, effect timing, and scene imports private.
 
 ## Blender EEVEE (default)

@@ -294,7 +294,9 @@ def approve(story: str, cut: str, copy_mode: bool, force: bool) -> None:
         f'Approved at: {approved_at}',
         '',
     ]
-    if 'TikTok.mp4' in wanted:
+    if 'TikTok.mp4' in wanted and ep.music_in_tiktok:
+        upload_notes.extend(['TikTok.mp4 already has its own music. Post it without adding a sound.', ''])
+    elif 'TikTok.mp4' in wanted:
         upload_notes.extend([
             'TikTok audio tip:',
             'Use TikTok.mp4 when adding "Numbers" by TEMPOREX in TikTok Add sound (5 to 10% volume, keep narration clear).',

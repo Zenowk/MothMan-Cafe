@@ -32,7 +32,7 @@ def movie(story, width, height, scored=False, aspect='9:16', clean_only=False):
     if aspect == '16:9':
         stems = (clean if clean_only else mix,)
     else:
-        stems = (mix, clean) if scored else (clean,)
+        stems = (mix, clean) if scored else (mix if ep.music_in_tiktok else clean,)
     for stem in stems:
         info = sf.info(stem)
         expected_samples = duration * info.samplerate
@@ -59,7 +59,7 @@ def movie(story, width, height, scored=False, aspect='9:16', clean_only=False):
             primary_audio = clean if clean_only else mix
         else:
             primary = scored_out if scored else tiktok_out
-            primary_audio = mix if scored else clean
+            primary_audio = mix if scored or ep.music_in_tiktok else clean
         command = [
             *ffmpeg, '-f', 'rawvideo', '-pixel_format', 'rgb24', '-video_size', f'{width}x{height}',
             '-framerate', str(FPS), '-i', 'pipe:0', '-i', str(primary_audio),
@@ -84,8 +84,9 @@ def movie(story, width, height, scored=False, aspect='9:16', clean_only=False):
             if count != expected:
                 raise ValueError(f'Expected {expected} frames, got {count}')
         if aspect == '9:16' and scored:
+            tiktok_audio = mix if ep.music_in_tiktok else clean
             subprocess.run([
-                *ffmpeg, '-nostdin', '-i', str(scored_out), '-i', str(clean),
+                *ffmpeg, '-nostdin', '-i', str(scored_out), '-i', str(tiktok_audio),
                 '-c:v', 'copy', *mux, str(tiktok_out),
             ], check=True)
         outputs = (youtube_out,) if aspect == '16:9' else ((scored_out, tiktok_out) if scored else (tiktok_out,))

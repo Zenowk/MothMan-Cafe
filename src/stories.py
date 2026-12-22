@@ -35,6 +35,8 @@ class Episode:
     pronunciations: dict[int, str] = field(default_factory=dict)
     # Phone, radio or through-the-wall treatment: voice_fx(stem, script, cast) edits the mono stem in place.
     voice_fx: Callable | None = None
+    # Put the score in TikTok.mp4, for posting without an in-app sound.
+    music_in_tiktok: bool = False
 
     def validate_script(self):
         hook = self.style == 'roblox' if self.require_town_hook is None else self.require_town_hook
