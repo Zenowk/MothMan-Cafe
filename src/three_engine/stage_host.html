@@ -10,6 +10,10 @@
       src: url("/assets/font/Montserrat.ttf") format("truetype");
       font-weight: 900;
     }
+    @font-face {
+      font-family: "VT323";
+      src: url("./vendor/fonts/VT323-Regular.ttf") format("truetype");
+    }
     html, body {
       margin: 0;
       padding: 0;
@@ -76,6 +80,8 @@
     import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
     import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+    import { createCrt } from './crt.js';
+    import { CAPTION_DEFAULTS, drawAnalogCaption, groupCues } from './captions.js';
 
     const glCanvas = document.getElementById('gl');
     const hudCanvas = document.getElementById('hud');
@@ -109,23 +115,24 @@
       const { width, height, style, captions } = state;
       hud.clearRect(0, 0, width, height);
 
-      // Subtle cinematic edge vignette to focus horror lighting
-      const rad = Math.max(width, height) * 0.72;
-      const vig = hud.createRadialGradient(width * 0.5, height * 0.48, rad * 0.35, width * 0.5, height * 0.5, rad);
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, style === 'analog' ? 'rgba(3,5,10,0.52)' : 'rgba(3,5,10,0.34)');
-      hud.fillStyle = vig;
-      hud.fillRect(0, 0, width, height);
-
-      if (style === 'analog') {
-        // One scanline per chunky pixel row, so the lines never beat against the upscale.
-        hud.fillStyle = 'rgba(0, 0, 0, 0.16)';
-        const row = height / RETRO_ROWS;
-        for (let y = 0; y < height; y += row) {
-          hud.fillRect(0, y, width, row * 0.375);
-        }
+      // Subtle cinematic edge vignette to focus horror lighting. The analog tube has its own.
+      if (style !== 'analog') {
+        const rad = Math.max(width, height) * 0.72;
+        const vig = hud.createRadialGradient(width * 0.5, height * 0.48, rad * 0.35, width * 0.5, height * 0.5, rad);
+        vig.addColorStop(0, 'rgba(0,0,0,0)');
+        vig.addColorStop(1, 'rgba(3,5,10,0.34)');
+        hud.fillStyle = vig;
+        hud.fillRect(0, 0, width, height);
       }
 
+      const type = state.ctx.captions;
+      if (type.mode === 'analog') {
+        const key = `${type.words}`;
+        if (state.grouped?.key !== key) state.grouped = { key, cues: groupCues(captions, type.words) };
+        const line = findCaption(state.grouped.cues, t);
+        if (line) drawAnalogCaption(hud, line.text, { width, height }, type);
+        return;
+      }
       const cue = findCaption(captions, t);
       if (!cue) return;
 
@@ -167,6 +174,7 @@
 
     window.__STUDIO__ = {
       async init(config) {
+        await document.fonts.load('16px VT323');
         await document.fonts.ready;
         const { sceneUrl, width, height, style = 'roblox', captions = null } = config;
         const retro = style === 'analog' || style === 'lowpoly';
@@ -180,7 +188,9 @@
           powerPreference: 'high-performance',
         });
         const debugInfo = renderer.getContext().getExtension('WEBGL_debug_renderer_info');
-        renderer.setPixelRatio(pixelScale);
+        // The analog tube draws at full output size from a chunky picture; 'lowpoly' stays chunky all the way.
+        const tube = style === 'analog';
+        renderer.setPixelRatio(tube ? 1 : pixelScale);
         renderer.setSize(width, height, false);
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -217,6 +227,10 @@
         composer.addPass(bloomPass);
         composer.addPass(outputPass);
 
+        const crt = tube
+          ? createCrt(renderer, composer, { cols: Math.floor(width * pixelScale), rows: Math.floor(height * pixelScale), width, height })
+          : null;
+
         const mod = await import(sceneUrl);
         const ctx = {
           THREE,
@@ -229,6 +243,8 @@
           height,
           aspect,
           style,
+          crt: crt?.knobs,
+          captions: { ...CAPTION_DEFAULTS },
           state: {},
         };
         if (typeof mod.setup === 'function') {
@@ -240,9 +256,9 @@
         grabCanvas.width = width;
         grabCanvas.height = height;
         const grab = grabCanvas.getContext('2d');
-        grab.imageSmoothingEnabled = pixelScale >= 1.0;
+        grab.imageSmoothingEnabled = tube || pixelScale >= 1.0;
 
-        state = { renderer, composer, scene, camera, mod, ctx, width, height, style, captions, grab };
+        state = { renderer, composer, crt, scene, camera, mod, ctx, width, height, style, captions, grab };
         const gl = renderer.getContext();
         return {
           ok: true,
@@ -277,7 +293,8 @@
           await state.mod.direct(Number(t), state.ctx);
         }
         state.camera.updateMatrixWorld();
-        state.composer.render();
+        if (state.crt) state.crt.render();
+        else state.composer.render();
         drawHud(Number(t));
         state.mod.overlay?.(Number(t), hud, state.ctx);
         return true;

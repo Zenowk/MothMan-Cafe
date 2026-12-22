@@ -109,6 +109,8 @@
 !/src/video_review.py
 !/src/three_engine/
 !/src/three_engine/avatars.js
+!/src/three_engine/captions.js
+!/src/three_engine/crt.js
 !/src/three_engine/demo_scene.js
 !/src/three_engine/eevee.js
 !/src/three_engine/motion.js
@@ -118,6 +120,9 @@
 !/src/three_engine/vendor/LICENSE
 !/src/three_engine/vendor/three.core.min.js
 !/src/three_engine/vendor/three.module.min.js
+!/src/three_engine/vendor/fonts/
+!/src/three_engine/vendor/fonts/VT323-OFL.txt
+!/src/three_engine/vendor/fonts/VT323-Regular.ttf
 !/src/three_engine/vendor/addons/
 !/src/three_engine/vendor/addons/geometries/
 !/src/three_engine/vendor/addons/geometries/RoundedBoxGeometry.js
