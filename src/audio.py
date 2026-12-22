@@ -130,6 +130,8 @@ def produce(story):
     voices = {profile: Narrator(profile) for profile in set(ep.cast.values())}
     cast = {i: voices[profile] for i, profile in ep.cast.items()}
     stem, cues = _speech(narrator, ep.script, ep.duration, cast, ep.arrangements, ep.pronunciations)
+    if ep.voice_fx:
+        ep.voice_fx(stem, ep.script, ep.cast)
     scored, clean = mix(story, stem)
     folder = audio_dir(story)
     folder.mkdir(parents=True, exist_ok=True)

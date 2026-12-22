@@ -33,6 +33,8 @@ class Episode:
     arrangements: dict[int, Callable] = field(default_factory=dict)
     # Alternate spoken spelling by cue, retaining the original words in captions.
     pronunciations: dict[int, str] = field(default_factory=dict)
+    # Phone, radio or through-the-wall treatment: voice_fx(stem, script, cast) edits the mono stem in place.
+    voice_fx: Callable | None = None
 
     def validate_script(self):
         hook = self.style == 'roblox' if self.require_town_hook is None else self.require_town_hook

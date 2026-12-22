@@ -35,6 +35,8 @@ def build_scores():
     return {'<id>': standard_score()}
 ```
 
+For phone, radio or through-the-wall voices, pass `voice_fx=your_function` to `Episode`. It receives `(stem, script, cast)` and edits the mono 48 kHz narration in place before mixing.
+
 `standard_score()` synthesizes an instrumental bed. For synchronized effects pass a local function as `standard_score(foley=your_function)`. It receives `(bus, rng)` and adds samples in place to a 48 kHz stereo float array, with time on the first axis. Keep custom melodies, effect timing, and scene imports private.
 
 ## Blender EEVEE (default)
