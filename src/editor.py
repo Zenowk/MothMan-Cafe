@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import imageio_ffmpeg
 import soundfile as sf
 
+from check import check_captions
 from stories import FPS, audio_dir, get_episode, review_dir
 
 
@@ -15,8 +16,7 @@ def load_captions(story: str) -> list:
     ep = get_episode(story)
     path = audio_dir(story) / 'captions.json'
     cues = json.loads(path.read_text(encoding='utf-8'))
-    if ep.style == 'roblox' and (not cues or cues[0][0] != 0 or cues[0][2] != 'IN THIS TOWN,'):
-        raise ValueError(f'{path} must open with "IN THIS TOWN," at 0s')
+    check_captions(ep, cues)
     return cues
 
 

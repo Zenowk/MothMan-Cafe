@@ -1,13 +1,36 @@
 """Episode registry and shooting scripts. Seconds mark hard sync points, not speech pauses."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from collections.abc import Callable
 import importlib
 from pathlib import Path
 import sys
 
+from review_store import ROOT, digest, read_json
+
 DURATION = 68
 FPS = 30
 CATALOG = Path(__file__).with_name('productions') / 'catalog.py'
+
+
+def spoken_prefix(policy='default', prefix='', style='roblox', require_town_hook=None):
+    """The creative seed never imposes a phrase. Existing episodes keep their style override."""
+    if policy == 'free':
+        return ''
+    if policy == 'exact':
+        if not isinstance(prefix, str) or not prefix.strip() or len(prefix) > 256 or '\n' in prefix:
+            raise ValueError('Enter an exact spoken prefix (one line, up to 256 characters).')
+        return prefix.strip()
+    if policy != 'default':
+        raise ValueError('Choose Style default, Exact prefix or Free opening.')
+    required = style == 'roblox' if require_town_hook is None else require_town_hook
+    return 'In this town,' if required else ''
+
+
+def validate_opening(text, prefix):
+    if not text.strip():
+        raise ValueError('Enter a spoken opening line.')
+    if prefix and not text.startswith(prefix):
+        raise ValueError(f'Start the spoken opening with "{prefix}".')
 
 
 @dataclass(frozen=True)
@@ -40,9 +63,18 @@ class Episode:
     # Put the score in TikTok.mp4, for posting without an in-app sound.
     music_in_tiktok: bool = False
 
+    opening_policy: str = 'default'
+    opening_prefix: str = ''
+    intro_seed: str = ''
+    voice_directions: dict[int, str] = field(default_factory=dict)
+
+    @property
+    def spoken_prefix(self):
+        return spoken_prefix(self.opening_policy, self.opening_prefix, self.style, self.require_town_hook)
+
     def validate_script(self):
-        hook = self.style == 'roblox' if self.require_town_hook is None else self.require_town_hook
-        validate(self.script, self.duration, require_town_hook=hook)
+        validate(self.script, self.duration, require_town_hook=False)
+        validate_opening(self.script[0][1], self.spoken_prefix)
 
     @property
     def slug(self) -> str:
@@ -77,15 +109,38 @@ def reload_episodes() -> dict[str, Episode]:
     return EPISODES
 
 
+def draft_path(story):
+    return ROOT / 'drafts' / f'{digest(story)}.json'
+
+
+def source_revision(ep):
+    return digest([ep.id, ep.slug, ep.duration, ep.script, ep.style, ep.require_town_hook,
+                   ep.opening_policy, ep.opening_prefix, ep.intro_seed, ep.voice, ep.cast,
+                   ep.voice_directions, ep.pronunciations, {i: str(p) for i, p in ep.recordings.items()}])
+
+
+def apply_draft(base, draft):
+    return replace(base, script=[tuple(cue) for cue in draft['script']],
+                   voice_directions={int(i): v for i, v in draft['directions'].items()},
+                   opening_policy=draft['policy'], opening_prefix=draft['prefix'], intro_seed=draft['seed'])
+
+
 def get_episode(story: str) -> Episode:
     if story not in EPISODES:
         raise KeyError(f'Unknown story id: {story!r}')
-    return EPISODES[story]
+    base = EPISODES[story]
+    draft = read_json(draft_path(story), None)
+    # Never transplant edits onto a changed catalog. The app offers recovery of the detached draft.
+    if draft and draft['base'] == source_revision(base):
+        return apply_draft(base, draft)
+    return base
 
 
 def validate(lines, duration, *, require_town_hook=True):
-    if duration < 60 or not lines or lines[0][0] != 0 or (require_town_hook and not lines[0][1].startswith('In this town,')):
-        raise ValueError('Episodes must run at least one minute and open at zero' + (' with "In this town,"' if require_town_hook else ''))
+    if duration < 60 or not lines or lines[0][0] != 0:
+        raise ValueError('Episodes must run at least one minute and open at zero.')
+    if require_town_hook:
+        validate_opening(lines[0][1], spoken_prefix())
     end = duration
     for start, text in reversed(lines):
         if not 0 <= start < end or not text.strip():
@@ -98,12 +153,12 @@ def audio_dir(story):
 
 
 def review_dir(story):
-    return Path('review') / get_episode(story).slug
+    return Path('review') / EPISODES[story].slug
 
 
 def publish_dir(story):
-    return Path('ready-to-publish') / get_episode(story).slug
+    return Path('ready-to-publish') / EPISODES[story].slug
 
 
 def published_dir(story):
-    return Path('published-videos') / get_episode(story).slug
+    return Path('published-videos') / EPISODES[story].slug

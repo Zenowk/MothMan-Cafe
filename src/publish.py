@@ -8,7 +8,8 @@ import re
 import shutil
 import sys
 
-from stories import CATALOG, EPISODES, Episode, audio_dir, get_episode, publish_dir, published_dir, review_dir
+from stories import CATALOG, EPISODES, Episode, audio_dir, draft_path, get_episode, publish_dir, published_dir, review_dir
+from review_store import digest, read_json
 
 VAULT_ROOT = Path('studio/Roblox Studio')
 EPISODE_NOTES_DIR = VAULT_ROOT / 'episodes'
@@ -60,12 +61,21 @@ def _source_files(ep: Episode) -> dict[str, float]:
     return {str(p).replace('\\', '/'): p.stat().st_mtime for p in files if p.exists()}
 
 
+def _workspace_revision(ep):
+    from review_speech import revision_path
+    draft = read_json(draft_path(ep.id), None)
+    takes = read_json(revision_path(ep), {})
+    return digest([draft, takes]) if draft or takes else ''
+
+
 def _is_stale(ep: Episode, manifest: dict) -> list[str]:
     recorded = manifest.get('source_mtimes', {})
     # Existing review manifests predate extraction of the local catalog.
     if 'src/stories.py' in recorded:
         recorded = {CATALOG.relative_to(Path.cwd()).as_posix(): recorded['src/stories.py'], **recorded}
     stale = []
+    if manifest.get('workspace_revision', '') != _workspace_revision(ep):
+        stale.append('review draft or voice takes')
     for rel, mtime in _source_files(ep).items():
         prev = recorded.get(rel)
         if prev is not None and mtime > prev + 1e-6:
@@ -109,7 +119,7 @@ def _update_note_frontmatter(slug: str, updates: dict[str, str]) -> None:
     path.write_text('---\n' + '\n'.join(fm_lines) + '\n---\n' + body, encoding='utf-8')
 
 
-def record_render(story: str) -> Path:
+def record_render(story: str, *, preview=False) -> Path:
     """Hash present review artifacts for a story, write manifest.json, and sync vault."""
     ep = get_episode(story)
     rev = review_dir(story)
@@ -134,6 +144,16 @@ def record_render(story: str) -> Path:
         'source_mtimes': _source_files(ep),
         'files': files,
     }
+    # A storyboard refresh is not a new cut. Do not bless older MP4s against a newer draft.
+    previous = _read_manifest(rev) if preview else None
+    if previous and any(name.endswith('.mp4') for name in files):
+        manifest['source_mtimes'] = previous.get('source_mtimes', {})
+        manifest['workspace_revision'] = previous.get('workspace_revision', '')
+        for name in files:
+            if name.endswith('.mp4') and name in previous.get('files', {}):
+                files[name] = previous['files'][name]
+    else:
+        manifest['workspace_revision'] = _workspace_revision(ep)
     manifest_path = rev / 'manifest.json'
     manifest_path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     _update_note_frontmatter(ep.slug, {'status': 'review'})

@@ -9,18 +9,26 @@ import mimetypes
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
-from urllib.parse import unquote
+from urllib.parse import quote, unquote, urlsplit
 import urllib.request
 import webbrowser
 
 import check
 import publish
+import review_media
+import review_prompts
+import review_providers
+import review_skills
+import review_speech
+import review_workspace
+from review_store import digest, read_json, write_json
 import stories
 
 NOTES_DIR = Path('work/review-notes')
@@ -30,15 +38,20 @@ PITCHES_FILE = Path('work/pitch-options.json')
 HANDOFF_FILE = Path('work/script-handoff.json')
 REVIEW_BLOCK_START = '<!-- REVIEW_NOTES_START -->'
 REVIEW_BLOCK_END = '<!-- REVIEW_NOTES_END -->'
-_STATE_LOCK = threading.Lock()
+_STATE_LOCK = threading.RLock()
+_LOCAL_TOKEN = secrets.token_hex(32)
+_UI = Path(__file__).with_name('review_ui')
+_UI_FILES = ('workspace.js', 'workspace.css', 'skills.js', 'agent.js', 'media.js', 'media.css',
+             'connections.js', 'connections.css', 'speech.js', 'speech.css')
 _INITIAL_EPISODES_OBJ = stories.EPISODES
 
 
 def _compute_app_fingerprint() -> str:
     h = hashlib.sha256()
     root = Path(__file__).resolve().parent
-    for name in ('review_app.py', 'publish.py', 'stories.py'):
-        target = root / name
+    for target in [*sorted(root.glob('review_*.py')), *(root / f'{name}.py' for name in
+                   ('publish', 'stories', 'audio', 'check')), *(_UI / name for name in _UI_FILES),
+                   *sorted(review_skills.BUNDLE.glob('*/SKILL.md'))]:
         if target.is_file():
             h.update(target.read_bytes())
     return h.hexdigest()[:16]
@@ -135,22 +148,22 @@ def _mirror_notes_to_vault(slug: str, notes: list[dict]) -> None:
             mark = 'x' if note.get('status') == 'resolved' else ' '
             kind = note.get('kind', 'review').upper()
             anchor = note.get('anchor', 'General')
-            lines.append(f"- [{mark}] [{kind}] ({anchor}) {note.get('text', '')}")
+            body = ' '.join(note.get('text', '').splitlines()).replace('<!--', '&lt;!--')
+            lines.append(f"- [{mark}] [{kind}] ({anchor}) {body}")
     lines.append(REVIEW_BLOCK_END)
     block = '\n'.join(lines)
 
     raw = md_path.read_text(encoding='utf-8')
     pattern = re.compile(r'(?:## Review notes\s*\n+)?' + re.escape(REVIEW_BLOCK_START) + r'.*?' + re.escape(REVIEW_BLOCK_END), re.S)
     if pattern.search(raw):
-        updated = pattern.sub(block, raw)
+        updated = pattern.sub(lambda _: block, raw)
     else:
         updated = raw.rstrip() + '\n\n' + block + '\n'
     md_path.write_text(updated, encoding='utf-8')
 
 
 def _save_notes(slug: str, notes: list[dict]) -> None:
-    NOTES_DIR.mkdir(parents=True, exist_ok=True)
-    _note_file(slug).write_text(json.dumps(notes, indent=2) + '\n', encoding='utf-8')
+    write_json(_note_file(slug), notes)
     _mirror_notes_to_vault(slug, notes)
 
 
@@ -180,7 +193,7 @@ def _read_vault_frontmatter(slug: str) -> dict[str, str]:
 
 
 def _media_url(bucket: str, slug: str, filename: str) -> str:
-    return f'/media/{bucket}/{slug}/{filename}'
+    return f'/media/{bucket}/{quote(slug, safe="")}/{quote(filename, safe="")}'
 
 
 def _collect_bucket_files(folder: Path, bucket: str, slug: str) -> dict:
@@ -268,6 +281,9 @@ def _episode_payload(ep) -> dict:
     done_media_bytes = sum(p.stat().st_size for p in done_dir.glob('*.mp4') if p.is_file()) if done_dir.is_dir() else 0
     done_total_bytes = sum(p.stat().st_size for p in done_dir.rglob('*') if p.is_file()) if done_dir.is_dir() else 0
 
+    detached = review_workspace.draft_conflict(ep)
+    draft = read_json(stories.draft_path(ep.id), {})
+    gates = _review_gates(ep, fm)
     review_status = fm.get('review_status', 'wfa')
     if stale_sources and review_status == 'approved':
         review_status = 'wfa'
@@ -282,7 +298,15 @@ def _episode_payload(ep) -> dict:
         'type': f'series (part {ep.part})' if ep.part is not None else 'standalone',
         'duration': ep.duration,
         'voice': ep.voice,
-        'cues': [{'index': i, 'start': round(float(s), 2), 'text': t} for i, (s, t) in enumerate(ep.script)],
+        'source': stories.source_revision(ep),
+        'draft_version': draft.get('version'),
+        'detached': {'revision': digest(detached), 'draft': detached} if detached else None,
+        'opening_policy': ep.opening_policy, 'opening_prefix': ep.opening_prefix, 'intro_seed': ep.intro_seed,
+        'style': ep.style, 'require_town_hook': ep.require_town_hook,
+        'gates': gates,
+        'cues': [{'index': i, 'start': float(s), 'text': t, 'speaker': ep.cast.get(i, ep.voice),
+                  'recorded': bool(ep.recordings.get(i)), 'direction': ep.voice_directions.get(i, '')}
+                 for i, (s, t) in enumerate(ep.script)],
         'word_count': word_count,
         'wpm': round(word_count * 60 / ep.duration) if ep.duration else 0,
         'caption_count': len(labels),
@@ -296,7 +320,7 @@ def _episode_payload(ep) -> dict:
         'unslop_issues': issues,
         'unslop_errors': sum(1 for item in issues if item['severity'] == 'error'),
         'unslop_warnings': sum(1 for item in issues if item['severity'] == 'warning'),
-        'notes': _load_notes(ep.slug),
+        'notes': [{**n, 'revision': digest(n)} for n in _load_notes(ep.slug)],
         'has_review': has_review_media,
         'review_status': review_status,
         'stale_sources': stale_sources,
@@ -395,7 +419,7 @@ def _unregistered_folder_payload(slug: str) -> dict:
 
 def build_snapshot() -> dict:
     _maybe_reload_catalog()
-    episodes = [_episode_payload(ep) for ep in stories.EPISODES.values()]
+    episodes = [_episode_payload(stories.get_episode(key)) for key in stories.EPISODES]
     seen_slugs = {ep.slug for ep in stories.EPISODES.values()}
     extra_slugs: list[str] = []
     for bucket in ('review', 'ready-to-publish', 'published-videos'):
@@ -449,8 +473,8 @@ def build_inbox() -> dict:
         if ep['script_status'] == 'retake':
             open_script_notes = [n for n in ep['notes'] if n.get('kind') == 'script' and n.get('status') == 'open']
             scripts_retake.append({'id': ep['id'], 'slug': ep['slug'], 'notes': open_script_notes})
-        if ep['review_status'] == 'retake':
-            open_video_notes = [n for n in ep['notes'] if n.get('kind') == 'video' and n.get('status') == 'open']
+        open_video_notes = [n for n in ep['notes'] if n.get('kind') == 'video' and n.get('status') == 'open']
+        if ep['review_status'] == 'retake' or any(n.get('origin') == 'proposal' for n in open_video_notes):
             videos_retake.append({'id': ep['id'], 'slug': ep['slug'], 'notes': open_video_notes})
 
     return {
@@ -540,10 +564,10 @@ def _script_handoff() -> dict | None:
         'writer': writer, 'producer': producer,
         'brief': f'work/{writer.upper()}-SCRIPTS.md',
         'instructions': (
-            f'{writer}: write or revise narration only. Start each part at zero with "In this town,". '
+            f'{writer}: write or revise narration only. Start each part at zero with the specified spoken policy. '
             'Establish the rule in five seconds. Use short first-person lines, clear choices and a visible '
             'clue before halfway. Pay it off in the same part. Use original characters, scenes and dialogue. '
-            'Aim for at least 60 seconds per part without filler or long pauses. Plan for Classic 1.3x unless specified. '
+            'Aim for at least 61 seconds per part without filler or long pauses. Plan for Classic 1.3x unless specified. '
             'Return each title, estimated duration, word count and a table of increasing start seconds and spoken words. '
             'Separate continuity notes, clue, payoff and any sequel question from narration. '
             f'Stop at the draft. {producer} handles cold reads, registration, checks, studio records and production. '
@@ -564,24 +588,15 @@ def _write_script_brief(ids: list[str]) -> Path:
         if pid not in cards or not re.fullmatch(r'[a-z0-9-]+', pid):
             raise ValueError(f'Unknown or invalid pitch ID: {pid}')
         card = cards[pid]
-        for field in ('title', 'genre', 'hook', 'one_sentence_rule', 'beats', 'twist', 'notes'):
-            if not isinstance(card.get(field), str) or not card[field].strip():
-                raise ValueError(f'{pid}: missing {field}')
-        if not card['hook'].startswith('In this town,'):
-            raise ValueError(f'{pid}: start the hook with "In this town,"')
-        sections.append(
-            f"## {number}. {card['title']}\n\nID: {pid} | {card['genre']}\n\n"
-            f"**Hook:** {card['hook']}\n\n**Rule:** {card['one_sentence_rule']}\n\n"
-            f"{card['beats']}\n\n**Payoff:** {card['twist']}\n\n"
-            f"**Series plan and mood:** {card['notes']}"
-        )
+        sections.append(review_prompts.handoff_card(card, number))
     brief = Path(handoff['brief'])
     content = '\n\n'.join([
         f"# Private script handoff: {handoff['producer']} to {handoff['writer']}",
         'These are candidates, not assignments. If the owner has not selected a title or number, '
         'list the options and ask which to draft. A shortlist is not a selection. '
-        'Write only the chosen story and requested parts. Research is complete.',
-        handoff['instructions'],
+        'Write only the chosen story and requested parts. Keep unverified research pending.',
+        review_prompts.compile_prompt('script', {'role': handoff['instructions']},
+                                      template='Preserve the chosen opening. Return timed narration only.'),
         f"Save the draft to work/{handoff['writer'].lower()}-<pitch-id>-scripts.md or return Markdown in chat. "
         'Do not overwrite this brief. The owner must approve the script before production.',
         *sections,
@@ -593,8 +608,7 @@ def _write_script_brief(ids: list[str]) -> Path:
 
 
 def _save_pitches(pitches: list[dict]) -> None:
-    PITCHES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PITCHES_FILE.write_text(json.dumps(pitches, indent=2) + '\n', encoding='utf-8')
+    write_json(PITCHES_FILE, pitches)
 
 
 def handle_upsert_pitch(body: dict) -> tuple[int, dict]:
@@ -603,8 +617,19 @@ def handle_upsert_pitch(body: dict) -> tuple[int, dict]:
         return _json_error(400, 'Pitch title is required.')
     pitches = _load_pitches()
     pid = str(body.get('id', '')).strip() or hashlib.sha1(f'{_now_iso()}-{title}'.encode('utf-8')).hexdigest()[:8]
+    if not re.fullmatch(r'[a-z0-9-]{1,100}', pid):
+        return _json_error(400, 'Use a short lowercase pitch ID with digits or hyphens.')
+    old = next((p for p in pitches if p.get('id') == pid), {})
+    if body.get('revision') and body['revision'] != digest(old):
+        return _json_error(409, 'This card changed. Reload before saving.')
+    try:
+        spec = review_prompts.opening({**old, **body})
+        if 'opening_policy' in body or spec['opening_policy'] == 'exact':
+            stories.validate_opening(str(body.get('hook', '')).strip(), spec['opening_prefix'])
+    except ValueError as exc:
+        return _json_error(400, str(exc))
     entry = {
-        'id': pid,
+        **old, **spec, 'id': pid,
         'title': title,
         'hook': str(body.get('hook', '')).strip(),
         'genre': str(body.get('genre', '')).strip(),
@@ -626,7 +651,7 @@ def handle_upsert_pitch(body: dict) -> tuple[int, dict]:
     if not replaced:
         pitches.append(entry)
     _save_pitches(pitches)
-    return 200, {'ok': True, 'pitch': entry, 'pitches': pitches}
+    return 200, {'ok': True, 'pitch': {**entry, 'revision': digest(entry)}, 'pitches': pitches}
 
 
 def handle_delete_pitch(pitch_id: str) -> tuple[int, dict]:
@@ -640,6 +665,44 @@ def handle_delete_pitch(pitch_id: str) -> tuple[int, dict]:
 
 def _json_error(status: int, message: str, **extra) -> tuple[int, dict]:
     return status, {'ok': False, 'error': message, **extra}
+
+
+_WORKSPACE = review_workspace.Workspace(lock=_STATE_LOCK, reload_catalog=_maybe_reload_catalog,
+                                        handoff=_script_handoff, pitches=_load_pitches,
+                                        save_pitches=_save_pitches, notes=_load_notes, save_notes=_save_notes)
+
+
+def _review_gates(ep, fm):
+    script = (fm.get('script_status') == 'approved' and
+              fm.get('script_sha256', script_sha256(ep.script)) == script_sha256(ep.script))
+    board = stories.review_dir(ep.id) / 'storyboard.jpg'
+    storyboard = (script and fm.get('storyboard_status') == 'approved' and board.is_file()
+                  and fm.get('board_sha256') == publish._sha256(board))
+    motion = storyboard and fm.get('motion_status') == 'approved'
+    return {'script': script, 'storyboard': storyboard, 'motion': motion}
+
+
+def _gate_decision(ep, body):
+    stage = body.get('stage')
+    if stage not in ('storyboard', 'motion') or body.get('confirmed') is not True:
+        raise ValueError('Confirm a storyboard or motion decision.')
+    if body.get('source') != stories.source_revision(ep):
+        raise ValueError(review_workspace.STALE)
+    fm = _read_vault_frontmatter(ep.slug)
+    gates = _review_gates(ep, fm)
+    if not gates['script'] or fm.get('review_status') == 'scrapped':
+        raise ValueError('Approve the active script first.')
+    if stage == 'storyboard':
+        board = stories.review_dir(ep.id) / 'storyboard.jpg'
+        if not board.is_file():
+            raise ValueError('Create and review the storyboard before approving.')
+        updates = {'storyboard_status': 'approved', 'board_sha256': publish._sha256(board), 'motion_status': 'wfa'}
+    else:
+        if not gates['storyboard']:
+            raise ValueError('Approve the current storyboard before motion.')
+        updates = {'motion_status': 'approved'}
+    publish._update_note_frontmatter(ep.slug, updates)
+    return {'ok': True}
 
 
 def handle_script_decision(ep_id: str, body: dict) -> tuple[int, dict]:
@@ -681,7 +744,15 @@ def handle_script_decision(ep_id: str, body: dict) -> tuple[int, dict]:
         )
         _append_note(ep.slug, 'script', anchor, msg, cue_index=cue_index)
 
+    path = publish._note_path_for_slug(ep.slug)
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'---\nid: {ep.id}\nstatus: script\n---\n# {ep.slug}\n', encoding='utf-8')
+        if _load_notes(ep.slug):
+            _mirror_notes_to_vault(ep.slug, _load_notes(ep.slug))
     updates = {'script_status': decision}
+    if decision != 'approved':
+        updates.update(storyboard_status='wfa', motion_status='wfa')
     if decision == 'approved':
         updates['script_sha256'] = script_sha256(ep.script)
     elif decision == 'scrapped':
@@ -756,13 +827,16 @@ def handle_video_retake(ep_id: str, body: dict) -> tuple[int, dict]:
     text = str(body.get('text', '')).strip()
     if not text:
         return _json_error(400, 'Enter an edit note before marking changes needed.')
+    seconds = body.get('seconds')
     try:
-        seconds = max(0.0, float(body.get('seconds', 0.0)))
-    except (TypeError, ValueError):
-        seconds = 0.0
-    mins, rem = divmod(seconds, 60.0)
-    anchor = f'{int(mins):02d}:{rem:05.2f}'
-    _append_note(ep.slug, 'video', anchor, text, seconds=round(seconds, 2))
+        timeline = review_media.dispatch('timeline', {'episode': ep_id, 'track': body.get('track')})
+    except (ValueError, TypeError) as exc:
+        return _json_error(400, str(exc))
+    if body.get('revision') != timeline['revision']:
+        return _json_error(409, 'Reload the current cut before marking a retake.')
+    if type(seconds) not in (float, int) or not 0 <= seconds < timeline['duration']:
+        return _json_error(400, 'Enter a timestamp inside the cut, before its end.')
+    _append_note(ep.slug, 'video', review_skills.timecode(seconds), text, seconds=seconds)
     publish._update_note_frontmatter(ep.slug, {'review_status': 'retake'})
     publish.sync_vault()
     return 200, {'ok': True, 'episode': _episode_payload(ep)}
@@ -797,6 +871,8 @@ def handle_video_approve(ep_id: str, body: dict) -> tuple[int, dict]:
         return _json_error(409, 'Active retake flag blocks approval. Clear retake status after edits.')
     if fm.get('review_status') == 'scrapped' or fm.get('script_status') == 'scrapped':
         return _json_error(409, 'Scrapped episode cannot be promoted. Restore it first.')
+    if not _review_gates(ep, fm)['motion']:
+        return _json_error(409, 'Confirm script, storyboard and motion separately before promoting this cut.')
     cut = body.get('cut', 'tiktok')
     if cut not in publish.CUT_FILES:
         return _json_error(400, f'Unsupported cut: {cut!r}')
@@ -814,6 +890,8 @@ def handle_video_publish(ep_id: str, body: dict) -> tuple[int, dict]:
     ep = stories.get_episode(ep_id)
     clean_review = bool(body.get('clean_review', False))
     url = str(body.get('url', '')).strip()
+    if url and (urlsplit(url).scheme != 'https' or not urlsplit(url).hostname):
+        return _json_error(400, 'Use an HTTPS upload URL.')
     try:
         publish.mark_published(ep_id, clean_review=clean_review, url=url)
     except (FileNotFoundError, RuntimeError, OSError) as exc:
@@ -840,8 +918,10 @@ def _resolve_media_path(bucket: str, slug: str, filename: str) -> Path | None:
         return None
     base = _bucket_root(bucket)
     root = base.resolve()
+    if any(not part or part in ('.', '..') or '/' in part or '\\' in part for part in (slug, filename)):
+        return None
     candidate = (base / slug / filename).resolve()
-    if not candidate.is_relative_to(root) or not candidate.is_file():
+    if candidate.suffix.lower() not in _MIME_TYPES or not candidate.is_relative_to(root) or not candidate.is_file():
         return None
     return candidate
 
@@ -850,6 +930,7 @@ _HTML = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="review-token" content="REVIEW_TOKEN">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Studio Review Gate</title>
 <style>
@@ -887,17 +968,26 @@ _HTML = r"""<!doctype html>
 ::selection{background:var(--accent-soft);color:var(--text)}
 body{
   margin:0;background:var(--bg);color:var(--text);font-family:var(--font);
-  font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;
+  font-size:.9375rem;line-height:1.5;-webkit-font-smoothing:antialiased;
+  display:grid;height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);
+  grid-template-areas:'head' 'nav' 'stage';overflow:hidden;overflow-wrap:anywhere;
 }
+[hidden]{display:none!important}
+*,*::before,*::after{scrollbar-color:var(--line2) var(--bg);caret-color:var(--accent)}
+button:active:not(:disabled){filter:brightness(1.16)}
+button,.btn,summary,input[type=checkbox],input[type=radio]{touch-action:manipulation}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
+:where(button,select,summary){cursor:pointer}
+:where(input,select,textarea,button){max-width:100%;min-width:0}
+:where(a){color:var(--accent);text-underline-offset:.18em}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button,input,select,textarea{font-family:inherit}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 
 /* Top bar */
-header{
-  position:sticky;top:0;z-index:30;
-  display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:10px 18px;background:var(--panel);border-bottom:1px solid var(--line);
+#app-header{
+  grid-area:head;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 18px;background:var(--panel);border-bottom:1px solid var(--line);min-width:0;
 }
 .brand{
   display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px;
@@ -908,22 +998,16 @@ header{
   border:1px solid var(--accent-line);color:var(--accent);
   display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
 }
-.tabs{
-  display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;
-  padding:3px;background:var(--bg);border:1px solid var(--line);border-radius:10px;
-  max-width:100%;
-}
-header .actions{flex-wrap:nowrap;flex-shrink:0}
-@media(max-width:1320px){
-  header{flex-wrap:wrap;row-gap:10px}
-  .tabs{order:3;width:100%}
-}
-.tabs::-webkit-scrollbar{display:none}
+#nav-dock{grid-area:nav;min-height:0;overflow:auto;background:var(--panel)}
+.tabs{display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--line)}
+.nav-group{display:contents}
+.nav-group>div{display:contents}
+.nav-toggle{display:none}
 .tab{
   display:inline-flex;align-items:center;gap:7px;padding:6px 11px;
   border-radius:7px;border:1px solid transparent;background:transparent;
-  color:var(--muted);cursor:pointer;font-size:13px;font-weight:600;
-  white-space:nowrap;transition:color .15s ease,background-color .15s ease;
+  color:var(--muted);cursor:pointer;font-size:.875rem;font-weight:600;
+  min-height:38px;transition:color .15s ease,background-color .15s ease;
 }
 .tab:hover{color:var(--text);background:var(--panel2)}
 .tab.active{background:var(--panel2);border-color:var(--line2);color:var(--text)}
@@ -935,14 +1019,12 @@ header .actions{flex-wrap:nowrap;flex-shrink:0}
 }
 
 /* Workspace shell */
-.shell{display:grid;grid-template-columns:296px minmax(0,1fr);min-height:calc(100vh - 55px)}
-@media(max-width:920px){.shell{grid-template-columns:1fr}}
+#stage{grid-area:stage;display:flex;min-height:0;min-width:0}
+.shell{display:flex;flex:1;min-width:0;min-height:0;container:stage / inline-size}
 .rail{
   background:var(--panel);border-right:1px solid var(--line);padding:14px 12px;
-  display:flex;flex-direction:column;gap:8px;position:sticky;top:55px;
-  max-height:calc(100vh - 55px);overflow-y:auto;
+  display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0;flex:0 0 min(17rem,25%);
 }
-@media(max-width:920px){.rail{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}}
 .rail-head{
   font-size:12px;font-weight:600;color:var(--muted);padding:0 4px 6px;
   border-bottom:1px solid var(--line);margin-bottom:2px;
@@ -960,9 +1042,11 @@ header .actions{flex-wrap:nowrap;flex-shrink:0}
 .mono-meta{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
 
 /* Main content */
-.main{padding:18px 22px;display:flex;flex-direction:column;gap:14px;min-width:0}
-@media(max-width:640px){header{padding:10px 12px}.main{padding:12px}}
+.main{padding:18px 22px;display:flex;flex:1;flex-direction:column;gap:14px;min-width:0;overflow:auto;scroll-padding:12px;container:main / inline-size}
+.main>*{flex-shrink:0}
+@media(max-width:40em){#app-header{padding:6px 10px;gap:6px}.main{padding:12px}}
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+:is(.row,.actions,.stacked,.form-grid,.flow)>*{min-width:0;max-width:100%}
 .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .toolbar{
   display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
@@ -975,7 +1059,7 @@ header .actions{flex-wrap:nowrap;flex-shrink:0}
 /* Pills & status */
 .pill{
   display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;
-  font-size:12px;font-weight:600;line-height:1.35;white-space:nowrap;
+  font-size:.75rem;font-weight:600;line-height:1.35;max-width:100%;
   border:1px solid transparent;font-variant-numeric:tabular-nums;
 }
 .pill.approved{background:var(--ok-soft);border-color:var(--ok-line);color:var(--ok)}
@@ -987,9 +1071,9 @@ header .actions{flex-wrap:nowrap;flex-shrink:0}
 /* Buttons & overflow menu */
 .btn{
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  min-height:34px;padding:6px 12px;border-radius:var(--r-sm);
+  min-height:36px;padding:6px 12px;border-radius:var(--r-sm);
   border:1px solid var(--line2);background:var(--panel2);color:var(--text);
-  cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap;
+  cursor:pointer;font-size:.875rem;font-weight:600;line-height:1.35;
   transition:background-color .15s ease,border-color .15s ease,color .15s ease;
 }
 .btn:hover{background:var(--panel3);border-color:var(--muted)}
@@ -1028,7 +1112,7 @@ details.menu>summary::-webkit-details-marker{display:none}
 .split{display:grid;grid-template-columns:minmax(290px,370px) minmax(0,1fr);gap:16px;align-items:start}
 .split-wide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:16px;align-items:start}
 .stacked{display:flex;flex-direction:column;gap:16px}
-@media(max-width:1060px){.split,.split-wide{grid-template-columns:1fr}}
+@container main (max-width:46rem){.split,.split-wide{grid-template-columns:minmax(0,1fr)}}
 .box{
   background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
   padding:15px;min-width:0;
@@ -1079,12 +1163,14 @@ kbd{
 .board-img:hover{border-color:var(--accent-line)}
 
 /* Script cues table */
-.cue-scroll{overflow:auto;max-height:74vh;padding:0}
+.box.cue-scroll{overflow:auto;max-height:74dvh;padding:0;scroll-padding-top:48px}
 .cue-table{width:100%;border-collapse:collapse;font-size:14px}
 .cue-table th{
   position:sticky;top:0;z-index:2;background:var(--panel2);color:var(--muted);
   font-size:12px;font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;
 }
+.cue-table th:nth-child(1){width:3.25rem}
+.cue-table th:nth-child(2){width:5.25rem}
 .cue-table td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .cue-row{cursor:pointer;transition:background-color .12s ease}
 .cue-row:hover{background:var(--panel2)}
@@ -1106,21 +1192,22 @@ kbd{
 .note-item.resolved{opacity:.55;text-decoration:line-through}
 
 /* Forms & prompt creator */
-textarea,input[type=text],select{
+:is(textarea,input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color]),select){
   width:100%;background:var(--bg);border:1px solid var(--line2);color:var(--text);
-  border-radius:var(--r-sm);padding:8px 10px;font-size:13px;line-height:1.45;
+  border-radius:var(--r-sm);padding:8px 10px;font-size:.9375rem;line-height:1.45;
   transition:border-color .15s ease;
 }
-textarea:hover,input[type=text]:hover,select:hover{border-color:var(--muted)}
-textarea:focus,input[type=text]:focus,select:focus{border-color:var(--accent);outline:none}
+:is(textarea,input,select):hover{border-color:var(--muted)}
+:is(textarea,input,select):focus{border-color:var(--accent)}
+textarea{resize:vertical}
 textarea.prompt-out{font-family:var(--mono);font-size:12.5px;background:var(--bg);color:var(--text)}
 .pitch-card textarea{field-sizing:content;min-height:3em}
-.muted{color:var(--muted);font-size:12px}
+.muted{color:var(--muted);font-size:.8125rem}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .chip{
   background:var(--panel2);border:1px solid var(--line2);color:var(--muted);
   padding:6px 11px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:600;
-  transition:all .15s ease;
+  transition:background-color .15s ease,color .15s ease;
 }
 .chip:hover{color:var(--text);border-color:var(--muted)}
 .chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
@@ -1133,7 +1220,7 @@ pre.upload-pre{
 
 /* Floating toast & modal */
 .toast{
-  position:fixed;right:18px;bottom:18px;background:var(--panel2);color:var(--text);
+  position:fixed;right:18px;bottom:18px;max-width:calc(100vw - 36px);background:var(--panel2);color:var(--text);
   border:1px solid var(--accent);padding:10px 14px;border-radius:var(--r-md);
   font-size:13px;font-weight:600;box-shadow:var(--shadow-float);z-index:60;display:none;
 }
@@ -1143,46 +1230,67 @@ pre.upload-pre{
 }
 .modal img{max-width:95vw;max-height:92vh;border-radius:var(--r-md);box-shadow:var(--shadow-float)}
 </style>
+<link rel="stylesheet" href="/ui/workspace.css">
+<link rel="stylesheet" href="/ui/media.css">
+<link rel="stylesheet" href="/ui/speech.css">
+<link rel="stylesheet" href="/ui/connections.css">
 </head>
 <body>
-<header>
-  <div class="brand">
+<header id="app-header">
+  <div class="actions">
+    <button class="btn ghost" id="nav-button" aria-controls="nav-dock" aria-expanded="true">Menu</button>
+    <div class="brand">
     <span class="brand-mark" aria-hidden="true">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
     </span>
     <span>Studio Review Gate</span>
+    </div>
+    <span id="stage-title"></span>
   </div>
-  <nav class="tabs" aria-label="Workspace views">
-    <button class="tab active" data-tab="scripts">Script Review <span class="badge" id="cnt-scripts">0</span></button>
-    <button class="tab" data-tab="review">Dailies Review <span class="badge" id="cnt-review">0</span></button>
-    <button class="tab" data-tab="ready">Ready to Publish <span class="badge" id="cnt-ready">0</span></button>
-    <button class="tab" data-tab="published">Published <span class="badge" id="cnt-published">0</span></button>
-    <button class="tab" data-tab="scrapped">Scrapped <span class="badge" id="cnt-scrapped">0</span></button>
-    <button class="tab" data-tab="creator">Prompt Creator <span class="badge" id="cnt-creator">0</span></button>
-  </nav>
-  <div class="actions">
-    <button class="btn ghost" id="btn-refresh">
+  <div class="actions app-actions">
+    <button class="btn ghost" id="queue-button" aria-controls="rail">Queue</button>
+    <button class="btn primary" id="agent-button" aria-controls="agent-panel" aria-expanded="false">Agent</button>
+    <button class="btn ghost" id="settings-button" aria-haspopup="dialog">Settings</button>
+    <button class="btn ghost" id="btn-refresh" aria-label="Refresh">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/></svg>
       <span>Refresh</span>
     </button>
-    <button class="btn ghost-bad" id="btn-stop" onclick="stopServer()">
+    <button class="btn ghost-bad" id="btn-stop" aria-label="Stop Server" onclick="stopServer()">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
       <span>Stop Server</span>
     </button>
   </div>
 </header>
-<div class="shell">
-  <aside class="rail" id="rail"></aside>
-  <main class="main" id="main"></main>
+<div id="nav-dock"><nav class="tabs" id="destinations" aria-label="Workspace views"></nav></div>
+<div id="stage">
+  <div class="shell">
+    <aside class="rail" id="rail" aria-label="Stage queue"></aside>
+    <main class="main" id="main" tabindex="-1"></main>
+  </div>
+  <dialog id="agent-panel" aria-labelledby="agent-heading"></dialog>
 </div>
+<dialog id="nav-drawer" class="drawer" aria-label="Workspace views"></dialog>
+<dialog id="queue-drawer" class="drawer" aria-label="Stage queue"></dialog>
+<dialog id="settings" aria-labelledby="settings-heading">
+  <div class="dialog-body flow">
+    <div class="row"><h2 id="settings-heading">Settings</h2><button class="btn" onclick="el('settings').close()">Close</button></div>
+    <fieldset class="flow"><legend>Appearance</legend>
+      <label>Navigation<select id="nav-choice"><option value="tabs">Top tabs</option><option value="tree">Tree</option></select></label>
+      <div id="appearance-status" class="muted" role="status"></div>
+    </fieldset>
+    <h3>Connections</h3><div id="connections"></div>
+  </div>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="modal" id="modal" onclick="this.style.display='none'"><img id="modal-img" alt="Preview"></div>
 <script>
 const S={
   tab:'scripts',id:null,data:{episodes:[]},research:[],pitches:[],pitchId:null,
   layout:'side-by-side',safe:false,cue:null,sec:0,
+  views:{},selectedPitch:null,shortlist:[],
   pc:{
     starter:'In this town,',customStarter:'',premise:'',format:'standalone',parts:3,voice:'classic',
+    opening_policy:'default',opening_prefix:'',style:'roblox',
     genres:['Horror anthology'],customGenre:'',sourceMode:'original',
     mediaTypes:['Video games','Creepypastas'],mediaTitles:'',manualIdea:'',attachedResearch:[],
     draftPitch:null
@@ -1193,7 +1301,8 @@ const MEDIA_OPTS=['Video games','Creepypastas','Books / Novels','TV shows','Anim
 const el=id=>document.getElementById(id);
 function toast(msg,err){const t=el('toast');t.textContent=msg;t.style.borderColor=err?'var(--bad)':'var(--accent)';t.style.display='block';clearTimeout(t._id);t._id=setTimeout(()=>t.style.display='none',3600);}
 async function api(url,body){
-  const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json',
+    'X-Review-Token':document.querySelector('[name=review-token]').content}:{},body:body?JSON.stringify(body):undefined});
   const j=await r.json();
   if(!r.ok){const e=new Error(j.error||'Request failed');e.data=j;e.status=r.status;throw e;}
   return j;
@@ -1204,11 +1313,12 @@ function listForTab(){
   if(S.tab==='ready') return all.filter(e=>e.has_ready);
   if(S.tab==='published') return all.filter(e=>e.is_published);
   if(S.tab==='scrapped') return all.filter(e=>e.is_scrapped);
-  if(S.tab==='creator') return [];
+  if(['creator','skills'].includes(S.tab)) return [];
   return all.filter(e=>e.script_status!=='scrapped');
 }
-function pill(cls,txt){return `<span class="pill ${cls}">${txt}</span>`;}
-function fmtSec(s){const m=Math.floor(s/60),r=(s%60).toFixed(2).padStart(5,'0');return `${String(m).padStart(2,'0')}:${r}`;}
+function pill(cls,txt){return `<span class="pill ${esc(cls)}">${esc(txt)}</span>`;}
+function js(value){return esc(JSON.stringify(value));}
+function fmtSec(s){const ms=Math.round(s*1000);return `${String(Math.floor(ms/60000)).padStart(2,'0')}:${(ms%60000/1000).toFixed(3).padStart(6,'0')}`;}
 function fmtBytes(b){
   if(!b||b<=0)return '0 B';
   const u=['B','KB','MB','GB'];let i=0,n=b;
@@ -1218,13 +1328,17 @@ function fmtBytes(b){
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function updateTc(){const tc=el('vid-tc');if(tc)tc.textContent=fmtSec(S.sec);}
 
+let snapshotRequest=0;
 async function load(keepId=true){
+  const token=++snapshotRequest;
   const [epRes,resList,pitchRes]=await Promise.all([api('/api/episodes'),api('/api/research'),api('/api/pitches')]);
+  if(token!==snapshotRequest)return;
+  Studio.remember();
   S.data=epRes;
   S.research=resList.research||[];
   S.pitches=pitchRes.pitches||[];
   S.handoff=pitchRes.handoff;
-  if(!keepId || !S.pitches.some(p=>p.id===S.pitchId)){
+  if(!keepId || (S.pitchId && S.pitchId!=='new-draft' && !S.pitches.some(p=>p.id===S.pitchId))){
     S.pitchId=null;
     S.pc.draftPitch=null;
   }
@@ -1242,6 +1356,7 @@ async function load(keepId=true){
 
 function renderRail(){
   const rail=el('rail');
+  if(S.tab==='skills'){Skills.rail(rail);return;}
   if(S.tab==='creator'){
     const head=`<div class="rail-head"><span>Saved Research</span><span>${S.research.length}</span></div>`;
     if(!S.research.length){rail.innerHTML=head+'<div class="muted" style="padding:8px 4px">No files in studio/Roblox Studio/research/ yet. Run a Stage 1 prompt to populate notes.</div>';return;}
@@ -1267,9 +1382,9 @@ function renderRail(){
     const meta=S.tab==='published'
       ?(ep.published_has_mp4?`${ep.duration}s | ${fmtBytes(ep.published_media_bytes)} local`:`${ep.duration}s | Cloud hosted`)
       :`${ep.duration}s | ${ep.wpm} WPM | ${ep.voice}`;
-    return `<button type="button" class="card-item ${ep.id===S.id?'active':''}" onclick="selectEp('${ep.id}')">
+    return `<button type="button" class="card-item ${ep.id===S.id?'active':''}" onclick="selectEp(${js(ep.id)})">
       <div class="row"><span class="card-title">${esc(ep.slug)}</span>${pill(st,lbl)}</div>
-      <div class="row mono-meta"><span>${meta}</span>${stale?pill('stale','Stale'):''}</div>
+      <div class="row mono-meta"><span>${esc(meta)}</span>${stale?pill('stale','Stale'):''}</div>
     </button>`;
   }).join('');
 }
@@ -1277,9 +1392,11 @@ function renderRail(){
 function renderNotes(ep,kind){
   const notes=(ep.notes||[]).filter(n=>!kind||n.kind===kind);
   if(!notes.length) return '<div class="muted">No logged notes yet.</div>';
-  return notes.map(n=>`<div class="note-item ${n.status}">
-    <input type="checkbox" ${n.status==='resolved'?'checked':''} onchange="toggleNote('${ep.id}','${n.id}')" aria-label="Mark note resolved">
-    <div style="flex:1"><strong>${esc(n.anchor)}</strong>: ${esc(n.text)} <span class="muted">(${esc(n.created_at)})</span></div>
+  return notes.map(n=>`<div class="note-item ${esc(n.status)}">
+    <input type="checkbox" ${n.status==='resolved'?'checked':''} onchange="toggleNote(${js(ep.id)},${js(n.id)})" aria-label="Mark note resolved">
+    <div style="flex:1"><strong>${esc(n.anchor)}</strong>: ${esc(n.text)} <span class="muted">(${esc(n.created_at)})</span>
+      <div class="actions">${n.seconds!=null?`<button class="btn ghost" onclick="Studio.seek(${js(n.seconds)})">Go to time</button>`:''}
+      ${n.revision?`<button class="btn ghost" onclick="Studio.note(${js(n.id)})">Use in prompt</button>`:''}</div></div>
   </div>`).join('');
 }
 
@@ -1309,18 +1426,19 @@ function renderScriptTab(ep){
       ${checkBadge}${unslopBadge}${pill(ep.script_status,stLabel)}
     </div>
     <div class="actions">
-      <button class="btn warn" onclick="decideScript('${ep.id}','retake')">Mark Needs Edits</button>
-      <button class="btn ok" onclick="decideScript('${ep.id}','approved')">Approve Script</button>
-      <button class="btn primary" onclick="copyScriptPrompt('${ep.id}')">Copy ${S.handoff?(needsWriter(ep)?S.handoff.writer:S.handoff.producer):'Agent'} Prompt</button>
+      <button class="btn warn" onclick="decideScript(S.id,'retake')">Mark Needs Edits</button>
+      <button class="btn ok" onclick="decideScript(S.id,'approved')" ${ep.detached?'disabled':''}>Approve Script</button>
+      <button class="btn primary" onclick="copyScriptPrompt(S.id)">Copy ${S.handoff?(needsWriter(ep)?S.handoff.writer:S.handoff.producer):'Agent'} Prompt</button>
       <details class="menu">
-        <summary class="btn ghost" aria-label="More script actions">More &#8943;</summary>
+        <summary class="btn ghost" aria-label="More script actions">More <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></summary>
         <div class="menu-pop">
-          <button type="button" class="menu-item" onclick="decideScript('${ep.id}','wfa')">Reset to Waiting</button>
-          <button type="button" class="menu-item danger" onclick="scrapScript('${ep.id}')">Scrap Script</button>
+          <button type="button" class="menu-item" onclick="decideScript(S.id,'wfa')">Reset to Waiting</button>
+          <button type="button" class="menu-item danger" onclick="scrapScript(S.id)">Scrap Script</button>
         </div>
       </details>
     </div>
   </div>
+  ${Studio.episodeEditor(ep)}
   ${ep.check_ok?'':`<div class="issue error">${esc(ep.check_error)}</div>`}
   ${(ep.unslop_issues||[]).map(x=>`<div class="issue ${x.severity}">Cue #${x.cue_index+1} (${x.time.toFixed(2)}s): ${esc(x.message)}</div>`).join('')}
   <div class="split">
@@ -1329,17 +1447,26 @@ function renderScriptTab(ep){
         <h3 class="section-h">Cue Feedback</h3>
         <span class="pill info">${S.cue!==null?`Pinned Cue #${S.cue+1}`:'Click any cue row to pin'}</span>
       </div>
-      <textarea id="script-note" rows="3" placeholder="Optional note for the script editor agent..."></textarea>
+      <textarea id="script-note" rows="3" aria-label="Script note" placeholder="Optional note for the script editor..."></textarea>
+      ${S.cue!==null?`<div class="actions"><button class="btn" onclick="Studio.cue(S.cue)">Use in prompt</button>
+      <button class="btn" onclick="Studio.editCue(S.cue)">Edit cue</button>
+      <button class="btn" onclick="Studio.speech(S.cue)">Voice audition</button></div>`:''}
       <hr class="divider">
       <h4 class="section-h" style="margin-bottom:8px">Script Notes</h4>
       ${renderNotes(ep,'script')}
     </div>
     <div class="box cue-scroll">
-      <table class="cue-table"><thead><tr><th style="width:52px">#</th><th style="width:84px">Time</th><th>Narration Cue</th></tr></thead><tbody>
+      <table class="cue-table"><thead><tr><th>#</th><th>Time</th><th>Narration Cue</th></tr></thead><tbody>
       ${ep.cues.map(c=>`<tr class="cue-row ${S.cue===c.index?'sel':''}" onclick="pinCue(${c.index})">
         <td class="mono-meta">${c.index+1}</td>
         <td class="mono-meta">${c.start.toFixed(2)}s</td>
-        <td>${esc(c.text)}${(issueMap.get(c.index)||[]).map(x=>`<div class="issue ${x.severity}" style="margin-top:6px">${esc(x.message)}</div>`).join('')}</td>
+        <td>${esc(c.text)}
+          ${c.direction?`<p class="muted">Direction: ${esc(c.direction)}</p>`:''}
+          <div class="actions cue-actions" onclick="event.stopPropagation()">
+            <button class="btn ghost" onclick="pinCue(${c.index})">Pin cue</button>
+            <button class="btn ghost" onclick="Studio.cue(${c.index})">Use in prompt</button>
+            <button class="btn ghost" onclick="Studio.speech(${c.index})">Voice audition</button>
+          </div>${(issueMap.get(c.index)||[]).map(x=>`<div class="issue ${x.severity}" style="margin-top:6px">${esc(x.message)}</div>`).join('')}</td>
       </tr>`).join('')}
       </tbody></table>
     </div>
@@ -1357,7 +1484,7 @@ function renderDailiesTab(ep){
     <div class="actions">
       <span class="title-lg">${esc(ep.slug)}</span>
       ${ep.review_rendered_at?`<span class="mono-meta">${esc(ep.review_rendered_at)}</span>`:''}
-      ${ep.stale_sources.length?pill('stale',`Stale: ${ep.stale_sources.join(', ')}`):pill('approved','Manifest Fresh')}
+      ${ep.stale_sources.length?pill('stale',`Stale: ${ep.stale_sources.join(', ')}`):ep.review_rendered_at?pill('approved','Manifest Fresh'):pill('info','No manifest')}
       ${pill(ep.review_status,stLabel)}
     </div>
     <div class="actions">
@@ -1365,10 +1492,10 @@ function renderDailiesTab(ep){
       <button class="btn ${S.layout==='stacked'?'primary':'ghost'}" onclick="setLayout('stacked')">Stacked</button>
       <button class="btn ${S.safe?'primary':'ghost'}" id="btn-safe" onclick="toggleSafe()">TikTok Safe Zones</button>
       <details class="menu">
-        <summary class="btn ghost" aria-label="More dailies actions">Scrap &#8943;</summary>
+        <summary class="btn ghost" aria-label="More dailies actions">Scrap <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></summary>
         <div class="menu-pop">
-          <button type="button" class="menu-item danger" onclick="scrapVideo('${ep.id}',false)">Scrap Video Cut Only</button>
-          <button type="button" class="menu-item danger" onclick="scrapVideo('${ep.id}',true)">Scrap Video &amp; Script</button>
+          <button type="button" class="menu-item danger" onclick="scrapVideo(S.id,false)">Scrap Video Cut Only</button>
+          <button type="button" class="menu-item danger" onclick="scrapVideo(S.id,true)">Scrap Video &amp; Script</button>
         </div>
       </details>
     </div>
@@ -1383,21 +1510,23 @@ function renderDailiesTab(ep){
       ${f.thumbnail?`<hr class="divider"><h4 class="section-h" style="margin-bottom:8px">Cover Thumbnail</h4><div class="thumb-box" style="margin:0 auto"><img src="${f.thumbnail.url}" onclick="zoomImg('${f.thumbnail.url}')" style="cursor:zoom-in" alt="Thumbnail">${safeOverlayHtml(true)}</div>`:`<div class="muted" style="margin-top:12px">No thumbnail.png yet (run studio.cmd src/thumbnail.py ${ep.id}).</div>`}
     </div>
     <div class="stacked">
+      ${vUrl && !ep.unregistered?'<section id="timeline" class="box"></section>':''}
       <div class="box">
         <div class="row" style="margin-bottom:10px">
           <h3 class="section-h">Timecode Retake &amp; Approval</h3>
           <button class="btn" onclick="pinTime()">Pin @ Current Time</button>
         </div>
         <div class="row field" style="align-items:flex-end">
-          <div style="width:112px"><label>Timestamp (s)</label><input type="text" id="retake-sec" value="${S.sec.toFixed(2)}" placeholder="42.50"></div>
-          <div style="flex:1;min-width:200px"><label>Edit Note</label><input type="text" id="video-note" placeholder="Retake note at this timecode..."></div>
+          <div style="width:112px"><label for="retake-sec">Timestamp (s)</label><input type="text" id="retake-sec" value="${S.sec.toFixed(3)}" placeholder="42.500"></div>
+          <div style="flex:1 1 200px"><label for="video-note">Edit Note</label><input type="text" id="video-note" placeholder="Retake note at this timecode..."></div>
         </div>
         <div class="actions">
-          <button class="btn warn" onclick="markRetake('${ep.id}')">Mark Needs Edits</button>
-          ${ep.review_status==='retake'?`<button class="btn" onclick="clearRetake('${ep.id}')">Clear Retake</button>`:''}
-          <button class="btn primary" onclick="copyVideoPrompt('${ep.id}')">Copy ${S.handoff?.producer||'Agent'} Prompt</button>
+          <button class="btn warn" onclick="markRetake(S.id)">Mark Needs Edits</button>
+          ${ep.review_status==='retake'?`<button class="btn" onclick="clearRetake(S.id)">Clear Retake</button>`:''}
+          <button class="btn primary" onclick="copyVideoPrompt(S.id)">Copy ${S.handoff?.producer||'Agent'} Prompt</button>
         </div>
         <hr class="divider">
+        ${Studio.gates(ep)}
         <div class="row">
           <div class="actions">
             <select id="cut-sel" style="width:auto">
@@ -1407,7 +1536,7 @@ function renderDailiesTab(ep){
             </select>
             <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="copy-mode" checked> Keep copy in review/</label>
           </div>
-          <button class="btn ok" onclick="approveVideo('${ep.id}')" ${ep.review_status==='retake'||ep.stale_sources.length?'disabled':''}>Approve to Ready-to-Publish</button>
+          <button class="btn ok" onclick="approveVideo(S.id)" ${!ep.gates?.motion||ep.review_status==='retake'||ep.stale_sources.length?'disabled':''}>Approve to Ready-to-Publish</button>
         </div>
         <hr class="divider">
         <h4 class="section-h" style="margin-bottom:8px">Video Notes</h4>
@@ -1430,7 +1559,7 @@ function renderReadyTab(ep){
     </div>
     <div class="actions">
       <button class="btn ${S.safe?'primary':'ghost'}" id="btn-safe" onclick="toggleSafe()">3:4 Crop Guide</button>
-      <button class="btn primary" onclick="copyText('${esc(ep.ready_folder)}')">Copy Folder Path</button>
+      <button class="btn primary" onclick="copyText(${js(ep.ready_folder)})">Copy Folder Path</button>
     </div>
   </div>
   <div class="split">
@@ -1449,7 +1578,7 @@ function renderReadyTab(ep){
         <div class="field"><label>TikTok URL (optional)</label><input type="text" id="pub-url" placeholder="https://www.tiktok.com/@.../video/..."></div>
         <div class="row">
           <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="pub-clean-review"> Also remove duplicate copy in review/</label>
-          <button class="btn primary" onclick="markPublished('${ep.id}')">Mark as Published</button>
+          <button class="btn primary" onclick="markPublished(S.id)">Mark as Published</button>
         </div>
       </div>
       <div class="box">
@@ -1471,8 +1600,8 @@ function renderPublishedTab(ep){
       ${ep.published_has_mp4?pill('approved',`Local MP4 · ${fmtBytes(ep.published_media_bytes)}`):pill('info','Cloud Only · Local MP4 Cleared')}
     </div>
     <div class="actions">
-      ${ep.published_url?`<a class="btn ghost" href="${esc(ep.published_url)}" target="_blank" rel="noopener">Open TikTok URL</a>`:''}
-      <button class="btn primary" onclick="copyText('${esc(ep.published_folder)}')">Copy Folder Path</button>
+      ${ep.published_url?.startsWith('https://')?`<a class="btn ghost" href="${esc(ep.published_url)}" target="_blank" rel="noopener noreferrer">Open TikTok URL</a>`:''}
+      <button class="btn primary" onclick="copyText(${js(ep.published_folder)})">Copy Folder Path</button>
     </div>
   </div>
   <div class="split">
@@ -1497,8 +1626,8 @@ function renderPublishedTab(ep){
           <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="purge-audio"> Also clear work/audio/ cache</label>
         </div>
         <div class="actions">
-          <button class="btn ghost" onclick="copyText('${esc(ep.published_folder)}')">Copy published-videos Path</button>
-          <button class="btn bad" onclick="purgePublished('${ep.id}',${ep.published_media_bytes})" ${ep.published_has_mp4||ep.has_review?'':'disabled'}>Delete Local Media</button>
+          <button class="btn ghost" onclick="copyText(${js(ep.published_folder)})">Copy published-videos Path</button>
+          <button class="btn bad" onclick="purgePublished(S.id,${ep.published_media_bytes})" ${ep.published_has_mp4||ep.has_review?'':'disabled'}>Delete Local Media</button>
         </div>
       </div>
       <div class="box">
@@ -1525,7 +1654,7 @@ function renderScrappedTab(ep){
       ${pill('info',`Script: ${ep.script_status}`)}
       ${pill('info',`${archives.length} archived cut(s)`)}
     </div>
-    <button class="btn ok" onclick="restoreEp('${ep.id}')">Restore Script &amp; Video</button>
+    <button class="btn ok" onclick="restoreEp(S.id)">Restore Script &amp; Video</button>
   </div>
   <div class="split">
     <div class="box">
@@ -1536,86 +1665,16 @@ function renderScrappedTab(ep){
       ${renderNotes(ep,'')}
     </div>
     <div class="box cue-scroll">
-      <table class="cue-table"><thead><tr><th style="width:52px">#</th><th style="width:84px">Time</th><th>Scrapped Script Lines</th></tr></thead><tbody>
+      <table class="cue-table"><thead><tr><th>#</th><th>Time</th><th>Scrapped Script Lines</th></tr></thead><tbody>
       ${ep.cues.map(c=>`<tr><td class="mono-meta">${c.index+1}</td><td class="mono-meta">${c.start.toFixed(2)}s</td><td>${esc(c.text)}</td></tr>`).join('')}
       </tbody></table>
     </div>
   </div>`;
 }
 
-function buildResearchPrompt(){
-  const pc=S.pc;
-  const starter=pc.starter==='Custom...'?(pc.customStarter.trim()||'In this town,'):pc.starter;
-  const hookLine=pc.premise.trim()?`${starter} ${pc.premise.trim()}`:`${starter} <core premise>`;
-  const genres=[...pc.genres,pc.customGenre.trim()].filter(Boolean).join(', ')||'Open genre';
-  const formatTxt=pc.format==='series'?`${pc.parts}-part series (60 to 89 seconds per part, each with its own payoff)`:'Standalone video (60 to 85 seconds)';
-  const sourceDesc=pc.sourceMode==='original'?'Original idea only (no borrowed characters or lore)':
-    (pc.sourceMode==='media'?`Based on mechanics from existing media (${pc.mediaTypes.join(', ')}${pc.mediaTitles.trim()?': '+pc.mediaTitles.trim():''})`:
-    `Hybrid combining my concept with mechanics from existing media (${pc.mediaTypes.join(', ')}${pc.mediaTitles.trim()?': '+pc.mediaTitles.trim():''})`);
-  const attachTxt=pc.attachedResearch.length?`Attached existing research: ${pc.attachedResearch.join(', ')}`:'No prior research files attached yet.';
-  const manualTxt=pc.manualIdea.trim()?`Creator idea / constraints: ${pc.manualIdea.trim()}`:'';
-  return [
-    S.handoff?`${S.handoff.producer}: research and pitch only. ${S.handoff.writer} handles the selected script.`:'',
-    'Read AGENTS.md, STATUS.md, and .agents/skills/media-researcher/SKILL.md. Run studio.cmd src/review_app.py --inbox first.',
-    `Concept seed: "${hookLine}"`,
-    `Format and voice: ${formatTxt}; voice='${pc.voice}'.`,
-    `Genre focus: ${genres}.`,
-    `Idea source: ${sourceDesc}.`,
-    manualTxt,
-    attachTxt,
-    'Tasks:',
-    '1. Research the requested genre online once for the batch. Save citations and story mechanics in studio/Roblox Studio/research/<slug>-research.md.',
-    '2. Present at least five distinct original pitches. Keep the broad premise recognizable, but invent the cast, world, rule details, choices, scenes and endings. Reject renamed retellings.',
-    '3. Append cards to the JSON array in work/pitch-options.json (create if absent). Follow the media researcher schema: id, title, hook starting with "In this town,", genre, source_mode, media_refs, one_sentence_rule, beats (four visual beats including a choice), twist (pay off a clue), research_file, notes (part plan, atmosphere and music suggestion).',
-    S.handoff?`Export only this batch to ${S.handoff.brief}: run studio.cmd src/review_app.py --script-brief followed by all new pitch IDs in presentation order. Give me the file for ${S.handoff.writer}.`:'',
-    '4. Recommend one and explain why. Stop for my shortlist or selection. No scripts or production until I choose.'
-  ].filter(Boolean).join('\n');
-}
-
-function buildFinalPrompt(){
-  const pc=S.pc;
-  const d=pc.draftPitch;
-  const formatTxt=pc.format==='series'?`${pc.parts}-part series (60 to 89 seconds per part, each with its own payoff)`:'Standalone episode (60 to 85 seconds)';
-  const attach=new Set(pc.attachedResearch);
-  if(d.research_file) attach.add(d.research_file);
-  const resList=[...attach];
-  return [
-    S.handoff?S.handoff.instructions:'Read AGENTS.md, STATUS.md, and Creative direction in studio/Roblox Studio/Welcome.md. Run studio.cmd src/review_app.py --inbox first.',
-    `Build scripts only for the selected pitch (${formatTxt}, voice='${pc.voice}'):`,
-    `Title: ${d.title}`,
-    d.genre?`Genre: ${d.genre}`:'',
-    `Open narration at zero with "In this town,". Hook idea: ${d.hook||pc.premise}`,
-    d.one_sentence_rule?`One-sentence rule: ${d.one_sentence_rule}`:'',
-    d.beats?`Cause-and-effect beats:\n${d.beats}`:'',
-    d.twist?`Payoff / twist: ${d.twist}`:'',
-    d.notes?`Part plan, atmosphere and music suggestions: ${d.notes}\nUse the selected format and part count above. Save any extra sequel ideas for later.`:'',
-    pc.manualIdea.trim() && pc.manualIdea.trim()!==d.notes?`Additional creator notes: ${pc.manualIdea.trim()}`:'',
-    'Use only the broad premise of any reference. Invent the cast, world, scenes, dialogue and payoff.',
-    resList.length?`Reference research notes: ${resList.join(', ')}`:'',
-    ...(S.handoff?[
-      d.id?`Save the draft to ${draftPath(d.id)} or return Markdown in chat.`:'Return the draft in chat as Markdown.',
-      `Return it to ${S.handoff.producer} for review. Selection is not script approval.`
-    ]:[
-      'Pass the 5-point Story Clarity Audit and an independent cold read on narration alone (.agents/skills/media-researcher/SKILL.md). Remove filler with /unslop if available.',
-      'Register the script in src/productions/catalog.py. Run studio.cmd src/check.py <id>, update the private episode note and run studio.cmd src/publish.py sync.',
-      'Stop for Script Review. No audio or scene production before owner approval.'
-    ])
-  ].filter(Boolean).join('\n\n');
-}
-
-function draftPath(id){
-  return `work/${S.handoff.writer.toLowerCase()}-${id}-scripts.md`;
-}
-
-function copyIntakePrompt(){
-  const d=S.pc.draftPitch;
-  window.copyText([
-    `${S.handoff.producer}: review ${S.handoff.writer}'s draft of "${d.title}" from ${d.id?draftPath(d.id)+' or ':''}the attached Markdown. Read AGENTS.md and STATUS.md.`,
-    `Use the existing research. Check story logic and timing with voice='${S.pc.voice}'. Run the clarity audit and a narration-only cold read. Return wording fixes to ${S.handoff.writer}.`,
-    'Register the script in src/productions/catalog.py, update the episode note and run studio.cmd src/check.py <id> and studio.cmd src/publish.py sync.',
-    'Stop for owner script approval before audio or scene production. A finished cut needs separate approval.'
-  ].join('\n'),'Copied draft review prompt');
-}
+function buildResearchPrompt(){return Studio.creatorText('research');}
+function buildFinalPrompt(){return Studio.creatorText('final');}
+function copyIntakePrompt(){return Studio.creatorText('intake');}
 
 function renderCreatorTab(){
   const pc=S.pc, d=pc.draftPitch;
@@ -1644,14 +1703,16 @@ function renderCreatorTab(){
           <input type="text" style="flex:1;min-width:210px" value="${esc(pc.premise)}" placeholder="e.g. no one opens their curtains after the siren..." oninput="pcInput('premise',this.value)">
         </div>
         ${pc.starter==='Custom...'?`<input type="text" style="margin-top:6px" value="${esc(pc.customStarter)}" placeholder="Custom starter (e.g. In this city,)" oninput="pcInput('customStarter',this.value)">`:''}
-        ${pc.starter!=='In this town,'?'<div class="muted" style="margin-top:5px">The seed can vary. Finished hooks still start with "In this town,".</div>':''}
+        <div class="muted">Inspiration only. Choose the spoken rule separately.</div>
       </div>
+      ${Studio.opener(pc,'seed')}
+      <p class="first-line" id="seed-line" aria-live="polite"></p>
       <div class="row field">
         <div style="flex:1">
           <label>Format</label>
           <select onchange="pcSet('format',this.value)">
-            <option value="standalone" ${pc.format==='standalone'?'selected':''}>Standalone (60-85s)</option>
-            <option value="series" ${pc.format==='series'?'selected':''}>Series (60-89s each)</option>
+            <option value="standalone" ${pc.format==='standalone'?'selected':''}>Standalone (61-85s)</option>
+            <option value="series" ${pc.format==='series'?'selected':''}>Series (61-89s each)</option>
           </select>
         </div>
         ${pc.format==='series'?`<div style="width:110px"><label>Parts</label><select onchange="pcSet('parts',Number(this.value))">${[2,3,4].map(n=>`<option value="${n}" ${pc.parts===n?'selected':''}>${n} parts</option>`).join('')}</select></div>`:''}
@@ -1687,24 +1748,27 @@ function renderCreatorTab(){
         <textarea rows="3" placeholder="Enter your own premise, key props, or visual rules..." oninput="pcInput('manualIdea',this.value)">${esc(pc.manualIdea)}</textarea>
       </div>
       ${S.research.length?`<div class="field"><label>Attach Saved Research Notes</label>
-        ${S.research.map(r=>`<label style="display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:4px 0;color:var(--text)"><input type="checkbox" style="margin-top:3px" ${pc.attachedResearch.includes(r.rel_path)?'checked':''} onchange="toggleResearch('${esc(r.rel_path)}')"><span>${esc(r.name)} <span class="muted">(${esc(r.title)})</span></span></label>`).join('')}
+        ${S.research.map(r=>`<label class="check-label"><input type="checkbox" ${pc.attachedResearch.includes(r.rel_path)?'checked':''} onchange="toggleResearch(${js(r.rel_path)})"><span>${esc(r.name)} <span class="muted">(${esc(r.title)})</span></span></label>`).join('')}
       </div>`:''}
       <hr class="divider">
       <div class="row" style="margin-bottom:8px"><h4 class="section-h">Research &amp; Pitch Prompt</h4>
-        <button class="btn primary" onclick="copyText(el('research-prompt-box').value,'Copied research prompt')">Copy Research Prompt</button>
+        <button class="btn primary" onclick="buildResearchPrompt()">Copy Research Prompt</button>
+        <button class="btn" onclick="Studio.brainstorm()">Use in Agent</button>
       </div>
-      <textarea id="research-prompt-box" class="prompt-out" rows="7" readonly>${esc(buildResearchPrompt())}</textarea>
+      <textarea aria-label="Research prompt preview" id="research-prompt-box" class="prompt-out" rows="7" readonly></textarea>
     </div>
     <div class="box">
       <h4 class="section-h" style="margin-bottom:8px">Stage 2 · ${S.handoff?S.handoff.writer+' · ':''}Choose a pitch for scripting</h4>
       <div class="chips" style="margin-bottom:12px">
-        ${S.pitches.length?S.pitches.map(p=>`<button type="button" class="chip ${p.id===S.pitchId?'on':''}" onclick="selectPitch('${p.id}')">${esc(p.title)}</button>`).join(''):'<span class="muted">No saved pitches yet. Run Stage 1 with /media-researcher or click + New Idea Card.</span>'}
+        ${S.pitches.length?S.pitches.map(p=>`<button type="button" class="chip ${p.id===S.pitchId?'on':''}" onclick="selectPitch(${js(p.id)})">${esc(p.title)}${S.shortlist.includes(p.id)?' (shortlist)':''}</button>`).join(''):'<span class="muted">No saved pitches yet. Run Stage 1 with /media-researcher or click + New Idea Card.</span>'}
       </div>
       ${d?`
       <div class="subpanel pitch-card" style="margin-bottom:14px">
         <div class="row field"><div style="flex:1"><label>Pitch Title</label><input type="text" value="${esc(d.title)}" oninput="editPitch('title',this.value)"></div>
           <div style="flex:1"><label>Genre</label><input type="text" value="${esc(d.genre||'')}" oninput="editPitch('genre',this.value)"></div></div>
-        <div class="field"><label>Opening Hook</label><textarea rows="2" oninput="editPitch('hook',this.value)">${esc(d.hook||'')}</textarea></div>
+        ${Studio.opener(d,'card')}
+        <div class="field"><label for="card-hook">Opening Hook</label><textarea id="card-hook" rows="2" oninput="editPitch('hook',this.value)">${esc(d.hook||'')}</textarea></div>
+        <p class="first-line" id="card-line" aria-live="polite"></p>
         <div class="field"><label>One-Sentence Rule</label><textarea rows="2" oninput="editPitch('one_sentence_rule',this.value)">${esc(d.one_sentence_rule||'')}</textarea></div>
         <div class="field"><label>Cause-and-Effect Beats</label><textarea rows="5" oninput="editPitch('beats',this.value)">${esc(d.beats||'')}</textarea></div>
         <div class="field"><label>Payoff / Twist</label><textarea rows="2" oninput="editPitch('twist',this.value)">${esc(d.twist||'')}</textarea></div>
@@ -1712,15 +1776,18 @@ function renderCreatorTab(){
         <div class="field"><label>Part Plan, Atmosphere &amp; Music</label><textarea rows="3" oninput="editPitch('notes',this.value)">${esc(d.notes||'')}</textarea></div>
         <div class="actions">
           <button class="btn ok" onclick="savePitch()">Save Pitch Changes</button>
-          ${d._unsaved?'':`<button class="btn ghost-bad" onclick="deletePitch('${d.id}')">Delete Card</button>`}
+          ${d._unsaved?'':`<button class="btn" onclick="Studio.shortlist()">${S.shortlist.includes(d.id)?'Remove from shortlist':'Shortlist'}</button>
+          <button class="btn" id="select-script" onclick="Studio.choose()">Select for scripting</button>
+          <button class="btn ghost-bad" onclick="deletePitch(${js(d.id)})">Delete Card</button>`}
         </div>
       </div>
       <div class="row" style="margin-bottom:8px"><h4 class="section-h">Script prompt</h4>
-        <button class="btn ok" onclick="copyText(el('final-prompt-box').value,'Copied script prompt')">Copy ${S.handoff?.writer||'Script'} Prompt</button>
+        <button class="btn ok" id="copy-script" onclick="buildFinalPrompt()" disabled>Copy ${S.handoff?.writer||'Script'} Prompt</button>
       </div>
-      <textarea id="final-prompt-box" class="prompt-out" rows="11" readonly>${esc(buildFinalPrompt())}</textarea>
+      <p class="muted" id="script-gate">Viewing or shortlisting a card does not authorize scripting. Save and select one to copy.</p>
+      <textarea aria-label="Script prompt preview" id="final-prompt-box" class="prompt-out" rows="11" readonly></textarea>
       ${S.handoff?`<div class="row" style="margin-top:10px"><span>After ${S.handoff.writer} returns the draft</span>
-        <button class="btn ghost" onclick="copyIntakePrompt()">Copy ${S.handoff.producer} Review Prompt</button></div>`:''}`
+        <button class="btn ghost" id="copy-intake" onclick="copyIntakePrompt()" disabled>Copy ${S.handoff.producer} Review Prompt</button></div>`:''}`
       :S.pitches.length?'<p class="muted">Choose a card to see its story, part plan and music suggestions. Nothing is selected yet.</p>':''}
     </div>
   </div>`;
@@ -1729,19 +1796,22 @@ function renderCreatorTab(){
 function render(){
   renderRail();
   const main=el('main');
-  if(S.tab==='creator'){main.innerHTML=renderCreatorTab();return;}
+  if(S.tab==='creator'){main.innerHTML=renderCreatorTab();Studio.creatorPreview();Studio.mounted();return;}
+  if(S.tab==='skills'){Skills.render(main);Studio.mounted();return;}
   const ep=listForTab().find(e=>e.id===S.id);
-  if(!ep){main.innerHTML='<div class="box muted">Select an item from the left queue, or switch tabs above to inspect another stage.</div>';return;}
+  if(!ep){main.innerHTML='<div class="box flow"><h2>No items in this stage</h2><div class="muted">Register a script or start with an idea in Prompt Creator.</div><div><button class="btn primary" onclick="Studio.go(\'creator\')">Open Prompt Creator</button></div></div>';Studio.mounted();return;}
   if(S.tab==='scripts') main.innerHTML=renderScriptTab(ep);
   else if(S.tab==='review') main.innerHTML=renderDailiesTab(ep);
   else if(S.tab==='published') main.innerHTML=renderPublishedTab(ep);
   else if(S.tab==='scrapped') main.innerHTML=renderScrappedTab(ep);
   else main.innerHTML=renderReadyTab(ep);
+  Studio.mounted(ep);
 }
 
-window.selectEp=id=>{S.id=id;S.cue=null;S.sec=0;render();};
-window.pinCue=i=>{S.cue=i;render();el('script-note')?.focus();};
-window.setLayout=l=>{S.layout=l;render();};
+window.selectEp=id=>{Studio.remember();S.id=id;S.cue=null;S.sec=0;el('queue-drawer').close();render();};
+window.pinCue=i=>{Studio.remember();S.cue=i;Studio.view().cue=i;render();el('script-note')?.focus();};
+window.setLayout=l=>{S.layout=l;el('vid')?.closest('.box')?.parentElement.setAttribute('class',l==='stacked'?'stacked':'split');
+  el('main').querySelectorAll('[onclick^="setLayout"]').forEach((b,i)=>b.className='btn '+((i===0)===(l==='side-by-side')?'primary':'ghost'));};
 window.toggleSafe=()=>{
   S.safe=!S.safe;
   document.querySelectorAll('.safe-overlay').forEach(x=>x.classList.toggle('on',S.safe));
@@ -1750,52 +1820,10 @@ window.toggleSafe=()=>{
 };
 window.zoomImg=u=>{el('modal-img').src=u;el('modal').style.display='flex';};
 window.copyText=async(t,msg='Copied folder path')=>{try{await navigator.clipboard.writeText(t);toast(msg);}catch{toast(t);}};
-window.copyScriptPrompt=id=>{
-  const ep=(S.data.episodes||[]).find(e=>e.id===id);if(!ep)return;
-  const open=(ep.notes||[]).filter(n=>n.kind==='script'&&n.status==='open');
-  if(S.handoff&&needsWriter(ep)){
-    const revision=[
-      S.handoff.instructions,
-      `Revise only the requested lines for ${ep.slug} (${ep.duration}s, voice='${ep.voice}'). Preserve unaffected cues.`,
-      ...ep.cues.map(c=>`${c.index+1}. ${c.start}s: ${c.text}`),
-      ...open.map(n=>`[${n.anchor}] ${n.text}`),
-      open.length?'':'Ask for the intended changes before rewriting.',
-      `Return the revised draft in Markdown to ${S.handoff.producer} for a new script review.`
-    ];
-    return window.copyText(revision.join('\n'),'Copied script revision prompt');
-  }
-  const lines=[
-    'Read AGENTS.md and run studio.cmd src/review_app.py --inbox.',
-    ...(S.handoff?[`${S.handoff.producer}: handle script checks and production. Send any wording changes to ${S.handoff.writer}.`]:[]),
-    `Episode: ${ep.id} (${ep.slug}) | Script status: ${ep.script_status}`,
-    `Files: src/productions/catalog.py and studio/Roblox Studio/episodes/${ep.slug}.md`,
-    open.length?'Open script edit notes:\n'+open.map(n=>`- [${n.anchor}] ${n.text}`).join('\n'):
-      (ep.has_ready||ep.is_published?'This cut is already approved. Do not rebuild without a new request.':
-        ep.script_status==='approved'?'Script is APPROVED. Build missing audio and scenes, verify and leave the cut in review/.':
-        'Check clarity and timing. Stop for owner script approval before audio or scene work.'),
-    `After changes, run studio.cmd src/check.py ${ep.id} and sync.`
-  ];
-  window.copyText(lines.join('\n'),'Copied script agent prompt');
-};
-window.copyVideoPrompt=id=>{
-  const ep=(S.data.episodes||[]).find(e=>e.id===id);if(!ep)return;
-  const open=(ep.notes||[]).filter(n=>n.kind==='video'&&n.status==='open');
-  const lines=[
-    'Read AGENTS.md and run studio.cmd src/review_app.py --inbox.',
-    ...(S.handoff?[`${S.handoff.producer}: handle video retakes. Return script changes to ${S.handoff.writer} for fresh script approval.`]:[]),
-    `Episode: ${ep.id} (${ep.slug}) | Review status: ${ep.review_status}`,
-    open.length?'Fix these timestamped video retakes:\n'+open.map(n=>`- [${n.anchor}] ${n.text}`).join('\n'):'No open video retake notes logged.',
-    'Keep Roblox block arms only. Verify preview storyboard, render TikTok.mp4, run FFmpeg check, and leave in review/ for Dailies Review.'
-  ];
-  window.copyText(lines.join('\n'),'Copied dailies agent prompt');
-};
+window.copyScriptPrompt=id=>Studio.reviewCopy('script',id);
+window.copyVideoPrompt=id=>Studio.reviewCopy('video',id);
 window.pcSet=(k,v)=>{S.pc[k]=v;render();};
-window.pcInput=(k,v)=>{
-  S.pc[k]=v;
-  const r=el('research-prompt-box'),f=el('final-prompt-box');
-  if(r)r.value=buildResearchPrompt();
-  if(f)f.value=buildFinalPrompt();
-};
+window.pcInput=(k,v)=>{S.pc[k]=v;Studio.creatorPreview();};
 window.toggleChip=(k,v)=>{
   const arr=S.pc[k], i=arr.indexOf(v);
   if(i>=0)arr.splice(i,1);else arr.push(v);
@@ -1815,16 +1843,17 @@ window.selectPitch=pid=>{
 window.editPitch=(k,v)=>{
   if(!S.pc.draftPitch)return;
   S.pc.draftPitch[k]=v;
-  const f=el('final-prompt-box');
-  if(f)f.value=buildFinalPrompt();
+  Studio.creatorPreview();
 };
-window.newPitchCard=()=>{
-  const pc=S.pc, starter=pc.starter==='Custom...'?(pc.customStarter.trim()||'In this town,'):pc.starter;
-  const hook=pc.premise.trim()?`${starter} ${pc.premise.trim()}`:`${starter} ...`;
+window.newPitchCard=async()=>{
+  const pc=S.pc;
+  const preview=await Studio.creatorPreview(true);
+  if(!preview)return;
+  const hook=preview.line;
   S.pitchId='new-draft';
   S.pc.draftPitch={
     id:'',title:pc.premise.trim()?pc.premise.trim().slice(0,40):'New Episode Concept',
-    hook,genre:[...pc.genres,...(pc.customGenre.trim()?[pc.customGenre.trim()]:[])].join(', '),
+    ...preview.spec,hook,genre:[...pc.genres,...(pc.customGenre.trim()?[pc.customGenre.trim()]:[])].join(', '),
     source_mode:pc.sourceMode,media_refs:pc.mediaTitles,
     one_sentence_rule:hook,beats:'',twist:'',research_file:pc.attachedResearch[0]||'',notes:pc.manualIdea,_unsaved:true
   };
@@ -1846,7 +1875,7 @@ window.deletePitch=async pid=>{
     await load(false);
   }catch(e){toast(e.message,true);}
 };
-window.pinTime=()=>{const v=el('vid');if(v){S.sec=v.currentTime||0;}const inp=el('retake-sec');if(inp)inp.value=S.sec.toFixed(2);updateTc();el('video-note')?.focus();};
+window.pinTime=()=>{const v=el('vid');if(v){S.sec=v.currentTime||0;}const inp=el('retake-sec');if(inp)inp.value=S.sec.toFixed(3);updateTc();el('video-note')?.focus();};
 
 window.decideScript=async(id,decision)=>{
   const note=el('script-note')?.value||'';
@@ -1862,8 +1891,11 @@ window.decideScript=async(id,decision)=>{
 };
 window.markRetake=async id=>{
   const text=el('video-note')?.value||'';
-  const seconds=parseFloat(el('retake-sec')?.value||S.sec||0);
-  try{await api(`/api/video/${id}/retake`,{seconds,text});toast('Retake logged and approval gated');await load(true);}
+  const value=el('retake-sec').value.trim(), timeline=el('timeline');
+  if(!/^\d+(?:\.\d+)?$/.test(value))return toast('Enter a timestamp in seconds.',true);
+  if(!timeline?.dataset.revision)return toast('Load the review timeline first.',true);
+  const track=Studio.episode().review_files.tiktok?'tiktok':'scored';
+  try{await api(`/api/video/${id}/retake`,{seconds:Number(value),text,track,revision:timeline.dataset.revision});toast('Retake logged and approval gated');await load(true);}
   catch(e){toast(e.message,true);}
 };
 window.clearRetake=async id=>{
@@ -1918,12 +1950,6 @@ window.purgePublished=async(id,mp4Bytes)=>{
   catch(e){toast(e.message,true);}
 };
 
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
-  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
-  b.classList.add('active');S.tab=b.dataset.tab;S.cue=null;
-  const list=listForTab();if(!list.some(e=>e.id===S.id))S.id=list[0]?.id||null;
-  render();load(true);
-});
 el('btn-refresh').onclick=async()=>{
   try{await api('/api/sync',{});await load(true);toast('Synced folders, catalog, and vault');}
   catch(e){toast(e.message,true);}
@@ -1944,17 +1970,69 @@ document.addEventListener('keydown',ev=>{
     document.querySelectorAll('details.menu[open]').forEach(d=>{d.open=false;});
     return;
   }
-  if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
+  if(ev.defaultPrevented||document.querySelector('dialog:modal')||ev.target.closest('input,textarea,select,button,summary,a,#agent-panel,[contenteditable]'))return;
   const v=el('vid');if(!v)return;
   if(ev.code==='Space'){ev.preventDefault();v.paused?v.play():v.pause();}
   else if(ev.key==='j'||ev.key==='J'){v.currentTime=Math.max(0,v.currentTime-2);}
   else if(ev.key==='l'||ev.key==='L'){v.currentTime=Math.min(v.duration||999,v.currentTime+2);}
 });
-load();
 </script>
+<script src="/ui/connections.js"></script>
+<script src="/ui/media.js"></script>
+<script src="/ui/speech.js"></script>
+<script src="/ui/skills.js"></script>
+<script src="/ui/agent.js"></script>
+<script src="/ui/workspace.js"></script>
 </body>
 </html>
 """
+
+
+def _post_workspace(area, action, body):
+    if area == 'workspace':
+        return _WORKSPACE.dispatch(action, body)
+    if area == 'providers':
+        return review_providers.dispatch(action, body)
+    if area == 'media':
+        return review_media.dispatch(action, body)
+    if area == 'speech':
+        if action in ('generate', 'accept'):
+            with _STATE_LOCK:
+                _maybe_reload_catalog()
+                ep = stories.get_episode(body['episode'])
+                fm = _read_vault_frontmatter(ep.slug)
+                if not _review_gates(ep, fm)['script'] or fm.get('review_status') == 'scrapped':
+                    raise ValueError('Approve the current script before generating or accepting takes.')
+                if action == 'accept':
+                    result = review_speech.dispatch(action, body)
+                    review_workspace.invalidate(ep, script=False)
+                    return result
+        return review_speech.dispatch(action, body)
+    with _STATE_LOCK:
+        if area == 'skills':
+            return review_skills.dispatch(action, body)
+        _maybe_reload_catalog()
+        if area == 'gates' and action == 'decide':
+            return _gate_decision(stories.get_episode(body['episode']), body)
+        if area == 'prompts':
+            if action == 'creator':
+                pc = body['pc']
+                draft = pc.get('draftPitch')
+                selected = None
+                if draft and body.get('selection'):
+                    saved = next((p for p in _load_pitches() if p['id'] == draft.get('id')), None)
+                    if not saved or digest(saved) != body['selection'] or draft != {**saved, 'revision': body['selection']}:
+                        raise ValueError('This card changed. Save or reload it and select the new version.')
+                    selected = saved
+                return review_prompts.creator_prompts(pc, _script_handoff(), _list_research(), selected=selected)
+            if action in ('script', 'video'):
+                ep = stories.get_episode(body['episode'])
+                fm = _read_vault_frontmatter(ep.slug)
+                status = fm.get('script_status' if action == 'script' else 'review_status', 'wfa')
+                prompt = review_prompts.review_prompt(ep, action, _load_notes(ep.slug), _script_handoff(),
+                                                      status, body.get('cue'))
+                return {'text': prompt}
+    raise ValueError('Unknown action.')
 
 
 class ReviewHandler(BaseHTTPRequestHandler):
@@ -1963,14 +2041,43 @@ class ReviewHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
 
-    def _send_json(self, status: int, payload: dict) -> None:
-        raw = json.dumps(payload).encode('utf-8')
-        self.send_response(status)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Content-Length', str(len(raw)))
+    def end_headers(self):
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+        self.send_header('Referrer-Policy', 'no-referrer')
         self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+                         "base-uri 'none'; form-action 'self'; media-src 'self' blob:; img-src 'self' blob: data:; "
+                         "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'")
+        super().end_headers()
+
+    def _local(self, mutation=False):
+        port = self.server.server_address[1]
+        host = self.headers.get('Host', '')
+        origin = self.headers.get('Origin')
+        valid = (host in (f'127.0.0.1:{port}', f'localhost:{port}') and
+                 origin in (None, f'http://{host}') and
+                 self.headers.get('Sec-Fetch-Site') in (None, 'same-origin', 'none'))
+        if mutation:
+            valid = (valid and self.headers.get('X-Review-Token') == _LOCAL_TOKEN and
+                     self.headers.get_content_type() == 'application/json')
+        if not valid:
+            self.close_connection = True
+            self._send_json(403, {'error': 'Use the local Review App. Reload after restarting the server.'})
+        return valid
+
+    def _send_bytes(self, status: int, content_type: str, raw: bytes) -> None:
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(raw)))
         self.end_headers()
-        self.wfile.write(raw)
+        try:
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
+    def _send_json(self, status: int, payload: dict) -> None:
+        self._send_bytes(status, 'application/json; charset=utf-8', json.dumps(payload).encode('utf-8'))
 
     def _send_media(self, path: Path) -> None:
         size = path.stat().st_size
@@ -2024,14 +2131,32 @@ class ReviewHandler(BaseHTTPRequestHandler):
             pass
 
     def do_GET(self):
+        if not self._local():
+            return
         route = unquote(self.path.split('?', 1)[0])
         if route == '/':
-            raw = _HTML.encode('utf-8')
-            self.send_response(200)
-            self.send_header('Content-Type', 'text/html; charset=utf-8')
-            self.send_header('Content-Length', str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
+            raw = _HTML.replace('REVIEW_TOKEN', _LOCAL_TOKEN).encode('utf-8')
+            self._send_bytes(200, 'text/html; charset=utf-8', raw)
+            return
+        if route.startswith('/ui/') and route[4:] in _UI_FILES:
+            path = _UI / route[4:]
+            ctype = 'text/javascript; charset=utf-8' if path.suffix == '.js' else 'text/css; charset=utf-8'
+            self._send_bytes(200, ctype, path.read_bytes())
+            return
+        if route.startswith(('/asset/', '/speech/')):
+            parts = route.split('/')[2:]
+            try:
+                if route.startswith('/asset/') and len(parts) == 2:
+                    path = review_media.asset_path(*parts)
+                elif route.startswith('/speech/') and len(parts) == 1:
+                    path = review_speech.preview_path(parts[0])
+                else:
+                    raise ValueError('Invalid preview ID.')
+                if not path or not path.is_file():
+                    raise FileNotFoundError
+                self._send_media(path)
+            except (OSError, ValueError, KeyError):
+                self._send_json(404, {'error': 'Preview missing or stale.'})
             return
         if route == '/api/episodes':
             with _STATE_LOCK:
@@ -2051,7 +2176,8 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {'error': f'Check {HANDOFF_FILE}: {exc}'})
                 return
             with _STATE_LOCK:
-                self._send_json(200, {'pitches': _load_pitches(), 'handoff': handoff})
+                cards = [{**p, 'revision': digest(p)} for p in _load_pitches()]
+                self._send_json(200, {'pitches': cards, 'handoff': handoff})
             return
         if route.startswith('/media/'):
             parts = route[len('/media/'):].split('/', 2)
@@ -2067,16 +2193,39 @@ class ReviewHandler(BaseHTTPRequestHandler):
         self._send_json(404, {'error': 'Not found'})
 
     def do_POST(self):
+        if not self._local(mutation=True):
+            return
         route = unquote(self.path.split('?', 1)[0])
-        length = int(self.headers.get('Content-Length', '0') or '0')
-        raw = self.rfile.read(length) if length > 0 else b'{}'
+        limit = (48 if route.startswith('/api/media/') else 2) * 1024 * 1024
         try:
-            body = json.loads(raw.decode('utf-8')) if raw.strip() else {}
-        except json.JSONDecodeError:
-            self._send_json(400, {'ok': False, 'error': 'Invalid JSON'})
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 <= length <= limit or 'Transfer-Encoding' in self.headers:
+                self.close_connection = True
+                self._send_json(413, {'error': 'Request too large. Trim attachments first.'})
+                return
+            body = json.loads(self.rfile.read(length)) if length else {}
+            if not isinstance(body, dict):
+                raise ValueError
+        except (ValueError, RecursionError):
+            self.close_connection = True
+            self._send_json(400, {'error': 'Expected a JSON object.'})
+            return
+        match = re.fullmatch(r'/api/(workspace|providers|media|speech|skills|gates|prompts)/([a-z0-9_-]+)', route)
+        if match:
+            try:
+                payload = _post_workspace(*match.groups(), body)
+            except (KeyError, TypeError, IndexError, AttributeError, OverflowError, RecursionError):
+                self._send_json(400, {'error': 'Invalid or missing fields. Refresh the selection.'})
+            except (ValueError, RuntimeError) as exc:
+                self._send_json(409 if 'changed' in str(exc) else 400, {'error': str(exc)})
+            except OSError:
+                self._send_json(409, {'error': 'Local data unavailable. Check the file or connection and try again.'})
+            else:
+                self._send_json(200, payload)
             return
 
         with _STATE_LOCK:
+            _maybe_reload_catalog()
             try:
                 if route.startswith('/api/script/') and route.endswith('/decision'):
                     ep_id = route[len('/api/script/'):-len('/decision')].strip('/')
@@ -2185,9 +2334,11 @@ def _upgrade_or_reuse_existing(existing_url: str, open_browser: bool) -> bool:
             _open_browser(existing_url)
         return True
     try:
+        with urllib.request.urlopen(existing_url, timeout=1.0) as page:
+            match = re.search(rb'name="review-token" content="([a-f0-9]+)"', page.read(2048))
         req = urllib.request.Request(
             f'{existing_url}api/shutdown', data=b'{}',
-            headers={'Content-Type': 'application/json'}, method='POST',
+            headers={'Content-Type': 'application/json', 'X-Review-Token': match[1].decode() if match else ''}, method='POST',
         )
         with urllib.request.urlopen(req, timeout=1.0):
             pass

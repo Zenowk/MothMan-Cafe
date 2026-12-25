@@ -107,7 +107,7 @@ def run(story, preview, scored=False, aspect='9:16', no_captions=False, clean_on
                     if (frame + 1) % 300 == 0:
                         print(f'{frame + 1}/{total}', flush=True)
 
-    record_render(story)
+    record_render(story, preview=preview)
     print(f'{story} ({aspect}) completed in {perf_counter() - start:.1f}s')
 
 

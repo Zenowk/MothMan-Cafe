@@ -28,10 +28,11 @@ Save citations and mechanics in `studio/Roblox Studio/research/<slug>-research.m
 
 For every new brainstorm, present **at least five distinct original pitches** in the chosen genre or mix. Vary the central dilemma and payoff, not just the names or props. Research once for the batch. Skip this round only when continuing a story the creator already selected.
 
-Save the cards privately in `work/pitch-options.json`. Create a JSON array if absent, otherwise append without losing earlier cards. Each field is a string:
+Save cards privately in `work/pitch-options.json`. Append to the JSON array without replacing earlier cards. Cite only sources you inspected. If a source is unavailable, mark research pending and ask for it before relying on it.
 
 - `id` (unique lowercase slug), `title`, `genre`, `source_mode` (original, media or hybrid), `media_refs` (private references), `research_file` (relative note path).
-- `hook` starting with "In this town," for rule-horror or an immediate concrete news-style human hook for 3D Roblox true stories, plus `one_sentence_rule` (or core true-story stake) in plain language.
+- `intro_seed` for inspiration only, `style`, `opening_policy` (`default`, `exact`, `free`) and `opening_prefix`. Default follows the episode's `require_town_hook` override or style (`"In this town,"` for Roblox). Exact uses the nonempty prefix verbatim, including a starter only when chosen. Free removes the phrase requirement only. Keep these values on edits and transfer them into the writer brief and `Episode`.
+- `hook` is the actual speakable first line at `0.000s` under that policy. Include `one_sentence_rule` (or true-story stake) in plain language. Verify the opener across all its aligned caption groups.
 - `beats`: a four-beat causal synopsis where each beat causes the next (setup/threat -> failed attempt or escalating obstacle -> turning point/choice -> consequence). Place all tension *before* the resolution, never after a false ending. Pick actions the block avatars can perform on screen.
 - `twist`: pay off an earlier visible clue. A victory or sacrifice can work better than a scare outside horror.
 - `notes`: suggest a length or part count, what each follow-up resolves, atmosphere and a music direction. Give each part at least 60 seconds and a payoff of its own. Keep music optional and separate from the TikTok cut.
@@ -44,6 +45,7 @@ Recommend a favorite with a reason. Stop for the creator to compare, combine or 
 - With that local file, the producer runs `studio.cmd src/review_app.py --script-brief` followed by this batch's IDs in presentation order before handing off the options. Include all five or more, not older batches. Return the generated Markdown path to the creator. Regenerate after editing the cards.
 - The writer uses the brief and the owner's selection, or the selected card's script prompt. Draft only the requested parts. Return a title, estimated duration, word count and timed narration per part. Keep continuity and payoff notes separate. Use the draft path in the brief or return Markdown in chat. Do not repeat research or touch production files.
 - The producer performs the checks below, returns script revisions to the writer, registers the draft and runs `studio.cmd src/check.py ID` for Script Review. A fresh reader can be a human.
+- Before audio, complete the `channel-growth` A2 benchmark with 3-5 cited shorts. Do not mark an independent cold read or benchmark complete based on a model's self-assessment.
 
 ### Reference and feedback videos
 

@@ -1,0 +1,31 @@
+.media-controls,.media-line.flow,.media-drop.flow{gap:8px}
+.media-status:empty,.media-list:empty{display:none}
+.media-error{color:var(--bad)}
+.media-timeline .row{gap:6px;flex-wrap:wrap}
+.media-timeline .actions{gap:6px}
+.media-wave{display:block;width:100%;height:4.5rem;background:var(--bg);border-radius:var(--r-sm);cursor:crosshair;touch-action:none}
+.media-times{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:8px}
+.media-times input{width:100%;font-variant-numeric:tabular-nums}
+.media-tray .media-line{border-bottom:1px solid var(--line);padding-block:10px}
+.media-tray .media-line:first-child{padding-top:0}
+.media-title{display:flex;align-items:end;flex-wrap:wrap;gap:8px}
+.media-title label{flex:1 1 9rem;min-width:0}
+.media-title input{width:100%}
+.media-drop{border:1px dashed var(--line2);border-radius:var(--r-sm);padding:12px}
+.media-drop:is(.media-over,:focus){background:var(--accent-soft);border-color:var(--accent)}
+.media-preview{white-space:pre-wrap;overflow-wrap:anywhere}
+.media-preview:empty{display:none}
+.media-preview :is(audio,video,img){display:block;width:100%;object-fit:contain;max-height:50dvh}
+.media-dialog .row{flex-wrap:wrap;gap:8px}
+.media-dialog.media-editor{width:min(60rem,calc(100vw - 1rem))}
+.media-tools .btn[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
+.media-options label{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.875rem}
+.media-options input[type=color]{width:44px;cursor:pointer}
+.media-options input[type=range]{width:7rem;accent-color:var(--accent)}
+.media-viewport{display:flex;align-items:center;justify-content:center;width:100%;height:clamp(14rem,54dvh,54rem);overflow:clip;background:var(--bg);border-radius:var(--r-sm)}
+.media-viewport canvas{display:block;flex:none;max-width:none;touch-action:none;background-size:100% 100%}
+.media-viewport:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+@media(pointer:coarse),(max-width:48em){
+  .media-options input[type=range],.media-timeline .check-label{min-height:44px}
+  .media-tools .btn{padding-inline:8px}
+}
