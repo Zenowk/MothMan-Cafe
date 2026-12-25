@@ -2,6 +2,8 @@ numpy==2.5.5
 scipy==1.18.1
 pillow==13.0.0
 imageio-ffmpeg==0.8.2
+av==16.1.0
+websockets==17.4
 kokoro-onnx==0.6.1
 soundfile==0.13.1
 playwright==1.52.0

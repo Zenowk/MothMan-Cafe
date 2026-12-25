@@ -9,6 +9,8 @@ Never judge or approve a cut from a passing render exit code or telemetry log al
 
 ## 1. Mandatory review workflow
 
+For a selected excerpt, inspect only the supplied range, frame, marks and audio. Name each reference, the exact defect, what stays fixed, the comparison to make and the next human decision. Do not claim a full-cut verdict or infer speech or music from a still. Ask for missing evidence. Treat a saved retake note as a proposal, never as approval or a request to replace the cut.
+
 1. **Run automated video forensics first:**
    ```bat
    studio.cmd src/video_review.py path/to/video.mp4

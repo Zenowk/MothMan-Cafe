@@ -18,12 +18,14 @@ Keep channel handles, account metrics, viral benchmark caches, and private analy
 
 Before researching hooks or pitching stories, if the creator has not already named the visual style for this episode, stop and ask them to pick one:
 1. **3D Roblox Shorts (`style='roblox'`):** Crisp beveled Blender EEVEE / Three.js block characters with real shadows and lighting. Pick one sub-lane:
-   - **Rule-horror (`"In this town,"`):** Opening rule hook at `0.00s`, `61s+` for TikTok Creator Rewards or Shorts/Reels.
+   - **Rule-horror:** Open with the rule at `0.00s`. The default spoken prefix is `"In this town,"`. Target `61s+` for TikTok Creator Rewards.
    - **3D Roblox True Stories (less crowded lane):** Real documented human/heroic/medical stories acted by blocky Roblox characters. News-style title with ONE ALL-CAPS punch word (e.g., `"The Girl With BUTTERFLY Skin"`, `"This Boy SAVED His WHOLE School By Being Late"`). Runs tight `26-40s` for high-completion YouTube Shorts/Reels, or `61s+` when targeting TikTok Creator Rewards.
 2. **PS1 low-poly horror (`style='lowpoly'`):** Separate pipeline (`lowpoly-analog-horror` skill), cold or diary/incident hook.
 3. **VHS / CRT analog horror (`style='analog'`):** Separate pipeline (`lowpoly-analog-horror` skill), broadcast/tape/found-footage hook.
 
 Carry the selected `style` into every hook, sound recommendation, pitch card (`media-researcher`), and thumbnail preset (`src/thumbnail.py --style`).
+
+Resolve `opening_policy` separately from `intro_seed`. `default` follows the style and any explicit `require_town_hook`; `exact` requires the creator's nonempty `opening_prefix` verbatim; `free` imposes no phrase. Start at zero for all three. Never treat a concept starter as a sampling seed or a required phrase unless the creator chose it. Carry the policy, resolved words and style through every card, writer brief, spoken audition and episode. Resume a selected story without another pitch round. Cite what you inspected or mark research pending.
 
 ### 1. Load or benchmark creator/niche profile
 
@@ -44,7 +46,7 @@ Run `studio.cmd src/channel_metrics.py report` before choosing a topic or pitchi
 ## 3. Generate a 3-5 Hook Pack for a video
 
 Before locking an upload or new episode opening, deliver 3 to 5 distinct options for the first `0-3s`:
-- **Spoken opening line:** Under 14 words, concrete noun/number/rule up front (`"In this town,"` for Roblox rule-horror; immediate news-style human hook for Roblox true stories; cold tape/broadcast/diary hook allowed for `style='lowpoly'` or `style='analog'`).
+- **Spoken opening line:** Use the resolved policy. Put a concrete noun, number or rule up front. Aim under 14 words without shortening an exact prefix.
 - **Muted visual hook (`0-1.5s`):** What stops the scroll with sound OFF (clear readable subject, visible rule prop, stark contrast, or analog HUD cue inside the TikTok safe zone).
 - **Cover thumbnail text (`src/thumbnail.py`):** Must pass the 3 profile-grid rules: readable in 0.5 seconds at `180x240` phone-grid size, **1 huge focal subject + 1 readable face + 3 words max** (with 1 punch word highlighted in `--accent`), matching the video's `roblox` or `analog` style, and verified via `<name>-grid-check.png`.
 
@@ -65,6 +67,8 @@ Before generating story pitches or scripts, output this concise brief and lock c
 ```text
 Channel / Niche Brief:
 - Niche angle & pacing: <recommended style: roblox / lowpoly / analog, target 60-75s>
+- Concept seed (inspiration only): <starter and premise>
+- Spoken opening: <policy, style, required prefix if any, first line at zero>
 - Hook options (3-5): <spoken 0-3s line + muted 0-1.5s visual hook + cover headline>
 - Recommended sounds (3): <1. mood/BPM + TikTok search term | 2. ... | 3. ...>
 - Cut plan: <TikTok clean voice+foley for in-app overlay; Scored.mp4 or trending Reels sound>

@@ -166,6 +166,22 @@ Double-click `Open-Review-App.cmd` in the repository root (or create a Desktop s
 | **Published** | Lists episodes in `published-videos/<slug>/` with local MP4 size (`Cloud Only` once cleared), Drive backup path copy, and confirmation-gated **Delete Local Media**. |
 | **Scrapped** | Holds archived cuts from `work/scrapped/` and scrapped scripts with one-click **Restore Script & Video**. |
 | **Prompt Creator** | Generates research prompts, loads editable pitch cards, and builds stage prompts for your coding agent. |
+| **Skills** | Browse stage presets, edit private copies, test fields and restore earlier versions without changing bundled Markdown. |
+
+### Direct a revision in the Review App
+
+Existing installations: run `studio.cmd install` after updating the dependencies. Start the app as usual. Choose **Settings > Appearance > Navigation** for top tabs or a collapsible tree. On a small screen use **Menu** for stages and **Queue** for items in a stage.
+
+1. In **Dailies Review**, set In and Out in seconds or drag the waveform. Out is excluded. Check **Time range** and **Audio clip**, then **Mark first frame**. Circle the prop with **Ellipse** and choose **Save to prompt**. For a script, choose **Use in prompt** on the cue instead.
+2. In **Agent**, select **Targeted Retake**, **Propose** and **Directed**. Describe the desired result. Lock dialogue and music. Review each attachment, the marked region and the exact text. References like `@F1` are ordered by the tray. Only pinned earlier exchanges go to a model.
+3. **Copy with manifest** works without a connection. Attach the listed derivatives manually, then paste the complete JSON reply under **Review a copied reply offline**. Or open **Settings > Connections**, save a named Agent profile and consent to the small inference test. Select the verified model in Agent. **Review and run** requires separate confirmation of the current payload and destination. A two-call budget permits one repeat of the same request on malformed output. No alternate route is tried.
+4. Compare options and check only the changes to keep. **Apply checked** writes a private draft or a timecoded note, not an approval. Reopen the thread for undo or branch from a turn. A changed source requires a new preview. Private draft edits take precedence over the unchanged catalog while its source revision matches. Review the script, storyboard, motion and cut separately before promotion.
+
+In **Prompt Creator**, **Use in Agent** starts a separate brainstorm with the selected inspiration, format, voice, references and locks. Save a card and choose **Select for scripting** to see its script prompt. A shortlist does not unlock it. After editing, save and select the new version.
+
+Keys are session-only unless saved with Windows Credential Manager. Use **Forget key** before changing a remembered destination. Use only trusted local endpoints. Provider retention and charges may apply. Profiles, thread history, overlays, auditions and private presets stay in `work/review-workspace/`, outside both the toolkit and production data sync. Applied pitch cards and review notes still use the existing private production files.
+
+In **Script Review**, open **Voice audition** for a cue. Kokoro remains offline by default. A verified Speech profile enables supported OpenAI Realtime, Gemini speech or compatible Custom TTS. Review the exact words and directions separately. Compare A and B at matched loudness. Confirm the words and caption timing before choosing a take. Timing without provider timestamps is an estimate. A recorded cue requires separate replacement consent. `studio.cmd src/audio.py ID` uses selected takes without contacting a provider. Check `studio.cmd src/check.py ID` before synthesis and add `--audio` afterwards.
 
 ### Agent handoff via `--inbox`
 
@@ -255,7 +271,7 @@ Out of the box, the defaults, prompt recipes, retro passes, and voice pacing tar
 
 ### 3 quick tweaks for non-horror genres
 
-1. **Change or relax the `"In this town,"` hook rule:** By default, `style='roblox'` validates that scripts open with `"In this town,"` at `0.00s`. To use another opening hook (such as comedy, LitRPG, or anime/manhwa recaps), pass `require_town_hook=False` in `src/check.py` and `src/render.py`, and remove or adjust the `IN THIS TOWN,` caption check in `src/editor.py`.
+1. **Choose the spoken opening:** Set `opening_policy='default'` to retain style and `require_town_hook` behavior, `'exact'` with `opening_prefix='...'` for a required phrase, or `'free'` for no required phrase. All start at zero. The concept seed is only inspiration. For a text audition, add `--episode ID`, `--opening free` or `--opening exact --prefix "..."`.
 2. **Update niche instructions:** Adjust `AGENTS.md` Rules 11-12 and `.agents/skills/channel-growth/SKILL.md` / `media-researcher/SKILL.md` to reflect your genre's Semantic ID lane, hooks, and music mood.
 3. **Sync `.gitignore`:** If you delete any optional tracked files in your own fork, remove their corresponding `!` allowlist lines in `.gitignore`.
 
@@ -301,7 +317,7 @@ Open this repository in any coding agent workspace (OMP, Codex CLI, Claude Code,
 
 3. **Write, viral-benchmark, and validate the script (`channel-growth` Stage A2 + `check.py`)**
 
-   > Turn my selection into a self-contained `65-90s` script paced for the recommended sound vibe (`In this town,` at 0.00s for `style='roblox'`, or a cold tape/broadcast opener for `lowpoly`/`analog`). Run `.agents/skills/channel-growth/SKILL.md` Stage A2 to score it against 3-5 real viral TikTok/Shorts/Reels examples (returning surgical hook/twist rewrites if weak), pass the 5-point Story Clarity Audit and an independent cold read, register the episode locally, run `studio.cmd src/check.py ID` to confirm `61s+` TikTok eligibility and 10-15s beat pacing, save the private note, and stop for my script approval.
+   > Turn my selection into a self-contained `65-90s` script paced for the recommended sound vibe (using the selected spoken policy at 0.00s). Run `.agents/skills/channel-growth/SKILL.md` Stage A2 to score it against 3-5 real viral TikTok/Shorts/Reels examples (returning surgical hook/twist rewrites if weak), pass the 5-point Story Clarity Audit and an independent cold read, register the episode locally, run `studio.cmd src/check.py ID` to confirm `61s+` TikTok eligibility and 10-15s beat pacing, save the private note, and stop for my script approval.
 
 4. **Source, generate, and bank 3D monsters (`creature-foundry` + `src/monsters.py`)**
 

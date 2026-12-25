@@ -9,6 +9,8 @@ Distilled from frame-by-frame measurements of viral "In this town, ..." Roblox s
 
 ## 1. Retention and scroll-stop baseline (measured tendencies)
 
+For each scoped review, report what reads at 0 and 1 second muted, the visible change every 10-15 seconds and the space reserved for the actual caption groups. Keep the approved opening, dialogue and other creator locks. Label unseen frames or unheard tracks unavailable. Never infer a pass from metadata.
+
 - **Frame-1 (`0.0s`) Muted Hook Gate:** Viewers decide to keep watching in under 1 second with sound muted. Frame 1 (`review/<slug>/frame1-hook.png`) MUST show something immediately readable, tense, or unusual (character reacting, glowing eyes under a bed, ominous rule sign, dark hallway contrast), NEVER a static figure standing in an empty room. Inspect `frame1-hook.png` and the top hook strip on `storyboard.jpg` before rendering full MP4s.
 - **10-15s beat-reset rule:** Long flat stretches stall around 20K-50K views. Introduce a visible camera shift, lighting/prop turn, or story beat every `10-15s` (monitored by `src/check.py` pacing checks), and target a median shot length of `1.4-2.6s`. Never hold an identical dead frame longer than `3s` unless deliberate horror stillness is the scare.
 - **Places, not random backgrounds:** Keep 49-83% of cuts inside 2-4 core locations revisited from new angles rather than spawning a fresh location every sentence.

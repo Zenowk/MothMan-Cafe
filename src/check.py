@@ -90,10 +90,12 @@ def check_pacing(ep) -> dict:
     }
 
 
-def check_audio(ep, labels):
-    folder = audio_dir(ep.id)
-    cues = json.loads((folder / 'captions.json').read_text(encoding='utf-8'))
-    if [label for _, _, label in cues] != labels:
+def check_captions(ep, cues, labels=None):
+    """Validate each aligned group, even when the opening spans several captions."""
+    ep.validate_script()
+    if labels is None:
+        labels = [label for _, text in ep.script for _, label in _groups(text.translate(TRANSLATE).split())]
+    if not cues or cues[0][0] != 0 or [label for _, _, label in cues] != labels:
         raise ValueError('Captions differ from the script. Regenerate audio.')
     index = 0
     total_gap = longest_gap = 0.
@@ -110,6 +112,13 @@ def check_audio(ep, labels):
             gap = end - previous
             total_gap += gap
             longest_gap = max(longest_gap, gap)
+    return total_gap, longest_gap
+
+
+def check_audio(ep, labels):
+    folder = audio_dir(ep.id)
+    cues = json.loads((folder / 'captions.json').read_text(encoding='utf-8'))
+    total_gap, longest_gap = check_captions(ep, cues, labels)
     for name, channels in [('narration', 1), ('clean', 2), ('mix', 2)]:
         with sf.SoundFile(folder / f'{name}.wav') as wav:
             if (wav.samplerate, wav.channels, len(wav)) != (RATE, channels, RATE * ep.duration):

@@ -1,4 +1,4 @@
-"""Synthesize a story with Kokoro voices (narrator plus cast dialogue), then print both audio mixes."""
+"""Mix a story from accepted speech takes, recorded dialogue and offline Kokoro voices."""
 import argparse
 from difflib import SequenceMatcher
 import json
@@ -10,7 +10,7 @@ from scipy import signal
 from scipy.ndimage import gaussian_filter1d
 
 from narration import Narrator, PROFILES
-from stories import EPISODES, audio_dir, get_episode
+from stories import EPISODES, audio_dir, get_episode, spoken_prefix, validate_opening
 
 RATE = 48000
 TRANSLATE = str.maketrans({'’': "'", '“': '', '”': ''})
@@ -29,8 +29,8 @@ def _master(x):
     env = np.interp(np.arange(len(x)), np.arange(len(levels)) * hop + hop / 2, levels).astype('f4')
     x *= (.10 / np.maximum(.048, env)) ** .54
     x = .76 * np.tanh(x * (.18 / np.sqrt(np.mean(x * x))))
-    x[:480] *= np.linspace(0, 1, 480)
-    x[-1440:] *= np.linspace(1, 0, 1440)
+    x[:480] *= np.linspace(0, 1, min(len(x), 480))
+    x[-1440:] *= np.linspace(1, 0, min(len(x), 1440))
     return x
 
 
@@ -46,13 +46,15 @@ def _groups(words):
             start = i + 1
 
 
-def _offsets(tokenizer, phones, words):
+def _offsets(tokenizer, phones, words, reading=None):
     # Kokoro filters phonemes through the token vocabulary before returning them.
     # Word linking can remove a space (e.g. "out of"). Align captions to phonemes.
     groups = list(_groups(words))
     positions = [0] + [i + 1 for i, c in enumerate(phones) if c == ' ']
     if len(positions) == len(words):
         return [(positions[i], label) for i, label in groups]
+    if reading is not None:
+        words = reading.split()
     parts = [tokenizer.phonemize(' '.join(words[a:b])) for (a, _), b in
              zip(groups, [idx for idx, _ in groups[1:]] + [len(words)])]
     joined = ' '.join(parts)
@@ -66,11 +68,13 @@ def _offsets(tokenizer, phones, words):
     return offsets
 
 
-def _clip(narrator, spoken):
+def _clip(narrator, spoken, speed=1.0):
     """Return the mastered cue and phone edges on the final playback clock."""
     phones = narrator.tokenizer.phonemize(spoken)
-    waveform, durations, offsets = narrator.take(spoken, phones, 1.0)
+    waveform, durations, offsets = narrator.take(spoken, phones, speed)
     waveform = waveform.ravel()
+    if not np.isfinite(waveform).all() or not (np.abs(waveform) > .005).any():
+        raise ValueError('Kokoro returned silent or invalid audio')
     samples_per_frame = len(waveform) / durations.sum()
     on, off = np.flatnonzero(np.abs(waveform) > .005)[[0, -1]]
     first = max(0, on - 840)
@@ -81,14 +85,21 @@ def _clip(narrator, spoken):
     return _master(x), phones, edges, offsets
 
 
+def _mono(x, rate):
+    x = x.mean(1)
+    if rate == RATE:
+        return x
+    step = np.gcd(rate, RATE)
+    return signal.resample_poly(x, RATE // step, rate // step)
+
+
 def _recorded(path, spoken):
     """Load a performed take at the level of the synthesized ones, with a start time for every caption word."""
     path = Path(path)
     x, rate = sf.read(path, dtype='float32', always_2d=True)
-    x = x.mean(1)
-    if rate != RATE:
-        step = np.gcd(rate, RATE)
-        x = signal.resample_poly(x, RATE // step, rate // step)
+    x = _mono(x, rate)
+    if not np.isfinite(x).all() or len(x) < 960 or np.max(np.abs(x)) < .0001:
+        raise ValueError('Recording is silent, too short or invalid')
     x = signal.sosfilt(signal.butter(2, 70, btype='highpass', fs=RATE, output='sos'), x)
     x = .76 * np.tanh(x * (.17 / np.sqrt(np.mean(x * x)))).astype('f4')
     x[:240] *= np.linspace(0, 1, 240)
@@ -103,7 +114,34 @@ def _recorded(path, spoken):
     return x, starts
 
 
-def _speech(narrator, lines, duration, cast=None, arrangements=None, pronunciations=None, recordings=None):
+def _available(start, end, duration):
+    available = end - start - (.42 if end == duration else .16)
+    if available <= 0:
+        raise ValueError(f'Not enough time for cue at {start}s')
+    return available
+
+
+def _fit(x, start, available):
+    length = len(x) / RATE
+    if length > available + 1e-9:
+        raise ValueError(f'Cue at {start}s needs {length:.3f}s of speech, has {available:.3f}s. '
+                         'Shorten the line, speed up the delivery or move the cut.')
+    return length
+
+
+def _phone_captions(voice, spoken, reading, phones, edges, offsets, start, length):
+    captions = []
+    for group, (offset, label) in enumerate(_offsets(voice.tokenizer, phones, spoken.split(), reading)):
+        cue = start if not group else start + edges[offsets[offset]] - .035
+        cue = round(float(cue), 3)
+        if group:
+            captions[-1][1] = cue
+        captions.append([cue, round(start + length, 3), label])
+    return captions
+
+
+def _speech(narrator, lines, duration, cast=None, arrangements=None, pronunciations=None, recordings=None,
+            selected=None):
     """`cast` maps a cue index to another Narrator for dialogue lines."""
     stem = np.zeros(round(duration * RATE), 'f4')
     captions = []
@@ -111,25 +149,23 @@ def _speech(narrator, lines, duration, cast=None, arrangements=None, pronunciati
         voice = (cast or {}).get(i, narrator)
         end = lines[i + 1][0] if i + 1 < len(lines) else duration
         spoken = text.translate(TRANSLATE)
-        available = end - start - (.42 if end == duration else .16)
-        if available <= 0:
-            raise ValueError(f'Not enough time for cue at {start}s')
+        available = _available(start, end, duration)
         reading = (pronunciations or {}).get(i, spoken)
         if reading != spoken and len(reading.split()) != len(spoken.split()):
             raise ValueError(f'Pronunciation at {start}s changes the word count')
         take = (recordings or {}).get(i)
-        if take:
+        if selected and i in selected:
+            x, groups = selected[i]
+        elif take:
             x, starts = _recorded(take, spoken)
         else:
             x, phones, edges, offsets = _clip(voice, reading)
-        length = len(x) / RATE
-        if length > available:
-            raise ValueError(f'Cue at {start}s needs {length:.3f}s of speech, has {available:.3f}s. '
-                             f'Shorten the line or move the cut: {spoken}')
-        if start + length > end:
-            raise ValueError(f'Narration overruns cut at {end}: {spoken}')
+        length = _fit(x, start, available)
         pos = round(start * RATE)
         stem[pos:pos + len(x)] = x
+        if selected and i in selected:
+            captions.extend(groups)
+            continue
         if take:
             for group, (first, label) in enumerate(_groups(spoken.split())):
                 cue = round(float(start + starts[first] - .035), 3) if group else start
@@ -144,42 +180,51 @@ def _speech(narrator, lines, duration, cast=None, arrangements=None, pronunciati
                 raise ValueError(f'Invalid arranged phrase at {start}s')
             captions.extend([times[j], times[j + 1], label] for j, (_, label) in enumerate(groups))
             continue
-        for group, (offset, label) in enumerate(_offsets(voice.tokenizer, phones, spoken.split())):
-            cue = start if not group else start + edges[offsets[offset]] - .035
-            cue = round(float(cue), 3)
-            if group:
-                captions[-1][1] = cue
-            captions.append([cue, round(start + length, 3), label])
+        captions.extend(_phone_captions(voice, spoken, reading, phones, edges, offsets, start, length))
     if any(not 0 <= a < b <= duration for a, b, _ in captions):
         raise ValueError('Caption outside spoken phrase')
     return stem, captions
 
 
 def produce(story):
+    from check import check_captions, check_script
+    from review_speech import accepted
     from soundtrack import mix
     ep = get_episode(story)
-    ep.validate_script()
+    labels, _ = check_script(ep)
+    selected = accepted(ep)
     narrator = Narrator(ep.voice)
     voices = {profile: Narrator(profile) for profile in set(ep.cast.values())}
     cast = {i: voices[profile] for i, profile in ep.cast.items()}
-    stem, cues = _speech(narrator, ep.script, ep.duration, cast, ep.arrangements, ep.pronunciations, ep.recordings)
+    stem, cues = _speech(narrator, ep.script, ep.duration, cast, ep.arrangements, ep.pronunciations,
+                         ep.recordings, selected)
+    check_captions(ep, cues, labels)
     if ep.voice_fx:
         ep.voice_fx(stem, ep.script, ep.cast)
     scored, clean = mix(story, stem)
+    for name, track in [('narration', stem), ('mix', scored), ('clean', clean)]:
+        peak = np.max(np.abs(track))
+        if not np.isfinite(peak) or peak >= .99999 or peak < .005:
+            raise ValueError(f'{name}: silent, clipped or invalid samples. Check gain and effects before mixing.')
     folder = audio_dir(story)
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in [('narration', stem), ('mix', scored), ('clean', clean)]:
         sf.write(folder / f'{name}.wav', data, RATE, subtype='PCM_24')
     (folder / 'captions.json').write_text(json.dumps(cues, indent=1), encoding='utf-8')
     hits = narrator.hits + sum(v.hits for v in voices.values())
-    print(f'{story}: {ep.voice}, {hits}/{len(ep.script)} cached takes, {len(cues)} captions -> {folder}')
+    print(f'{story}: {ep.voice}, {len(selected)} selected, {hits} Kokoro cache hits, {len(cues)} captions -> {folder}')
 
 
-def audition(path, profiles):
-    """Compare Kokoro classic (1.3x) and adam (1.0x) on one private text file."""
+def audition(path, profiles, *, opening='default', prefix='', episode=None):
+    """Compare local voices, using either a registered episode's opening or an explicit policy."""
     texts = [s.strip() for s in path.read_text(encoding='utf-8-sig').splitlines() if s.strip()]
-    if not texts or not texts[0].startswith('In this town,'):
-        raise ValueError('Begin the audition with "In this town,"')
+    if episode is not None:
+        if opening != 'default' or prefix:
+            raise ValueError('Use the episode opening or an explicit policy, not both')
+        required = get_episode(episode).spoken_prefix
+    else:
+        required = spoken_prefix(opening, prefix)
+    validate_opening(texts[0] if texts else '', required)
     words = sum(len(text.split()) for text in texts)
     folder = Path('work/auditions') / f'{path.stem}-playback'
     folder.mkdir(parents=True, exist_ok=True)
@@ -202,8 +247,16 @@ if __name__ == '__main__':
     mode.add_argument('story', nargs='?', choices=EPISODES)
     mode.add_argument('--audition', type=Path, metavar='TEXT_FILE')
     parser.add_argument('--voices', nargs='+', choices=PROFILES, help='Audition voices in playback order')
+    parser.add_argument('--episode', choices=EPISODES, help='Apply this episode opening to an audition')
+    parser.add_argument('--opening', choices=('default', 'exact', 'free'), default='default')
+    parser.add_argument('--prefix', default='', help='Phrase required by --opening exact')
     args = parser.parse_args()
     if args.audition:
-        audition(args.audition, args.voices or list(PROFILES))
+        if args.prefix and args.opening != 'exact':
+            parser.error('--prefix needs --opening exact')
+        audition(args.audition, args.voices or list(PROFILES), opening=args.opening, prefix=args.prefix,
+                 episode=args.episode)
     else:
+        if args.episode or args.prefix or args.opening != 'default':
+            parser.error('Use --episode or --opening with --audition only')
         produce(args.story)

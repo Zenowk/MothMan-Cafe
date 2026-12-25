@@ -9,6 +9,8 @@ Use this mode alongside `.agents/skills/directing-craft/SKILL.md` whenever the c
 
 ## 1. Pick the rendering preset in `Episode`
 
+The cold openings below are style defaults. Honor an explicit `require_town_hook`, `opening_policy='exact'` with a nonempty `opening_prefix`, or `opening_policy='free'`. All policies start at zero.
+
 Register episodes in `src/productions/catalog.py` with `style='lowpoly'` or `style='analog'`. `src/three_engine/stage_host.html` applies the preset before your scene's `setup(THREE, ctx)` runs (`ctx.style` tells the scene which one is active):
 
 | Style | Best for | What the engine does | Script opening rule |

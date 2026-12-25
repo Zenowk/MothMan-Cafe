@@ -1,0 +1,19 @@
+.connections {min-width:0;overflow-wrap:anywhere;line-height:1.5}
+.connections .conn-picker {display:flex;align-items:end;flex-wrap:wrap;gap:8px}
+.connections .conn-picker label {flex:1 1 16rem}
+.connections label {display:grid;gap:5px;min-width:0;font-weight:600;font-size:13px}
+.connections .conn-check {display:flex;align-items:center;gap:8px;min-height:36px;font-weight:400;cursor:pointer}
+.connections .conn-check input {width:17px;height:17px;flex:none;margin:0;accent-color:var(--accent)}
+.connections :is(input,select,.btn):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.connections :is(select,input,.btn) {min-width:0;max-width:100%}
+.connections .btn {white-space:normal}
+.connections .conn-route {display:grid;gap:6px;padding-block:12px;border-block:1px solid var(--line2)}
+.connections .conn-route code {font-family:var(--mono);font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.connections .conn-state[data-state=verified] {color:var(--ok)}
+.connections .conn-state[data-state=failed] {color:var(--bad)}
+.connections .conn-test {display:grid;gap:6px}
+.connections .conn-test samp {white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+@media (pointer:coarse), (max-width:600px) {
+  .connections :is(.btn,.conn-check,select,input:not([type=checkbox])) {min-height:44px}
+  .connections :is(select,input:not([type=checkbox])) {font-size:16px}
+}

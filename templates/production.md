@@ -14,17 +14,22 @@ def episodes():
         '<id>': Episode(
             id='<id>', title='<title-slug>', part=None, duration=68,
             script=[
-                (0, 'In this town, <rule>'),
+                (0, '<spoken opening including any required prefix>'),
                 # Add all approved (start_seconds, spoken_text) cues in order.
             ],
             scene_module='src/productions/<scene_name>.js', sound_key='<id>',
             voice='classic',  # Natural Kokoro Adam take played at 1.3x.
             style='roblox',   # 'roblox', 'lowpoly', or 'analog'
+            intro_seed='',    # Inspiration, not a required phrase.
+            opening_policy='default',  # 'default', 'exact', or 'free'
+            opening_prefix='',  # Required and nonempty for 'exact'.
         ),
     }
 ```
 
 Use a whole number of seconds, at least 61 for TikTok Creator Rewards eligibility. Start at zero, increase cue times strictly, and finish speaking before the end. Check pacing and gaps with `studio.cmd src/check.py ID --audio`.
+
+Copy the selected card's seed and spoken policy. Style default preserves `require_town_hook` when specified and otherwise requires `"In this town,"` for Roblox. Exact overrides style with the chosen words. Free removes only the phrase requirement. An opening can span several caption groups. `voice_directions={0: '<performance only>'}` never changes the caption text. Use `recordings={0: '<private take>.wav'}` for a performed line and `pronunciations={0: '<alternate spoken spelling>'}` to keep the caption words.
 
 ## `src/productions/scores.py`
 

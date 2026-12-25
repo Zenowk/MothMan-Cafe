@@ -13,7 +13,10 @@ tags: []
 
 ## One-sentence rule and opening
 
-In this town,
+- Concept seed (inspiration only):
+- Spoken policy: default, exact or free
+- Style and required prefix, if any:
+- First spoken line at zero:
 
 ## Goal, choice and consequence
 
@@ -27,13 +30,14 @@ In this town,
 
 | Start (seconds) | Narration | Action and framing | Expression | Sound cue |
 | --- | --- | --- | --- | --- |
-| 0 | In this town, | | | |
+| 0 | | | | |
 
 ## Clarity and review
 
 - Research note:
 - Reference timestamp, observed detail and desired effect:
 - Comparison sample, one change tested and decision:
+- Creator feedback on hook clarity, naturalness, timing and preserved intent:
 - Five-point audit and independent cold read:
 - Storyboard and mute-watch findings:
 - Voice profile, pace and pronunciation:
