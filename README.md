@@ -13,7 +13,7 @@ Most creators run into two walls with AI video workflows:
 This toolkit solves both by building episodes out of **modular `65-90s` 3D scenes** rendered natively at **both `9:16` and `16:9`**:
 - **One creative asset feeds both payouts:** Ship each `65-90s` chapter natively in `9:16` (`TikTok.mp4` for `61s+` TikTok Creator Rewards, Shorts, and Reels) to find hits quickly, then render 4-6 winners in native `16:9` (`YouTube.mp4`) and stitch them with `src/compile_longform.py` into an **8-10+ minute YouTube Long-Form anthology** with mid-roll ad eligibility and `youtube-chapters.txt`.
 - **Built-in retention & monetization discipline:** Tracks your median ("Normal") views, spots `>=3x` median hits for 5-video follow-up streaks, verifies Frame 1 (`0.0s`) works with the sound muted (`frame1-hook.png`), flags >12-15s flat pacing stretches (`src/check.py`), and verifies 3D motion telemetry (`src/motion_qa.py`) before spending time on full renders.
-- **100% private IP isolation:** Git tracks only general-purpose tools, shaders, fonts, skills, and blank templates. Every creator's own channel profiles, scripts, monster vaults, 3D scenes, renders, and Obsidian notes remain strictly local.
+- **Public vs. private boundaries:** The public repository excludes production files by default. You choose whether to sync work with collaborators or send selected material to a provider.
 
 ## How the workflow runs end-to-end
 
@@ -225,7 +225,7 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | `src/check.py`, `src/editor.py`, `src/render.py`, `src/thumbnail.py`, `src/compile_longform.py` | Pre-render + pacing validation, Frame-1 muted hook + 20-panel storyboards, `9:16` + `16:9` H.264 encoding, covers, and 8-10+ min YouTube anthology compiler |
 | `src/stories.py`, `src/publish.py`, `src/review_app.py` | Private `src/productions/` loader, SHA-256 manifests, `published-videos/` cleanup, localhost review UI, `--inbox`, and Prompt Creator |
 | `src/roblox_studio_mcp.cmd`, `src/roblox_studio_mcp.py`, `src/blender_mcp.py` | Optional Windows launchers, health checks (`--check`), and harness MCP config writers for Roblox Studio and Blender |
-| `AGENTS.md`, `templates/`, `.agents/skills/` | Shared workspace rules, blank Markdown/production/monster/channel templates, and 15 reusable agent skills |
+| `AGENTS.md`, `templates/`, `.agents/skills/` | Shared workspace rules, blank Markdown/production/monster/channel templates, and reusable agent skills |
 
 ### Bundled AI agent skills
 
@@ -244,8 +244,11 @@ Git ignores everything by default (`*` in `.gitignore`) and allowlists only reus
 | `.agents/skills/animation-library/` | Usage and extension contracts for `src/motion.py` (`Timeline`/`Clip`) and `src/roblox_motion.luau`. |
 | `.agents/skills/motion-reference-researcher/` | Movement, weight, contact, and horror timing reference analysis (pairs with `media-researcher`). |
 | `.agents/skills/roblox-studio-engine/` | MIT (`laSenu/roblox-in-this-town`) strictly opt-in alternate pipeline using live Roblox Studio over `StudioMCP`, free daily Studio 3D generators, and `src/roblox_motion.luau`. |
-| `.agents/skills/impeccable/` | Apache-2.0 UI craft, Operate-mode layout, contrast, and anti-slop review checks. |
-| `.agents/skills/ui-ux-pro-max/` | MIT offline Python design-system search tool (`studio.cmd .agents/skills/ui-ux-pro-max/scripts/search.py`). |
+| `.agents/skills/targeted-retake/` | Directs a focused fix for a marked frame, time range, and optional sound reference without modifying approved cuts. |
+| `.agents/skills/voice-direction/` | Directs one speaker on a selected cue at matched loudness while keeping script, captions, and recorded takes separate. |
+| `.agents/skills/impeccable/` | Apache-2.0 UI craft, Operate-mode layout, contrast, and anti-slop review checks. *(maintainer)* |
+| `.agents/skills/ui-ux-pro-max/` | MIT offline Python design-system search tool (`studio.cmd .agents/skills/ui-ux-pro-max/scripts/search.py`). *(maintainer)* |
+| `.agents/skills/ponytail/` | MIT scoping discipline for shared toolkit code (`src/*.py`, `src/three_engine/`, `templates`). *(maintainer)* |
 
 ### What stays local and private
 
