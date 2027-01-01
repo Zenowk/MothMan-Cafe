@@ -307,6 +307,48 @@ class LineTests(Bench):
             data = dict(good_story(), place={'kind': 'arena', 'crowd': crowd})
             self.assertNotIn('crowd', ' '.join(stage.validate(data) + pipeline._test_concept('x', data)))
 
+    def designed(self, files=('sheet.png', 'face.png', 'notes.md'), **made):
+        """A story where Nora and every design speak once, with these artist files on disk."""
+        for name, d in made.items():
+            home = story.KIT / 'designs' / name
+            home.mkdir(parents=True, exist_ok=True)
+            home.with_suffix('.json').write_text(json.dumps({'who': 'a test subject', **d}), encoding='utf-8')
+            for file in files:
+                (home / file).write_text('x', encoding='utf-8')
+        return {'creatures': {n.title(): {'design': n, 'at': [0, 0, 0]} for n in made}, 'cast': {'Nora': [0, 0, 0]},
+                'lines': [{'who': n.title(), 'say': 'Hello there.'} for n in ('nora', *made)]}
+
+    def test_speakers_who_sound_the_same_are_named(self):
+        same = {'voice': 'NPC_Male', 'pitch': -3}
+        for twin in (same, {**same, 'voice': 'npc_guard'}):      # every other NPC name plays the same recording
+            bad = pipeline._test_concept('x', self.designed(ogre=same, baker=twin))
+            self.assertEqual(len(bad), 1, bad)
+            self.assertIn('Ogre and Baker share', bad[0])
+        for other in ({**same, 'pitch': 3}, {**same, 'voice': 'NPC_Female'}):
+            self.assertEqual(pipeline._test_concept('x', self.designed(ogre=same, baker=other)), [], other)
+        self.assertIn('Nora and Ogre share', pipeline._test_concept('x', self.designed(ogre={'voice': 'nora', 'pitch': 0}))[0])
+        data = self.designed(ogre=same, baker=same)
+        data['creatures']['Baker']['pitch'] = 4      # a story may change a shared design
+        self.assertEqual(pipeline._test_concept('x', data), [])
+
+    def test_a_speaker_nobody_chose_a_voice_for_is_named(self):
+        data = self.designed(ogre={'size': 3}, baker={})
+        bad = pipeline._test_concept('x', data)
+        self.assertEqual(len(bad), 1, bad)
+        self.assertIn('Nobody chose a voice for Ogre, Baker', bad[0])
+        data['lines'] = [{'who': 'Ogre', 'say': '', 'see': 'It waves.'}]      # silent ones need no voice
+        self.assertEqual(pipeline._test_concept('x', data), [])
+
+    def test_the_artist_delivers_the_face_and_the_notes(self):
+        with self.assertRaisesRegex(pipeline.NotYet, r'ogre \(face.png, notes.md\)'):
+            pipeline._test_concept('x', self.designed(('sheet.png',), ogre={'voice': 'NPC_Male', 'pitch': 2}))
+
+    def test_the_concept_brief_asks_for_size_voice_and_pitch_before_drawing(self):
+        text = pipeline.brief({**self.start(), 'stage': 'concept'})
+        for word in ('--size', '--voice', '--pitch'):
+            self.assertLess(text.index('choose a size, voice and pitch'), text.index(word))
+            self.assertLess(text.index(word), text.index('designs.py concept NAME` prints'))
+
     def test_a_creature_without_a_design_is_named(self):
         bad = pipeline._test_model('x', {'creatures': {'Bo': {'body': 'blob', 'at': [0, 0]}, 'Cy': 'big'}})
         self.assertEqual([b.split(' has no design')[0] for b in bad], ['Bo', 'Cy'])

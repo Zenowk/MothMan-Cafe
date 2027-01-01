@@ -547,6 +547,19 @@ class JawTests(unittest.TestCase):
         self.assertIn('with two legs and two arms', self.brief())
 
 
+class NewTests(unittest.TestCase):
+    def test_a_new_design_starts_with_its_own_size_voice_and_pitch(self):
+        with TemporaryDirectory() as tmp, mock.patch.object(story, 'KIT', Path(tmp)), mock.patch.object(designs, 'ROOT', Path(tmp)), redirect_stdout(io.StringIO()):
+            for base in designs.BASES:
+                self.assertEqual(designs.main(['new', base, '--who', 'a test subject', '--base', base, '--size', '2.4', '--voice', 'NPC_Female', '--pitch', '-3']), 0, base)
+                made = designs.load(base)
+                self.assertEqual((made['size'], made['voice'], made['pitch']), (2.4, 'NPC_Female', -3))
+            self.assertEqual(designs.main(['new', 'giant', '--who', 'x', '--size', '60', '--voice', 'NPC_Male', '--pitch', '0']), 1)
+            self.assertFalse(designs.path('giant').exists())
+            with mock.patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+                designs.main(['new', 'plain', '--who', 'x'])
+
+
 class SculptedFaceTests(unittest.TestCase):
     def test_wide_and_tall_work_on_the_other_bases_in_studs(self):
         body, stud = creatures.Body.__new__(creatures.Body), 1.8 / 5.75

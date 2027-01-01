@@ -1,7 +1,7 @@
 """Character designs: everyone outside the cast is modelled for its own story, then kept for reuse.
 
     studio.cmd src/designs.py cast SLUG          who this story needs, and what is still missing
-    studio.cmd src/designs.py new NAME --who "one sentence" [--base person]      an empty design file to fill in
+    studio.cmd src/designs.py new NAME --who "one sentence" --size 2.1 --voice NPC_Female --pitch -3 [--base person]      an empty design file to fill in
     studio.cmd src/designs.py concept NAME       the brief for the artist who draws its reference sheet. --run sends it to Astra through Codex
     studio.cmd src/designs.py sheet NAME [NAME]  films each design from every side, beside the lead and your references (about 15 seconds)
     studio.cmd src/designs.py look NAME --reader D1 --sees "..." --score 4 --fix "..."     a fresh pair of eyes records what it sees, once per version
@@ -119,7 +119,7 @@ GUIDE = GUIDE.replace('PLAINBODIES', '\n'.join(f'    {base:<8} {limbs_of(base)},
 
 NEED = {'box': ('size',), 'ball': ('size',), 'cone': ('r', 'high'), 'tube': ('path',), 'plate': ('points',), 'loft': ('sections',), 'ring': ('r',),
         'cloth': ('wide', 'high'), 'skirt': ('r', 'high'), 'letters': ('text',), 'picture': ('file', 'size')}
-VIEWS = ('sheet.png',)      # what the artist must deliver. face.png, torso-front.png, torso-back.png and notes.md help
+VIEWS = ('sheet.png', 'face.png', 'notes.md')      # what the artist must deliver. torso-front.png and torso-back.png help
 REGIONS = ('head', 'torso', 'arms', 'hands', 'legs', 'feet', 'belly', 'trim')
 # What gives each kind its form, with the values sculpt.py uses when a design leaves them out.
 FORM = {'box': {'size': None, 'taper': (1, 1), 'lean': (0, 0)}, 'ball': {'size': None, 'cut': (0, 1)}, 'cone': {'r': None, 'r2': 0, 'high': None, 'sides': 24},
@@ -158,7 +158,7 @@ def path(name):
 def load(name):
     p = path(name)
     if not p.is_file():
-        raise ValueError(f'no design called {name}. Make it with: studio.cmd src/designs.py new {name} --who "..."')
+        raise ValueError(f'no design called {name}. Make it with: studio.cmd src/designs.py new {name} --who "..." --size METRES --voice VOICE --pitch NUMBER')
     try:
         d = json.loads(p.read_text(encoding='utf-8'))
     except ValueError as error:
@@ -181,6 +181,12 @@ def concept(name):
     """The artist's reference sheet, or None."""
     p = folder() / name / VIEWS[0]
     return p if p.is_file() else None
+
+
+def undrawn(name):
+    """The files the modeller needs that the artist has not delivered."""
+    home = folder() / name
+    return [v for v in VIEWS if not (home / v).is_file() or not (home / v).stat().st_size]
 
 
 def artist_brief(name):
@@ -221,8 +227,8 @@ def draw(name):
     (folder() / name).mkdir(parents=True, exist_ok=True)
     pictures = [q for p in _pictures(load(name))[:6] for q in ('-i', str(p))]
     subprocess.run([tool, 'exec', '-m', 'gpt-6.3-astra', '-s', 'workspace-write', '-C', str(ROOT), *pictures, '-'], input=artist_brief(name), text=True, encoding='utf-8', timeout=1500)
-    if not concept(name):
-        raise ValueError('Astra finished without a sheet.png. Read its reply above.')
+    if undrawn(name):
+        raise ValueError(f'Astra finished without {", ".join(undrawn(name))}. Read its reply above.')
     return concept(name)
 
 
@@ -722,6 +728,8 @@ def main(argv=None):
     sub.add_parser('cast').add_argument('slug')
     q = sub.add_parser('new')
     q.add_argument('name'), q.add_argument('--who', required=True), q.add_argument('--base', default='person', choices=BASES), q.add_argument('--based-on', default='')
+    q.add_argument('--size', type=float, required=True, help='height in metres, 0.5 to 6. The lead is 1.8')
+    q.add_argument('--voice', required=True, help='NPC_Male, NPC_Female or a cast name'), q.add_argument('--pitch', type=float, required=True, help='semitones, -8 (huge) to 8 (tiny)')
     q = sub.add_parser('concept')
     q.add_argument('name'), q.add_argument('--run', action='store_true', help='Draw it now with Astra through Codex')
     sub.add_parser('sheet').add_argument('names', nargs='+')
@@ -745,9 +753,13 @@ def main(argv=None):
             target = path(a.name)
             if target.exists():
                 raise ValueError(f'{a.name} already exists')
+            d = {'who': a.who, 'based_on': a.based_on, 'references': [], 'base': a.base, 'size': a.size, 'voice': a.voice, 'pitch': a.pitch,
+                 'body': {}, 'hair': {'style': 'none'}, 'face': {'style': 'sculpted'}, 'shapes': []}
+            if check(d):
+                raise ValueError(' '.join(check(d)))
             target.parent.mkdir(parents=True, exist_ok=True)
             (folder() / a.name).mkdir(exist_ok=True)
-            target.write_text(json.dumps({'who': a.who, 'based_on': a.based_on, 'references': [], 'base': a.base, 'size': 1.8, 'body': {}, 'hair': {'style': 'none'}, 'face': {'style': 'sculpted'}, 'shapes': []}, indent=1), encoding='utf-8')
+            target.write_text(json.dumps(d, indent=1), encoding='utf-8')
             print(f'{target.relative_to(ROOT).as_posix()}\nRead `studio.cmd src/designs.py help` before you fill it in.')
         elif a.cmd == 'concept':
             print(draw(a.name) if a.run else artist_brief(a.name))

@@ -117,6 +117,36 @@ def voice_of(story, name):
     return None if c is None else (c.get('voice') or 'NPC_Male', pitch(c))
 
 
+def _throat(name):
+    """The recorded voice a name ends up with. Any NPC name falls back to one of two, as in cast_voices.resolve_character."""
+    key = str(name).strip().casefold()
+    if key.startswith('npc_'):
+        return 'npc_female' if any(tag in key for tag in ('female', 'shopper', 'student', 'clerk')) else 'npc_male'
+    return key
+
+
+def voice_flaws(story):
+    """Speakers a listener could not tell apart, and speakers nobody chose a voice for. People in the cast count too."""
+    made, heard, plain = story.get('creatures') or {}, {}, []
+    for line in story.get('lines') or []:
+        who = line.get('who')
+        if not who or not str(line.get('say') or '').strip():
+            continue
+        c = full(made.get(who))
+        if isinstance(c, dict) and not (c.get('voice') or line.get('voice') or 'pitch' in c) and who not in plain:
+            plain.append(who)
+        try:
+            voice, tone = voice_of(story, who) if isinstance(c, dict) else (who, 0.)
+        except (TypeError, ValueError):      # designs.check names a pitch or size that is not a number
+            continue
+        heard.setdefault((_throat(line.get('voice') or voice), tone), {})[who] = None
+    out = [f'Nobody chose a voice for {", ".join(plain)}. Set "voice" and "pitch" in the design.'] if plain else []
+    for (voice, tone), names in heard.items():
+        if len(names) > 1 and any(n in made and n not in plain for n in names):
+            out.append(f'{" and ".join(names)} share the voice {voice} at pitch {tone:g}. Give one another "voice", or a "pitch" at least 2 away.')
+    return out
+
+
 def opening(was, face, q, level):
     """How far a mouth is open, 0 to 1, from the look on the face and the loudness of the voice."""
     a, b = LOOKS[was][5], LOOKS[face][5]
