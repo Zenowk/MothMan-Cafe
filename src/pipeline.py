@@ -177,6 +177,16 @@ def start(slug, title, lane='worlds', idea='', settings=None):
                   'stage': NAMES[0], 'state': 'ready', 'started_at': _now().isoformat(), 'log': {}})
 
 
+def start_saved(slug, title, lane='', idea='', loop_dir=None):
+    """Start a video from the creator's saved settings. Its notes and pictures move into the run, so the next video never gets them."""
+    import daily_loop
+    loop_dir = loop_dir or daily_loop.DEFAULT_LOOP_DIR
+    presets = daily_loop.load_schedule(loop_dir)['presets']
+    run = start(slug, title, lane if lane in story.LANES else pick_lane(presets), idea.strip() or presets['idea_seed'], presets)
+    daily_loop.use_notes(presets, loop_dir)
+    return run
+
+
 def _info(run):
     return next(s for s in STAGES if s[0] == run['stage'])
 
@@ -522,9 +532,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     try:
         if a.cmd == 'start':
-            import daily_loop
-            presets = daily_loop.load_schedule().get('presets') or {}
-            start(a.slug, a.title or a.slug.replace('-', ' ').title(), a.lane or pick_lane(presets), a.idea or presets.get('idea_seed', ''), presets)
+            start_saved(a.slug, a.title or a.slug.replace('-', ' ').title(), a.lane, a.idea)
             print(brief(begin(a.slug)))
         elif a.cmd == 'next':
             run = begin(a.slug)

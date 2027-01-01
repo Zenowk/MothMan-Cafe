@@ -51,7 +51,7 @@ To hand the job to an agent, say:
 
 > Make one video. Run `studio.cmd src/pipeline.py start SLUG --title "..."` and follow each brief until it says FINISHED or STUCK.
 
-In the Review App you can add notes for the next video: your idea, the game, anime or movie its world is based on, and the creatures, monsters or villains in it. The writer and the director both get them, and the script does not pass without what you asked for.
+In the Review App you can add notes for the next video: your idea, the game, anime or movie its world is based on, and the creatures, monsters or villains in it. The writer and the director both get them, and the script does not pass without what you asked for. Notes and pictures belong to one video: starting it empties the boxes, and what you add after that is for the next one.
 
 Press **Start** in the Review App to send the same prompt with your channel settings filled in.
 

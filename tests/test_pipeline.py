@@ -265,6 +265,50 @@ class LineTests(Bench):
         with self.assertRaises(ValueError):
             review_studio.dispatch('pipeline_start', {'title': 'Night Shift!'}, **kw)
 
+    def test_notes_and_pictures_belong_to_one_video(self):
+        loop = self.root / 'loop'
+        kw = {k: self.root / v for k, v in dict(channels_path='c.json', profile_path='p.json', history_path='h.jsonl', loop_dir='loop',
+              radar_path='r.json', activity_path='a.json', routing_path='rt.json', handoff_path='hd.json').items()}
+        kept = {'render_fps': '30', 'direction_note': 'snappy pacing'}
+        notes = {'idea_seed': 'A bakery on the moon', 'world_note': 'A space colony', 'creature_note': 'A yeast giant',
+                 'references': [{'file': 'a' * 16 + '.png', 'kind': 'world', 'note': ''}]}
+        empty = {'idea_seed': '', 'world_note': '', 'creature_note': '', 'references': []}
+
+        def pick(presets, want):
+            return {k: presets[k] for k in want}
+        page = review_studio.dispatch('auto_presets', {'presets': {**kept, **notes}}, **kw)['presets']      # a page that stays open
+        with mock.patch.object(daily_loop, 'DEFAULT_LOOP_DIR', loop), mock.patch('builtins.print'):
+            self.assertEqual(pipeline.main(['start', 'one', '--lane', 'icon']), 0)
+            self.assertEqual(pick(pipeline.load('one')['settings'], notes), notes)
+            self.assertEqual(pipeline.load('one')['idea'], notes['idea_seed'])
+            self.assertEqual(pipeline.main(['start', 'two', '--lane', 'icon']), 0)
+            two = pipeline.load('two')
+            self.assertEqual((pick(two['settings'], notes), two['idea']), (empty, ''))
+            self.assertEqual(pick(two['settings'], kept), kept)     # settings are not notes
+
+            # The open page still holds the first video's notes and sends them with a new one.
+            review_studio.dispatch('auto_presets', {'presets': {**page, 'world_note': 'A flooded castle'}}, **kw)
+            self.assertEqual(pipeline.main(['start', 'two', '--lane', 'icon']), 1)      # a start that fails uses nothing
+            review_studio.dispatch('pipeline_start', {'title': 'Three', 'lane': 'icon'}, **kw)
+        three = pipeline.load('three')
+        self.assertEqual(pick(three['settings'], notes), {**empty, 'world_note': 'A flooded castle'})
+        self.assertEqual(pick(daily_loop.load_schedule(loop)['presets'], notes), empty)
+        self.assertEqual(pick(pipeline.load('one')['settings'], notes), notes)
+
+        # The same words typed again on a fresh page are a real choice.
+        fresh = review_studio.dispatch('state', {}, **kw)['schedule']['presets']
+        again = review_studio.dispatch('auto_presets', {'presets': {**fresh, **notes}}, **kw)['presets']
+        self.assertEqual(pick(again, notes), notes)
+
+    def test_a_note_saved_while_a_video_starts_is_not_lost(self):
+        loop = self.root / 'loop'
+        daily_loop.save_schedule({'presets': {'idea_seed': 'Old idea', 'world_note': 'Old world'}}, loop)
+        taken = daily_loop.load_schedule(loop)['presets']
+        daily_loop.save_schedule({'presets': {**taken, 'idea_seed': 'New idea'}}, loop)
+        daily_loop.use_notes(taken, loop)
+        left = daily_loop.load_schedule(loop)['presets']
+        self.assertEqual((left['idea_seed'], left['world_note']), ('New idea', ''))
+
     def test_new_directions_are_checked(self):
         import stage
         base = {'id': 'x', 'title': 'X', 'mood': 'sitcom', 'place': {'kind': 'office'}, 'cast': {'Nora': [0, 0, 0], 'Finn': [1, 0, 0]}}

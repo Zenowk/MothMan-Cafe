@@ -501,6 +501,11 @@ def set_auto_presets(
     """Persist normalized Automation Presets (voice, style, audio mix, format, etc.)."""
     sched = daily_loop.load_schedule(loop_dir)
     normalized = daily_loop.normalize_presets(presets)
+    current = sched['presets']['notes_id']
+    if 'notes_id' in (presets or {}) and normalized['notes_id'] != current:     # a page opened before the last video started
+        for used in sched.get('used_notes') or []:
+            normalized = daily_loop.drop_notes(normalized, used)
+    normalized['notes_id'] = current
     sched['presets'] = normalized
     daily_loop.save_schedule(sched, loop_dir)
     return normalized
@@ -1516,13 +1521,11 @@ def dispatch(
         return {'data': f"data:image/{name[-3:].replace('jpg', 'jpeg').replace('ebp', 'webp')};base64," + base64.b64encode((pipeline.REFERENCES / name).read_bytes()).decode()}
 
     if action == 'pipeline_start':
-        presets = daily_loop.load_schedule(loop_dir).get('presets') or {}
         title = str(body.get('title', '')).strip()
         slug = str(body.get('slug', '')).strip() or re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')
         if not title:
             raise ValueError('Give the video a title.')
-        lane = str(body.get('lane', 'auto'))
-        pipeline.start(slug, title, lane if lane in pipeline.story.LANES else pipeline.pick_lane(presets), str(body.get('idea', '')), presets)
+        pipeline.start_saved(slug, title, str(body.get('lane', 'auto')), str(body.get('idea', '')), loop_dir)
         return _state()
 
     if action == 'pipeline_park':

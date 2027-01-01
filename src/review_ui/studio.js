@@ -115,7 +115,9 @@
     creature_note: '',
     impact_frames: 'off',
     references: [],
+    notes_id: '',
   };
+  let host = null;
   // What the creator writes for one video. Each box saves itself and goes to the writer and the director.
   const NOTE_BOXES = [
     ['idea_seed', 'st-idea-seed', 'Your idea', 'The premise, a twist, a character or a joke. Leave it blank and the writer finds six premises in your chosen kind of video.'],
@@ -212,7 +214,29 @@
     return { level: val, band: 'Wild Lab', hint: `Swing for something nobody has seen in ${label}` };
   };
 
-  const call = (action, body = {}) => api('/api/studio/' + action, body);
+  // A video that starts takes its notes with it. Empty those boxes here too, and keep anything newer being typed.
+  const adoptNotes = sched => {
+    const saved = sched?.presets;
+    if (!saved || (saved.notes_id || '') === (ompPresets.notes_id || '')) return false;
+    const tidy = s => String(s || '').split('\n').map(l => l.trim().split(/\s+/).join(' ')).join('\n').trim();
+    NOTE_BOXES.forEach(([key]) => {
+      const mine = tidy(ompPresets[key]);
+      if (!mine || (sched.used_notes || []).some(u => u[key] === mine)) ompPresets[key] = saved[key] || '';
+    });
+    ompPresets.references = saved.references || [];
+    ompPresets.notes_id = saved.notes_id || '';
+    return true;
+  };
+  const call = async (action, body = {}) => {
+    const res = await api('/api/studio/' + action, body);
+    if (adoptNotes((res?.state || res)?.schedule)) setTimeout(() => {      // after the caller has stored the new state
+      const at = document.activeElement?.id;
+      if (!host?.isConnected || !state) return;
+      paint(host);
+      if (at) document.getElementById(at)?.focus();
+    });
+    return res;
+  };
   const activeNiche = () => (nicheFilter === 'all' ? 'horror' : nicheFilter);
   const matchNiche = item => nicheFilter === 'all' || (item.niche || 'horror') === nicheFilter;
   const err = e => toast(e.message || String(e), true);
@@ -1390,6 +1414,7 @@
 
   window.StudioHub = {
     render(container) {
+      host = container;
       paint(container);
       refresh(container);
     },

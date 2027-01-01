@@ -499,7 +499,9 @@ class DailyLoopTests(unittest.TestCase):
                 )
                 self.assertEqual(Path(chained['files']['playbook']), pb_path)
                 self.assertFalse((root / 'live.md').exists())
-                self.assertEqual(chained['presets']['idea_seed'], '')
+                # No video has used this idea, so it is for the next one. pipeline.start_saved clears it.
+                self.assertEqual(chained['presets']['idea_seed'], 'One episode only')
+                self.assertIn('One episode only', Path(chained['files']['agent_prompt']).read_text(encoding='utf-8'))
                 self.assertEqual(chained['presets']['recurring_cast'], 'off')
                 self.assertEqual(daily_loop.load_schedule(loop_dir)['presets']['idea_seed'], 'One episode only')
             daily_loop.save_schedule({}, loop_dir)

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import uuid
 
 import creative_guidance
 import channel_metrics
@@ -173,7 +174,9 @@ DEFAULT_AUTO_PRESETS = {
     'creature_note': '',
     'impact_frames': 'off',
     'references': [],
+    'notes_id': '',
 }
+NOTE_KEYS = ('idea_seed', 'world_note', 'creature_note')     # these and the pictures belong to one video
 
 
 def _load_recurring_cast_summary(root: Path | None = None) -> dict:
@@ -251,10 +254,12 @@ def normalize_presets(raw: dict | None) -> dict:
         val = raw_voice.lower()
         out['voice'] = val if val in PRESET_CHOICES['voice'] else 'auto'
     out['direction_note'] = ' '.join(str(raw.get('direction_note', '') or '').split())[:240]
-    for key in ('idea_seed', 'world_note', 'creature_note'):
+    for key in NOTE_KEYS:
         out[key] = '\n'.join(' '.join(ln.split()) for ln in str(raw.get(key, '') or '').splitlines()).strip()[:1200]
     out['references'] = [{'file': r['file'], 'kind': r.get('kind') if r.get('kind') in ('character', 'world', 'style') else 'character', 'note': ' '.join(str(r.get('note') or '').split())[:200]}
                          for r in raw.get('references') or [] if isinstance(r, dict) and re.fullmatch(r'[a-f0-9]{16}\.(jpg|png|webp)', str(r.get('file')))][:12]
+    notes_id = str(raw.get('notes_id') or '')
+    out['notes_id'] = notes_id if re.fullmatch(r'[a-f0-9]{8}', notes_id) else ''
     return out
 
 
@@ -307,6 +312,26 @@ def save_schedule(data: dict, loop_dir: Path = DEFAULT_LOOP_DIR) -> Path:
     path = loop_dir / 'schedule.json'
     write_json(path, data)
     return path
+
+
+def drop_notes(presets: dict, used: dict) -> dict:
+    """The presets without the notes and pictures a video has already used. Anything newer stays."""
+    left = dict(presets)
+    left.update({key: '' for key in NOTE_KEYS if left[key] == used.get(key)})
+    left['references'] = [r for r in left['references'] if r['file'] not in (used.get('references') or [])]
+    return left
+
+
+def use_notes(taken: dict, loop_dir: Path = DEFAULT_LOOP_DIR) -> None:
+    """A video now holds these notes, so the next one starts without them. The new notes_id tells an open page that its copy is old."""
+    sched = load_schedule(loop_dir)
+    used = {**{key: taken.get(key, '') for key in NOTE_KEYS}, 'references': [r['file'] for r in taken.get('references') or []]}
+    left = drop_notes(sched['presets'], used)
+    if left == sched['presets']:
+        return
+    sched['presets'] = {**left, 'notes_id': uuid.uuid4().hex[:8]}
+    sched['used_notes'] = [*(sched.get('used_notes') or []), used][-5:]
+    save_schedule(sched, loop_dir)
 
 
 def _now_iso() -> str:
@@ -624,8 +649,6 @@ def prepare_daily_brief(
         configured = channel_sync.load_channels(channels_path).get('channels') or []
         active_niche = ', '.join(sorted({str(c.get('niche') or '').strip().lower() for c in configured if str(c.get('niche') or '').strip()}))
     active_presets = normalize_presets(sched_cfg.get('presets') if presets is None else presets)
-    if previous_approved and presets is None:
-        active_presets.update(idea_seed='', world_note='', creature_note='', references=[])      # notes belong to one video
     if active_presets['genre_primary'] != 'auto' or active_presets['genre_blend'] != 'none':
         parts = []
         if active_presets['genre_primary'] != 'auto':
@@ -1158,6 +1181,7 @@ def schedule_command(
         'omp_thinking': saved.get('omp_thinking', 'medium'),
         'experiment_level': experiment_profile(saved.get('experiment_level', 50))['level'],
         'presets': normalize_presets(saved.get('presets')),
+        'used_notes': saved.get('used_notes') or [],
         'schtasks_command': subprocess.list2cmdline(cmd),
         'applied': applied,
         'slash_schedule_prompt': (
