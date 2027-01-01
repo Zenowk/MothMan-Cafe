@@ -162,6 +162,7 @@ def validate(story):
         if name not in people or not set(_list(what)) <= set(WEAR):
             bad.append(f'wear {name}: use {", ".join(WEAR)}')
     import designs
+    bad += designs.crowd_flaws(story)
     for name in designs.crowd(story)['designs']:
         try:
             bad += [f'crowd design {name}: {b}' for b in designs.check(designs.load(name))]
@@ -1813,7 +1814,7 @@ def proof(slug, width=360):
         for name, box in s['faces'].items():
             s.setdefault('light', {})[name] = reading = light_kit.measure(im, box)
             if name == s['on'] or len(s['faces']) == 1:
-                whole = (words.load(slug).get('creatures') or {}).get(name, {}).get('body') in ('blob', 'serpent')      # all face, so what surrounds it is more of itself
+                whole = (creatures.full((words.load(slug).get('creatures') or {}).get(name)) or {}).get('body') in ('blob', 'serpent')      # all face, so what surrounds it is more of itself
                 flaws += [f'{name} {p}' for p in light_kit.problems(reading) if not (whole and 'melts' in p)]
             if name == s['on'] and box[1] < CAPTION < box[3]:
                 flaws.append(f'captions cover the face of {name}')
@@ -2055,6 +2056,7 @@ def _inside(source, home, width):
     shots = []
     for i, s in enumerate(film.shots):
         t = min(s['end'] - .05, s['start'] + max(.5, (s['end'] - s['start']) * .6))
+        t = slapstick.clear_of(t, s['start'], s['end'] - .05, film.blows)
         film.frame(t)
         shots.append({'t': round(t, 2), 'shot': s['shot'], 'on': s['on'], 'faces': film.faces(t)})
         scene.render.filepath = str(home / f'shot_{i:03d}.png')

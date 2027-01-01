@@ -115,6 +115,14 @@ def held(t, at):
     return t, None
 
 
+def clear_of(t, start, end, at):
+    """When to take a still instead of t, so nobody judges an ink drawing: after the blow, or just before it if the shot ends too soon."""
+    for a in at:
+        if a <= t < a + INKED + CATCH:
+            return min(end, a + INKED + CATCH) if end >= a + INKED else max(start, a - .05)
+    return t
+
+
 def in_play(t, flying, held=(), hidden=()):
     """Props an impact frame must draw: one in the air or bouncing off somebody, and whatever a person in the shot is holding."""
     air = [item for item, throws in flying.items() if any(at - THROW <= t < at + .7 for at, *_ in throws)]

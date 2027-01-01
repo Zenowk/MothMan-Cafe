@@ -320,7 +320,9 @@ def _test_concept(slug, data):
     import stage
     out, missing = [], []
     place = data.get('place') or {}
-    if place.get('kind') in stage.WORLDS and 'crowd' not in place:
+    if designs.crowd_flaws(data):
+        return designs.crowd_flaws(data)
+    if place.get('kind') in stage.WORLDS and place.get('crowd') is None:
         out.append('Say who lives in this world: add "crowd": ["design-name", ...] to `place`, or an empty list if nobody does.')
     for who, name in designs.needed(data):
         try:
@@ -338,8 +340,8 @@ def _test_concept(slug, data):
 def _test_model(slug, data):
     import designs
     bad, waiting = [], []
-    for _, name in designs.needed(data):
-        b, w = designs.state(name)
+    for who, name in designs.needed(data):
+        b, w = designs.state(name) if name else ([f'{who} has no design. Give it a `design` name, then have it drawn and built.'], [])
         bad, waiting = bad + b, waiting + w
     if waiting and not bad:
         raise NotYet(' '.join(waiting[:4]))

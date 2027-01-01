@@ -233,8 +233,8 @@ class Realm(World):
 
     def _folk(self, spots, groups=6, size=1.):
         """Blocky spectators in a few merged groups. Each group jumps on its own beat."""
-        if self.crowd:
-            self.seats = spots      # the film fills these with designed characters
+        if self.crowd is not None:
+            self.seats = spots      # the film fills these with designed characters. An empty list means nobody came
             return
         tones = [(.85, .16, .12), (.95, .62, .08), (.12, .40, .85), (.15, .6, .3), (.9, .9, .88), (.5, .2, .7), (.95, .45, .6)]
         skins = [(.86, .62, .44), (.95, .76, .58), (.45, .27, .17), (.66, .44, .30)]

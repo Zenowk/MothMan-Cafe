@@ -577,7 +577,16 @@ def needed(data):
 
 def crowd(data):
     c = (data.get('place') or {}).get('crowd') or {}
-    return {'designs': c, 'at': None} if isinstance(c, list) else {'designs': c.get('designs') or [], 'at': c.get('at')}
+    c = c if isinstance(c, dict) else {'designs': c}
+    return {'designs': c['designs'] if isinstance(c.get('designs'), list) else [], 'at': c.get('at')}      # crowd_flaws names anything else
+
+
+def crowd_flaws(data):
+    c = (data.get('place') or {}).get('crowd')
+    names = c.get('designs', []) if isinstance(c, dict) else c
+    if c is None or isinstance(names, list) and all(isinstance(n, str) for n in names):
+        return []
+    return ['place.crowd is a list of design names, such as ["design-name"], or an empty list if nobody is there.']
 
 
 def look(name, reader, sees, score, fix=''):

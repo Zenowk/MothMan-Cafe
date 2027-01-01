@@ -260,6 +260,58 @@ class LineTests(Bench):
         (home / 'proof.json').write_text(json.dumps({'source': stage.source_hash('lift-test'), 'problems': []}), encoding='utf-8')
         self.assertEqual(pipeline._test_film('lift-test', good_story()), [])
 
+    def test_the_film_test_knows_the_body_of_a_designed_creature(self):
+        from PIL import Image
+        self.write(dict(good_story(), creatures={'Bo': {'design': 'bo', 'at': [2, 0, 0]}}))
+        home = stage.OUT / 'lift-test'
+
+        def film(args, source):
+            Image.new('RGB', (90, 160), (150, 150, 150)).save(home / 'shot_000.png')      # the face and all around it are one colour
+            (home / 'shots.json').write_text(json.dumps({'audit': [], 'seconds': {}, 'shots': [{'t': 1., 'shot': 'close', 'on': 'Bo', 'faces': {'Bo': [.35, .2, .65, .35]}}]}), encoding='utf-8')
+        for base, fair in (('blob', True), ('serpent', True), ('beast', False), ('person', False)):
+            with mock.patch.object(stage, 'validate', return_value=[]), mock.patch.object(stage, 'quiet', return_value=[]), mock.patch.object(stage, 'retime'), \
+                    mock.patch.object(stage, 'blender', film), mock.patch('designs.load', return_value={'base': base}):
+                self.assertEqual([p for p in stage.proof('lift-test', 90)['problems'] if 'melts' in p] == [], fair, base)
+
+    def test_a_proof_still_waits_for_an_impact_frame_to_end(self):
+        import slapstick
+        shots = [(0., 4., 1.), (4., 5.2, 4.5), (6., 6.9, 6.5), (8., 8.6, 8.3), (10., 14., 10.1)]      # start, end, blow
+        film = mock.Mock(shots=[{'start': a, 'end': b, 'shot': 'two', 'on': 'Nora'} for a, b, _ in shots], blows=[at for _, _, at in shots])
+        film.audit.return_value, film.faces.return_value = [], {}
+        with mock.patch.object(stage, 'bpy', mock.MagicMock()), mock.patch.object(stage, 'Film', return_value=film):
+            stage._inside('x', self.root, 90)
+        times = [c.args[0] for c in film.frame.call_args_list]
+        self.assertEqual(len(times), len(shots))
+        for t, (a, b, at) in zip(times, shots):
+            self.assertTrue(a <= t < b, (t, a, b))
+            self.assertIsNone(slapstick.held(t, film.blows)[1], t)
+        self.assertAlmostEqual(times[4], 12.4)      # a still clear of the blow stays where it was
+        self.assertEqual([c.args[0] for c in film.faces.call_args_list], times)
+        self.assertGreaterEqual(slapstick.clear_of(1.5, 0., 4., [1.4]), 1.4 + slapstick.INKED + slapstick.CATCH)
+
+    def test_an_empty_crowd_leaves_the_stands_empty(self):
+        import random
+        import worlds
+        for crowd, blocks, seats in ((None, True, False), ([], False, True), (['fan'], False, True), ({'designs': []}, False, True)):
+            realm = worlds.Realm.__new__(worlds.Realm)
+            realm.crowd, realm.rng, realm.live, realm.put = crowd, random.Random(1), [], mock.Mock()
+            realm._folk([(0, 8, 1), (1, 8, 1)])
+            self.assertEqual((realm.put.called, hasattr(realm, 'seats')), (blocks, seats), crowd)
+
+    def test_a_crowd_given_as_text_is_named(self):
+        for crowd in ('a packed stadium', {'designs': 'fans'}, 12, [3]):
+            data = dict(good_story(), place={'kind': 'arena', 'crowd': crowd})
+            self.assertIn('place.crowd is a list', ' '.join(stage.validate(data)), crowd)
+            self.assertIn('place.crowd is a list', pipeline._test_concept('x', data)[0], crowd)
+        for crowd in ([], {'designs': [], 'at': []}):
+            data = dict(good_story(), place={'kind': 'arena', 'crowd': crowd})
+            self.assertNotIn('crowd', ' '.join(stage.validate(data) + pipeline._test_concept('x', data)))
+
+    def test_a_creature_without_a_design_is_named(self):
+        bad = pipeline._test_model('x', {'creatures': {'Bo': {'body': 'blob', 'at': [0, 0]}, 'Cy': 'big'}})
+        self.assertEqual([b.split(' has no design')[0] for b in bad], ['Bo', 'Cy'])
+        self.assertNotIn('None', ' '.join(bad))
+
     def test_lanes_take_turns_and_obey_a_lock(self):
         self.assertEqual(pipeline.pick_lane({'lane': 'icon'}), 'icon')
         first = pipeline.pick_lane({'genre_primary': 'comedy'})
