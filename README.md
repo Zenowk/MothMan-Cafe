@@ -43,7 +43,7 @@ Each video is one JSON story file in the private `src/productions/kit/`. The sha
 
 - **Designs:** everyone outside the cast is drawn and built for its story with `src/designs.py` (`studio.cmd src/designs.py help`).
 - **Crowds:** `"crowd": ["design-name"]` inside `place`. Indoors, say where they stand.
-- **References:** pictures you add in the Review App guide the designs and the film. `src/reference_study.py URL` studies a video.
+- **References:** pictures you add in the Review App guide the designs and the film. `src/reference_study.py URL` studies a video. `measure` and `compare CUT` put numbers beside it, as hints.
 - **Impact frames:** with `"impact_frames": "big"` or `"all"`, a hit stops on bold drawings.
 
 Three commands let you see a film early:
