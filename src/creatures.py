@@ -1,6 +1,6 @@
-"""Everyone in a story who is not in the main cast: aliens, game characters, monsters, villains and sidekicks.
+"""Everyone in a story who is not in the main cast: locals, rivals, villains, animals, monsters and sidekicks.
 
-    "creatures": {"Zib": {"design": "ticket-alien", "at": [1.6, 1, -30]}}
+    "creatures": {"Zib": {"design": "angry-chef", "at": [1.6, 1, -30]}}
 
     design  a model made for this story with `studio.cmd src/designs.py`. `designs.py help` explains how to make one. Every creature needs one
     at      [x, y, yaw], like a person in `cast`          size    height in metres, 0.5 to 6. People are 1.8. Left out, the design decides

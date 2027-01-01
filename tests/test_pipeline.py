@@ -232,6 +232,11 @@ class LineTests(Bench):
         self.assertEqual([pipeline.finish('lift-test')['stage'] for _ in range(2)], ['model', 'voice'])      # nobody to draw or build
         self.assertIn('No recording matches', pipeline.finish('lift-test')['log']['voice']['problems'][0])
 
+    def test_test_characters_never_reach_a_video(self):
+        with mock.patch.object(story, 'series', return_value={'lead': ''}), mock.patch.object(pipeline, '_asked', return_value={}):
+            for data in ({'creatures': {'Bo': {'design': 'sample-thing'}}}, {'place': {'kind': 'arena', 'crowd': ['sample-thing']}}):
+                self.assertIn('test character', pipeline._test_script('x', data)[0])
+
     def test_a_proof_belongs_to_one_version(self):
         self.write(good_story())
         home = stage.OUT / 'lift-test'

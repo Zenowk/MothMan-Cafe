@@ -1,4 +1,4 @@
-"""Character designs: every alien, game character, monster and villain is modelled for its own story, then kept for reuse.
+"""Character designs: everyone outside the cast is modelled for its own story, then kept for reuse.
 
     studio.cmd src/designs.py cast SLUG          who this story needs, and what is still missing
     studio.cmd src/designs.py new NAME --who "one sentence" [--base person]      an empty design file to fill in
@@ -416,7 +416,7 @@ def main(argv=None):
     q = sub.add_parser('look')
     q.add_argument('name'), q.add_argument('--reader', required=True), q.add_argument('--sees', required=True)
     q.add_argument('--score', type=int, required=True, choices=range(1, 6)), q.add_argument('--fix', default='')
-    sub.add_parser('list'), sub.add_parser('help')
+    sub.add_parser('list', help='finished characters a story may reuse. Names starting with sample- are tests and stay out'), sub.add_parser('help')
     a = p.parse_args(argv)
     try:
         if a.cmd == 'help':
@@ -424,6 +424,8 @@ def main(argv=None):
             print(GUIDE.replace('LEAST', str(LEAST)).replace('KINDS', str(KINDS)).replace('       HAIR', '       ' + ', '.join(sculpt.HAIR)).replace('MATERIALS', ', '.join(sculpt.SURFACES)).replace('PATTERNS', ', '.join(sculpt.PATTERNS)))
         elif a.cmd == 'list':
             for f in sorted(folder().glob('*.json')) if folder().is_dir() else []:
+                if f.stem.startswith('sample-'):
+                    continue
                 d = load(f.stem)
                 bad, waiting = state(f.stem)
                 print(f"{f.stem}  {'ready' if not bad and not waiting else 'unfinished'}  {d.get('base', 'person')}, {d.get('size', 1.8)} m: {d.get('who', '')}")

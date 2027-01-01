@@ -56,7 +56,7 @@ BRIEFS = {
         'whether it was ever confusing, and whether the ending obeys the story\'s own rule.\n'
         '3. `studio.cmd src/story.py verdict {slug}` names the weakest ten seconds. Rewrite that part only. Fix any hole both readers found, even when the scores pass.'),
     'concept': (
-        'Everyone outside the main cast gets a reference sheet before anyone models them. The story decides who they are: aliens in space, that game\'s own people in a game.\n'
+        'Everyone outside the main cast gets a reference sheet before anyone models them. The story decides who they are and they belong to its world: whoever would live, work or fight there. Never default to a kind of character from an earlier video or from these examples.\n'
         'You need an image tool. Astra (codex/gpt-6.3-astra) has one. Without it, `studio.cmd src/designs.py concept NAME --run` sends the work to Astra through Codex.\n\n'
         '1. Read {file}. `studio.cmd src/designs.py cast {slug}` lists who is missing. `studio.cmd src/designs.py list` shows finished ones. Reuse one only if it is the same character.\n'
         '2. Decide who lives in this world. For an anime or game place, set `place.kind` and add two or three locals as `"crowd": ["design-name", ...]` inside `place`. Use an empty list only if the joke is that nobody is there.\n'
@@ -294,6 +294,10 @@ def _test_script(slug, data):
     plain = [n for n, c in (data.get('creatures') or {}).items() if not isinstance(c, dict) or not c.get('design')]
     if plain:
         return [f'Give {", ".join(plain)} a `design` name, such as "{re.sub(r"[^a-z0-9]+", "-", plain[0].lower()).strip("-")}". An artist draws it next.']
+    import designs
+    tests = [name for _, name in designs.needed(data) if str(name).startswith('sample-')]
+    if tests:
+        return [f'{", ".join(tests)} is a test character. Name a new design that belongs to this world.']
     result = story.verdict(slug)
     if result['state'] == 'unread':
         raise NotYet(result['problems'][0])

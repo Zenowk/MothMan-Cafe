@@ -31,7 +31,8 @@ MAKER, READER = 'claude-opus-5-6', 'claude-sonnet-5-6'
 GUARDED = ('src/loop.py', 'tests/test_loop.py', '.gitignore')      # a session cannot change what judges it
 SEALED = ('ready-to-publish', 'studio/Roblox Studio/.obsidian')
 AWAY = ('usage limit', 'rate limit', 'limit reached', 'overloaded', 'log in', 'login', 'authentication', 'credit', 'hit your limit')
-RULES = """- Do this one task only. Leave other faults alone and name them under `found`.
+RULES = """- Improve the kit for every character and world. Anything named sample- is only a test subject: never tune the kit to suit it, and try a change on at least two unlike cases.
+- Do this one task only. Leave other faults alone and name them under `found`.
 - Read AGENTS.md, but skip its start and finish steps, the script does those. Run Python only as `./studio.sh src/FILE.py ...` and the tests as `./studio.sh test`.
 - Add or update a test for what you change. Never weaken or delete a test to get past it.
 - Do not commit, push, sync, approve, publish, start a video or edit src/loop.py, tests/test_loop.py, .gitignore or work/loop/. The script does the saving.
@@ -221,6 +222,7 @@ ROADMAP SO FAR
 
 Read work/loop/progress.md, the newest study notes and the parts of the pipeline they name. Find the largest gaps between our videos and the references in story, animation, models, faces, light, camera and sound.
 Suggest at most four tasks, each small enough for one session of under an hour, biggest gain for the viewer first. Each needs a result a stranger can check.
+Spread the tasks over different areas. At most one may be about the same area as the last three finished tasks, and none may be about perfecting one test character.
 Repair a stuck task's cause before you build on it. Do not repeat a finished task or invent tidying work. An empty list is the right answer when nothing worth doing is left."""
 
 
