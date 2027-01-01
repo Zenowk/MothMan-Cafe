@@ -55,10 +55,7 @@ def blender_slot(max_workers: int | None = None, lock_dir: Path | None = None, p
             lock_path = directory / f'blender-slot-{slot}.lock'
             fh = open(lock_path, 'a+b')
             try:
-                fh.seek(0, os.SEEK_END)
-                if fh.tell() == 0:
-                    fh.write(b' ')
-                    fh.flush()
+                # Never write here: Windows refuses a write to a byte another render has locked, and an empty file locks just as well.
                 if _lock_nonblocking(fh):
                     try:
                         yield slot

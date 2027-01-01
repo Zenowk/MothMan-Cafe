@@ -496,6 +496,23 @@ class ReviewStudioTests(unittest.TestCase):
                 self.assertNotIn('--provider', calls[2][0])
                 self.assertNotIn('--model', calls[2][0])
 
+    def test_a_note_saved_while_the_next_run_starts_is_kept(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            review_studio.set_auto_chain(True, runner='omp', loop_dir=root)
+
+            def start(*args, **kwargs):      # the creator saves a note while the agent is starting
+                review_studio.set_auto_presets({'idea_seed': 'A late note'}, loop_dir=root)
+                return {'pid': 1}
+            with mock.patch.object(review_studio, '_omp_status', return_value={'running': False}), \
+                    mock.patch.object(review_studio.daily_loop, 'prepare_daily_brief', return_value={'files': {'agent_prompt': root / 'prompt.md'}}), \
+                    mock.patch.object(review_studio, 'start_omp', start):
+                self.assertTrue(review_studio.maybe_auto_start_next(loop_dir=root)['triggered'])
+            saved = review_studio.daily_loop.load_schedule(root)
+            self.assertEqual(saved['presets']['idea_seed'], 'A late note')
+            self.assertEqual(saved['last_run_status'], 'auto_chained')
+            self.assertTrue(saved['last_run_at'])
+
     def test_old_team_gets_artist_and_builder_models(self):
         artist, builder = 'codex/gpt-6.3-astra', 'claudeAgent/claude-opus-5-6'
         lead = 'claudeAgent/claude-sonnet-5-6'

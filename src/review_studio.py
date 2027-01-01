@@ -563,6 +563,7 @@ def maybe_auto_start_next(
         activity_path=activity_path,
         popen=popen,
     )
+    sched = daily_loop.load_schedule(loop_dir)      # the creator may have saved a note while the agent was starting
     sched['last_run_at'] = _now_iso()
     sched['last_run_status'] = 'auto_chained'
     daily_loop.save_schedule(sched, loop_dir)

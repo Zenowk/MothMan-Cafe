@@ -78,6 +78,17 @@ class PipelineUpgradeTests(unittest.TestCase):
             self.assertTrue(third_acquired.is_set(), 'Third waiter should acquire after release')
             self.assertLessEqual(peak, 2)
 
+    def test_a_slot_locked_while_its_file_is_still_empty_is_only_busy(self):
+        """Two renders starting together: one locks the new file before the other has looked at it."""
+        with TemporaryDirectory() as tmp:
+            with open(Path(tmp) / 'blender-slot-0.lock', 'a+b') as other:
+                self.assertTrue(eevee_render._lock_nonblocking(other))
+                try:
+                    with eevee_render.blender_slot(max_workers=2, lock_dir=Path(tmp), poll_interval=0.05) as slot:
+                        self.assertEqual(slot, 1)
+                finally:
+                    eevee_render._unlock(other)
+
     def test_render_frame_sequence_resume_and_targeted_range(self):
         with TemporaryDirectory() as tmp:
             frames_dir = Path(tmp) / 'frames'

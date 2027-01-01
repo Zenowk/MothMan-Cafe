@@ -448,16 +448,30 @@ class BodyTests(unittest.TestCase):
                 leg, shin, foot = (ob.reach()[0] - hip.spot() for ob in made if ob.parent is hip)
                 self.assertTrue(leg[2] > shin[2] > foot[2], base)
                 plain = [ob for ob in self.meshes(body, 'Box') if ob.parent is hip]
-                if base == 'crawler':      # the plain shin leans out, so turn it before looking for its end
-                    low, half = plain[1], .54
+                if base == 'crawler':      # the plain shin leans out, so the foot has to lie on its line
+                    low, half = plain[1], max(v[2] for v in plain[1].data.verts)
                     a, side = low.rotation_euler[1], np.sign(hip.location[0])
-                    middle, end = low.location, low.location - half * np.array((np.sin(a), 0, np.cos(a)))
-                    self.assertLess(np.linalg.norm(shin - middle), .02)
-                    self.assertLess(np.linalg.norm(foot - end), .02)
+                    down = -np.array((np.sin(a), 0, np.cos(a)))
+                    along = float(np.dot(foot - low.location, down))
+                    self.assertLess(np.linalg.norm(shin - low.location), .02)
+                    self.assertLess(np.linalg.norm(foot - (low.location + along * down)), .02)
+                    self.assertTrue(half * .5 < along < half)
                     self.assertGreater(foot[0] * side, shin[0] * side)
                     self.assertAlmostEqual((hip.location[2] + foot[2]) / STUD, .4, delta=.05)      # what the guide says
                 else:
                     self.assertAlmostEqual((hip.location[2] + foot[2]) / STUD, .2, delta=.05)
+
+    def test_every_plain_leg_stands_on_the_floor(self):
+        for base in ('brute', 'beast', 'crawler'):
+            body = self.build(base)
+            for hip, *_ in body.legs:
+                lows = []
+                for ob in self.meshes(body):
+                    if ob.parent is hip:
+                        turn = ob.rotation_euler
+                        a = turn[1] if isinstance(turn, tuple) else turn.y
+                        lows += [hip.spot()[2] + ob.location[2] - v[0] * np.sin(a) + v[2] * np.cos(a) for v in ob.data.verts]
+                self.assertAlmostEqual(min(lows), 0, delta=.02, msg=base)
 
     def test_a_jaw_opens_around_its_hinge_on_every_base(self):
         bill = {'on': 'head', 'kind': 'box', 'size': [1, 1, .2], 'at': [0, -1.4, -.4], 'jaw': 30, 'hinge': [0, -.8, -.3]}

@@ -98,7 +98,7 @@ The eyes and mouth stay where they are unless "face" has "at" [x,y,z] to move th
              Head x +-0.85, y -1.7 to 0.45, z -0.6 to 0.5, eyes y -1.7
     floater  head and torso are one ball of radius 1.85, eyes y -1.8. Tendrils count as tail
     crawler  torso is the belly ball, radius 1.8 at y 0.5. Head x +-1.2, y and z +-1, eyes y -1. Leg, shin and foot sit along each leg, +x outward
-             The foot origin is the end of the plain leg, 0.4 above the floor, so build a foot down to z -0.4
+             The plain leg reaches the floor. The foot origin is on it, 0.4 above the floor, so build a foot down to z -0.4
     blob     torso x +-2.75, y +-2.5, z -1.6 to 3.1. The head's origin is 1.15 above the torso's. From there eyes y -2.2 z 0.5, mouth y -2.6 z -0.4
 
 BUILD FROM THE REFERENCE SHEET. Every design has a folder beside its file with sheet.png, drawn by an artist. Open it first and keep it open.

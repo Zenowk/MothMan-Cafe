@@ -640,7 +640,7 @@ def cover(body, design):
     limbs['shin'] = [(h, (0, 0, -high * .68), 1 if h.location.x > 0 else -1) for h, high, _ in body.legs]
     where['hips'] = (body.arm, (0, .14, .33)) if body.kind == 'serpent' else where['torso']      # a serpent's hips are the coils on the floor
     if body.kind == 'crawler':      # its legs reach out sideways from the hip, so each part has its own middle
-        for part, out, up in (('leg', .24, .20), ('shin', .60, -.18), ('foot', .76, -.70)):
+        for part, out, up in (('leg', .24, .20), ('shin', .617, -.235), ('foot', .76, -.70)):
             limbs[part] = [(h, (side * out, 0, up), side) for h, _, side in limbs['leg']]
     gone = {joint for key, one in (('head', where['head']), ('torso', where['torso'])) if key in hide for joint in [one[0]]} | {j for key, part in (('arms', 'arm'), ('arms', 'forearm'), ('legs', 'leg')) if key in hide for j, *_ in limbs[part]}
     if body.kind == 'serpent' and 'torso' in hide:      # every ring of the neck, and the coils it stands on

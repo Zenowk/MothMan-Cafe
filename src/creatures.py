@@ -502,8 +502,8 @@ class Body(Face):
             hip.rotation_euler.z = radians(-s * (50 - 34 * k))
             up = self.box((0, -.055, -.05), (.62, .055, .06), self.dark, hip, .03)
             up.location, up.rotation_euler = (s * .24, 0, .20), (0, radians(-s * 42), 0)
-            low = self.box((-.045, -.045, -1.02), (.045, .045, .06), self.skin, hip, .02)
-            low.location, low.rotation_euler = (s * .60, 0, -.18), (0, radians(-s * 17), 0)
+            low = self.box((-.045, -.045, -1.135), (.045, .045, .06), self.skin, hip, .02)      # long enough to reach the floor
+            low.location, low.rotation_euler = (s * .617, 0, -.235), (0, radians(-s * 17), 0)
             self.legs.append((hip, 0., (.25 if (k + (s > 0)) % 2 else .75)))
         self.ball((0, .46, 1.02), (.56, .66, .50), self.skin, self.body, n=24)
         self.ball((0, .62, 1.22), (.34, .36, .33), self.accent, self.body)
