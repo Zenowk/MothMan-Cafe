@@ -40,12 +40,14 @@ export function createSampler({ scene, camera, mod, ctx }) {
     }
     scene.traverse(o => {
       if (o.isLight) {
+        let lit = true;
+        for (let a = o; a; a = a.parent) if (!a.visible) lit = false;
         if (o.isAmbientLight || o.isHemisphereLight) {
+          if (!lit) return;
           o.color.toArray().forEach((v,i)=>frame.fill[i]+=v*o.intensity);
           return;
         }
-        let lit = true;
-        for (let a = o; a; a = a.parent) if (!a.visible) lit = false;
+        o.target?.updateWorldMatrix(true, false);
         frame.lights.push({id:o.uuid, type:o.type, visible:lit, rgb:o.color.toArray(), power:o.intensity,
           position:o.matrixWorld.elements.slice(12,15), target:o.target?.matrixWorld.elements.slice(12,15),
           angle:o.angle, penumbra:o.penumbra, shadow:o.castShadow});

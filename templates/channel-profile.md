@@ -14,8 +14,8 @@ Copy this file locally to `studio/Roblox Studio/Channel-Profile.md` (and keep st
 
 ## Core Niche & Pillars
 
-- **Primary niche:** `<e.g., 60-75s 3D rule-horror storytelling ("In this town, ...")>`
-- **Secondary pillar / expansion:** `<e.g., PS1 low-poly analog horror tapes, regional folklore>`
+- **Primary niche:** `<one sentence: what every video is>`
+- **Secondary pillar / expansion:** `<optional second kind of video>`
 - **Visual identity:** `<Avatar logo colors, thumbnail badge style, 3D rendering styles>`
 
 ## Recent Baseline Performance
@@ -29,20 +29,13 @@ Copy this file locally to `studio/Roblox Studio/Channel-Profile.md` (and keep st
 ## Recurring Hooks & CTAs That Fit
 
 1. `<Opening hook pattern>`
-2. `<Rule-based comment CTA>`
+2. `<Comment question>`
 
-## Semantic ID Lane & Warm-Up Checklist
+## Results (`src/channel_metrics.py`)
 
-- **One-second channel format:** `<e.g., 65-90s first-person 3D horror stories starting with one town rule>`
-- **Primary monetization lane:** `<TikTok 61s+ Creator Rewards + 8-10 min 16:9 YouTube Long-Form anthologies>`
-- [ ] Account warmed up naturally for 2-3 days in target niche before first upload (new channels only).
-- [ ] Every upload stays inside the same Semantic ID lane (no random off-niche posts).
-
-## Median / 3x-Hit / Streak Tracker (`src/channel_metrics.py`)
-
-Run `studio.cmd src/channel_metrics.py report` before pitching new episodes:
-- **TikTok median ("Normal"):** `0` | **3x+ Hit threshold:** `0` | **Active streak format:** `<none>`
-- **YouTube median ("Normal"):** `0` | **3x+ Hit threshold:** `0` | **Switch check (<20-30 posts w/ 0 hits?):** `<ok>`
+- **Start date:** `since` in `work/channel-profile.json`. Earlier posts do not count as evidence.
+- **Posts so far:** `0`. Under ten, it is too early to call anything a pattern.
+- **What a stranger recognizes in one second:** `<the look and the kind of joke>`
 
 ## Cross-Platform & YPP Audit Checklist
 

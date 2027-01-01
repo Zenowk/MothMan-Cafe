@@ -97,7 +97,7 @@ def check_prose(ep) -> dict:
 def check_script(ep):
     ep.validate_script()
     recs = getattr(ep, 'recordings', None) or {}
-    cues_covered = bool(ep.script) and all(start in recs for start, _ in ep.script)
+    cues_covered = bool(ep.script) and all(recs.get(i) for i in range(len(ep.script)))
     if ep.voice in PROFILES:
         tok_voice = ep.voice
     elif ep.voice == 'auto' or cues_covered:
@@ -247,6 +247,12 @@ if __name__ == '__main__':
             total, longest = check_audio(ep, labels)
     except (ValueError, OSError, sf.LibsndfileError) as error:
         parser.error(str(error))
+    if ep.impact_cues:
+        from vfx import cue_warnings, parse_cues
+        cues = parse_cues(ep.impact_cues, ep.duration)
+        print(f'IMPACT: {len(cues)} cue(s) at ' + ', '.join(f'{c.time:.2f}s' for c in cues))
+        for note in cue_warnings(cues):
+            print(f'IMPACT NOTE: {note}')
     print(f'PASS {ep.id}: {ep.voice}, {count} words, {count*60/ep.duration:.0f} WPM, '
           f'{len(labels)} captions' + (f', timing and 3 WAVs, gaps between lines: '
                                      f'{total:.2f}s total, {longest:.2f}s longest' if args.audio else ''))

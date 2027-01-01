@@ -273,7 +273,7 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_pitch_and_voice_are_distinct_typed_changes(self):
         with studio() as ep:
-            app.handle_upsert_pitch({'id':'a','title':'Old','hook':'In this town, listen.'})
+            app.handle_upsert_pitch({'id':'a','title':'Old','hook':'Listen to this.'})
             c=Conversation(skill='pitch-revision',pitch='a')
             preview=c.prepare(request='Rename the idea.')
             turn=c.accept_reply({'proposals':[proposal('pitch','title','New')]},preview)
@@ -450,7 +450,7 @@ class WorkspaceTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'Rule 8'):
                         c.accept_reply(bad)
 
-            app.handle_upsert_pitch({'id': 'r8', 'title': 'Old', 'hook': 'In this town, listen.'})
+            app.handle_upsert_pitch({'id': 'r8', 'title': 'Old', 'hook': 'Listen to this.'})
             pc = Conversation(skill='pitch-revision', pitch='r8')
             pc.prepare(request='Sharpen title.')
             for ch in bad_chars:
@@ -472,10 +472,10 @@ class WorkspaceTests(unittest.TestCase):
         with studio() as ep:
             for ch in ('\u2014', '\u2013', '\u201c', '\u201d', '\u2018', '\u2019'):
                 with self.subTest(ch=repr(ch)):
-                    bad_ep = replace(ep, script=[(0.0, f'In this town, stop{ch}now.')])
+                    bad_ep = replace(ep, script=[(0.0, f'Look up, stop{ch}now.')])
                     with self.assertRaisesRegex(ValueError, 'Rule 8'):
                         check.check_script(bad_ep)
-            clean_ep = replace(ep, script=[(0.0, "In this town, don't blink.")])
+            clean_ep = replace(ep, script=[(0.0, "Look up, don't blink.")])
             labels, count = check.check_script(clean_ep)
             self.assertGreater(count, 0)
             self.assertTrue(labels)
@@ -516,8 +516,8 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_bundled_studio_skills_and_frontmatter_parsing(self):
         expected = {
-            'media-researcher': ('brainstorm', 'beat state ledger'),
-            'channel-growth': ('brainstorm', 'Semantic ID'),
+            'media-researcher': ('brainstorm', 'never a plot'),
+            'channel-growth': ('brainstorm', 'too early to tell'),
             'directing-craft': ('dailies', 'Anti-Wallpaper Staging'),
             'video-critic': ('dailies', 'One-Shot Scope'),
             'upload-package': ('dailies', 'upload-package.json'),

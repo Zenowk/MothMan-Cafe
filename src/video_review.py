@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -11,6 +12,7 @@ import sys
 import imageio_ffmpeg
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+import lighting
 
 ROOT = Path(__file__).resolve().parent.parent
 FONT_PATH = ROOT / 'assets' / 'font' / 'Montserrat.ttf'
@@ -128,13 +130,13 @@ def analyze_audio(ffmpeg_exe: str, video_path: Path, has_audio: bool, duration_s
 
 def _extract_timeline_frames(ffmpeg_exe: str, video_path: Path, frames_dir: Path, fps: float, scale_w: int) -> list[Path]:
     frames_dir.mkdir(parents=True, exist_ok=True)
-    for old in frames_dir.glob('*.png'):
+    for old in frames_dir.glob('f_*.png'):
         old.unlink()
     subprocess.run(
         [
             ffmpeg_exe, '-hide_banner', '-loglevel', 'error', '-y',
             '-i', str(video_path),
-            '-vf', f'fps={fps},scale={scale_w}:-2',
+            '-vf', f'fps={fps}:round=up,scale={scale_w}:-2',
             str(frames_dir / 'f_%04d.png'),
         ],
         check=True,
@@ -235,12 +237,41 @@ def _capture_full_still(ffmpeg_exe: str, video_path: Path, t_sec: float, out_pat
     return str(out_path) if out_path.is_file() else None
 
 
+def _review_key(video_path, fps, inspect_times, ffmpeg):
+    # A retake can replace the same filename and preserve its duration and timestamps.
+    digest = hashlib.sha256()
+    for path in (video_path, Path(__file__), Path(lighting.__file__)):
+        with path.open('rb') as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(block)
+    digest.update(repr((str(video_path.resolve()), float(fps), inspect_times or [],
+                        ffmpeg, Path(ffmpeg).stat().st_mtime_ns if Path(ffmpeg).is_file() else None)).encode())
+    return digest.hexdigest()
+
+
+def _cached_review(folder, key):
+    try:
+        report = json.loads((folder / 'report.json').read_text(encoding='utf-8'))
+        if report['review_key'] != key or Path(report['out_dir']).resolve() != folder.resolve():
+            return None
+        files = [*report['sheets'], *report['key_stills'].values(), report['lighting_sheet']]
+        count = report['visual_summary']['samples']
+        if count < 1 or not report['sheets'] or 'frame1_0.0s' not in report['key_stills']:
+            return None
+        files.extend(folder / 'frames' / f'f_{i:04d}.png' for i in range(1, count + 1))
+        if all(Path(p).is_file() and Path(p).stat().st_size for p in files):
+            return report
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def review_video(
     video_path: Path,
     *,
     out_dir: Path | None = None,
     fps: float = 1.0,
     inspect_times: list[float] | None = None,
+    refresh: bool = False,
 ) -> dict:
     if not video_path.is_file():
         raise FileNotFoundError(f'Video not found: {video_path}')
@@ -250,6 +281,14 @@ def review_video(
         safe_slug = f'{video_path.parent.name}_{video_path.stem}'.replace(' ', '_')
         out_dir = ROOT / 'work' / 'video-review' / safe_slug
     out_dir.mkdir(parents=True, exist_ok=True)
+    key = _review_key(video_path, fps, inspect_times, ffmpeg_exe)
+    if not refresh:
+        cached = _cached_review(out_dir, key)
+        if cached:
+            return cached
+    # An interrupted rebuild must never validate an older report against partial new sheets.
+    report_path = out_dir / 'report.json'
+    report_path.unlink(missing_ok=True)
 
     meta = probe_video(ffmpeg_exe, video_path)
     aud = analyze_audio(ffmpeg_exe, video_path, meta['audio_stream'] is not None, meta['duration_sec'])
@@ -258,6 +297,15 @@ def review_video(
     frame_paths = _extract_timeline_frames(ffmpeg_exe, video_path, out_dir / 'frames', fps, scale_w)
     records = _analyze_frame_metrics(frame_paths, fps)
     sheets = _build_sheets(records, out_dir, meta['aspect'])
+    if not records:
+        raise ValueError('No timeline frames decoded')
+    picks = np.linspace(0, len(records)-1, min(12, len(records)), dtype=int)
+    proof = []
+    for i in picks:
+        with Image.open(records[i]['path']) as im:
+            proof.append((records[i]['t'], im.convert('RGB')))
+    light_path = out_dir / 'lighting.jpg'
+    lighting.light_sheet(proof, meta['aspect']).save(light_path, quality=94)
 
     # Aggregate visual findings
     too_dark = [r['t'] for r in records if 'too_dark' in r['flags']]
@@ -310,6 +358,8 @@ def review_video(
             key_stills[name] = saved
 
     report = {
+        'review_key': key,
+        'lighting_sheet': str(light_path),
         'video': str(video_path),
         'out_dir': str(out_dir),
         'media': meta,
@@ -326,7 +376,7 @@ def review_video(
         'sheets': sheets,
         'key_stills': key_stills,
     }
-    (out_dir / 'report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    report_path.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     return report
 
 
@@ -351,6 +401,7 @@ def _print_summary(report: dict) -> None:
         f"void_suspects={v['void_suspect_timestamps'] or 'none'} | "
         f"frozen_runs={v['frozen_runs'] or 'none'}"
     )
+    print('Lighting:', report['lighting_sheet'])
     print('Sheets  :')
     for s in report['sheets']:
         print(f'  {s}')
@@ -365,6 +416,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('video', type=Path, help='Path to MP4/MOV video to review')
     parser.add_argument('--out-dir', type=Path, default=None, help='Output directory (default work/video-review/<slug>)')
     parser.add_argument('--fps', type=float, default=1.0, help='Contact sheet sample rate in fps (default 1.0)')
+    parser.add_argument('--refresh', action='store_true', help='Rebuild even if video and review settings are unchanged')
     parser.add_argument('--inspect-times', nargs='*', type=float, default=[], help='Extra timestamps (seconds) to extract full-res')
     parser.add_argument('--json', action='store_true', dest='as_json', help='Print raw JSON report')
     return parser
@@ -379,6 +431,7 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=args.out_dir,
             fps=args.fps,
             inspect_times=args.inspect_times,
+            refresh=args.refresh,
         )
     except Exception as exc:
         print(f'ERROR: {exc}', file=sys.stderr)

@@ -36,7 +36,7 @@ Fluid motion comes from real animation clips, not from writing joint offsets per
 2. **Drive the camera from Luau, not from `screen_capture` arguments:** set `CameraType = Scriptable`, `CFrame` and `FieldOfView` in the frame function, then `task.wait()` twice before capturing. `SurfaceGui` faces only update after a rendered frame, and `screen_capture`'s camera arguments cannot set FOV.
 3. **Portrait framing:** `FieldOfView` is vertical, so a `9:16` crop only covers `0.56x` the horizontal span. Medium shots need `FOV 56-66` at `3.5-6` studs; check every shot with a stills contact sheet before a full capture.
 4. **Known traps:** `SurfaceGui` faces behind `Glass`-material parts do not render, so use `SmoothPlastic` with `Transparency 0.7` for door glass. Light faces from the camera side; a character lit only from behind renders as a black silhouette. Delete probe models before shooting.
-5. **Lighting:** `Technology = Future`, warm practical lamp plus cool moon or porch rim, `Atmosphere` haze, `EditQualityLevel = Level21` during capture.
+5. **Lighting:** `Technology = Future`, warm practical lamp plus cool rim, `Atmosphere` haze, `EditQualityLevel = Level21` during capture.
 
 ## 4. Rigging, sanitation, and generators
 

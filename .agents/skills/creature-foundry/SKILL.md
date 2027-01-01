@@ -20,7 +20,7 @@ Read this before writing any Blender `bpy` creature script or running `blender-m
 
 1. **Kill the Cute Schema (hard proportion bans):**
    - Never use round spherical heads, baby/Funko head-to-body ratios, oversized glossy round eyes (`eye_width > 18%` of head width), cute button noses, symmetrical bunny-ear antennae, or fluffy teddy-bear neck collars.
-   - **Never patch a cute head with gore.** Adding teeth, cracks, or blood to a round doll skull still reads like a Spirit Halloween plushie (`Last-Roll-Call` moth regression). Fix the underlying bone structure first.
+   - **Never patch a cute head with gore.** Adding teeth, cracks, or blood to a round doll skull still reads like a plushie. Fix the underlying bone structure first.
 2. **Uncanny / Predatory Silhouette:**
    - Push wrong-human or predatory proportions: elongated, narrow, or asymmetrical cranium (`height > 1.4x width`), gaunt sunken cheekbones, disproportionately long or extra-jointed limbs, hunched asymmetrical clavicles, and sharp jagged silhouette breakups.
    - Prefer **faceless, occluded, recessed, or tiny pinhole eyes** deep inside dark sockets over big glossy cartoon eyeballs.
@@ -32,7 +32,7 @@ Read this before writing any Blender `bpy` creature script or running `blender-m
 4. **Grounded Horror Shaders (zero uniform plastic):**
    - Combine `ShaderNodeAmbientOcclusion` (darkening crevices, eye sockets, and jaw hinges) into `Base Color` / crevice masks.
    - Drive **spatially varied `Roughness`**: `0.22-0.35` on wet mucous, corneal film, or chitin vs `0.78-0.92` on dry bone, ash, or matted fibers. Never leave uniform `0.45-0.55` plastic roughness across an entire creature.
-   - Add multi-scale `Bump`/normal detail and subtle `Subsurface` on translucent skin, wings, or lure sacs.
+   - Add multi-scale `Bump`/normal detail and subtle `Subsurface` on translucent skin or wings.
    - Apply **Life in the Eyes** (off-white sclera, wet clearcoat, single upper catchlight, upper-lid shadow), **Backlit SSS** (thin wings/ears/membranes glow warm while bones/veins stay dark), and **Blender Rigid Body + `cell_fracture`** for physical destruction beats; see [../directing-craft/references/lookdev-realism-20.md](../directing-craft/references/lookdev-realism-20.md).
 5. **Mandatory 3-Pass Sculpt + Fresh-Context "Toy vs. Terror" Gate (before rigging or animating):**
    - **Pass 1 (Silhouette & proportions):** Block out the bare untextured mass and render a 3-angle turnaround (`front`, `3/4`, and `dim sodium/rim-lit`).
@@ -62,7 +62,7 @@ Lock the scary silhouette in 2D in 15 seconds before spending minutes building 3
 
 ### Tier 2: Native Blender 5.x (primary pipeline: headless `bpy` or optional `blender-mcp`)
 
-This is the default creation tier for grounded horror, kaiju, Black-Eyed Kids, domestic horror, and PS1/analog shorts:
+This is the default creation tier for creatures:
 
 1. Check readiness (when using interactive `blender-mcp`) via:
    ```bat
@@ -71,7 +71,7 @@ This is the default creation tier for grounded horror, kaiju, Black-Eyed Kids, d
    Use `--print-config` (or opt-in `--write-omp` / `--write-antigravity`) to wire the MCP entry, then click **Connect to MCP server** inside Blender's addon panel.
 2. Follow **Section 2 (Anti-Plushie / Uncanny Anatomy)** and **Recipe F** in [references/prompt-recipes.md](references/prompt-recipes.md) to build grounded geometry with `Skin`, `Metaball`, `Subsurf`, `Displace`, and AO/roughness-varied shaders.
 3. Build a clean non-humanoid `Armature` (root, spine, neck, head, jaw, shoulder/limb chains, wing/tail bones as needed), test weight deformation at extremes, and export `.glb` for Three.js (`loadGLB`) when needed or keep native `.blend` for EEVEE/Cycles.
-4. Keep concurrent Blender processes capped at **2 max (1 for heavy EEVEE/MPFB scenes)** per `AGENTS.md` Rule 13.
+4. Keep concurrent Blender processes capped at **2 max (1 for heavy EEVEE/MPFB scenes)** per `AGENTS.md`.
 
 ### Tier 3: Opt-in Roblox Studio Native Generators (only when `roblox-studio-engine` is enabled)
 

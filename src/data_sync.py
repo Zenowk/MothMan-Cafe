@@ -5,6 +5,9 @@ the studio reads them. Videos, renders, caches and tools are never added.
 
   studio.cmd src/data_sync.py init <private repo url>   once per machine
   studio.cmd src/data_sync.py sync                      commit, merge and push
+  studio.cmd src/data_sync.py sync --allow-deletes      the same, when many files were removed on purpose
+
+Other people share this repo. A sync that would delete many of their files stops and asks first.
 """
 import os
 import subprocess
@@ -13,8 +16,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GIT_DIR = ROOT / '.data-git'
+MAX_DELETES = 25
 PATHS = (
     'src/productions',
+    'work/cast/cast_voices.json',
     'studio/Roblox Studio',
     'work/voice-cache',
     'work/audio/*/captions.json',
@@ -70,7 +75,7 @@ def unmerged():
     return git('diff', '--name-only', '--diff-filter=U', quiet=True).stdout.splitlines()
 
 
-def sync():
+def sync(allow_deletes=False):
     if not GIT_DIR.exists():
         raise SystemExit('Run: studio.cmd src/data_sync.py init <private repo url>')
     marked = [name for name in unmerged()
@@ -78,6 +83,10 @@ def sync():
     if marked:
         raise SystemExit('Resolve the conflict markers, then sync again:\n  ' + '\n  '.join(marked))
 
+    gone = git('ls-files', '--deleted', quiet=True).stdout.splitlines()
+    if len(gone) > MAX_DELETES and not allow_deletes:
+        raise SystemExit(f'Stopped. This would delete {len(gone)} shared files for everyone who uses the private repo.\n'
+                         'Nothing was committed or pushed. If the creator has agreed to that, run sync --allow-deletes.')
     git('add', '-u')
     for path in PATHS:
         if next(ROOT.glob(path), None) is not None:
@@ -100,5 +109,7 @@ if __name__ == '__main__':
             init(url)
         case ['sync']:
             sync()
+        case ['sync', '--allow-deletes']:
+            sync(allow_deletes=True)
         case _:
             raise SystemExit(__doc__)

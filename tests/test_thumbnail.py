@@ -34,7 +34,7 @@ class ThumbnailTests(unittest.TestCase):
                     image_path=src_v,
                     style=style,
                     title='COUNT THE LIGHTS',
-                    badge='TAPE 01' if style == 'analog' else '',
+                    badge='REC' if style == 'analog' else '',
                     compare=True,
                     out_path=out,
                 )

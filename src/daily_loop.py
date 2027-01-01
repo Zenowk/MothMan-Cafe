@@ -19,6 +19,7 @@ import motion_qa
 import review_skills
 from review_store import read_json, write_json
 import stories
+import story
 import video_review
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,7 +33,7 @@ POSTMORTEM_START = '<!-- POSTMORTEM_START -->'
 POSTMORTEM_END = '<!-- POSTMORTEM_END -->'
 MAX_AUTO_RETAKES = 2
 MAX_RENDER_POLISH_PASSES = 3
-PIPELINE_STAGES = ('research', 'idea_pick', 'scripts_top3', 'prose_doctor', 'script_95', 'winner_81', 'audio', 'model', 'motion', 'render', 'release')
+PIPELINE_STAGES = ('research', 'idea_pick', 'scripts_top3', 'prose_doctor', 'script_95', 'winner_81', 'audio', 'model', 'motion', 'scene_gate', 'render', 'release')
 TIER_MODEL_DEFAULTS = {
     'lightweight': {'model': 'fast/lightweight model (selected provider)', 'thinking': 'low'},
     'balanced': {'model': 'selected model', 'thinking': 'medium'},
@@ -127,6 +128,7 @@ def update_pipeline_stage(
     return st
 
 PRESET_CHOICES = {
+    'lane': ('auto', *story.LANES),
     'genre_primary': ('auto', 'horror', 'comedy', 'sci-fi', 'mystery', 'thriller', 'anime', 'litrpg', 'wuxia', 'true-story'),
     'genre_blend': ('none', 'comedy', 'horror', 'deadpan', 'absurd', 'sci-fi', 'mystery', 'thriller', 'cosmic', 'anime', 'wuxia'),
     'genre_ratio': ('70/30', '80/20', '50/50', '30/70'),
@@ -146,6 +148,7 @@ PRESET_CHOICES = {
     'render_fps': ('24', '30'),
 }
 DEFAULT_AUTO_PRESETS = {
+    'lane': 'auto',
     'genre_primary': 'auto',
     'genre_blend': 'none',
     'genre_ratio': '70/30',
@@ -208,28 +211,6 @@ def format_genre_blend(presets: dict | None) -> str:
     if blend != 'none' and blend != primary:
         return f'{lead} + {blend} ({ratio})'
     return lead
-# Per Welcome.md: once a new monster passes its model, 3-angle silhouette, and motion gates, mark it approved automatically (episode cuts still require human approval).
-MODEL_GATE_STEPS = {
-    'auto': (
-        'Keep the selected threat intact. Skip all creature work for creature-free stories. '
-        'Only if the story needs a creature, build a fresh rigged asset (new silhouette, body plan, and real rig - never primitive sticks '
-        'and never a vault monster with a swapped face or prop); reuse an approved Monster Vault asset (`src/monsters.py`) '
-        'only when its own series returns. Follow `.agents/skills/creature-foundry/SKILL.md` (Anti-Plushie / Uncanny Anatomy + Recipe F): '
-        'pass the fresh-context **Toy vs. Terror** audit on the 3-angle turnaround (front, 3/4, dim rim-lit; reject plushie/Funko/doll '
-        'proportions, oversized round eyes, and uniform plastic roughness before rigging). Register each new monster and mark it '
-        '`--status approved` automatically once its 3-angle silhouette (`motion_qa.py --silhouette`), Toy vs. Terror, and motion gates pass '
-        '(episode cuts still need owner approval).'
-    ),
-    'reuse_vault': 'Reuse an approved Monster Vault asset (`src/monsters.py`) or rigged `.glb`/Blender model (never primitive sticks).',
-    'new_rigged': (
-        'Make a new creature with `.agents/skills/creature-foundry/SKILL.md` (Anti-Plushie / Uncanny Anatomy + Recipe F): '
-        'new silhouette, new body plan, and a real rig (never primitive sticks, never a vault monster with a new face or prop). '
-        'Pass the fresh-context **Toy vs. Terror** audit on the 3-angle turnaround (front, 3/4, dim rim-lit; reject plushie/Funko/doll '
-        'proportions, oversized round eyes, and uniform plastic roughness). Compare it with `src/monsters.py list`, '
-        'and register it with `--status approved` once its 3-angle silhouette (`motion_qa.py --silhouette`), Toy vs. Terror, and motion gates pass.'
-    ),
-    'human_cast': 'Use a human cast only, with no creature. Reuse vetted character rigs.',
-}
 
 
 def normalize_presets(raw: dict | None) -> dict:
@@ -270,7 +251,7 @@ def normalize_presets(raw: dict | None) -> dict:
 
 
 def experiment_profile(level: int | float | None = 50, *, niche: str = '') -> dict:
-    """Map a 0-100 experimentation slider into a genre-dynamic 8-variant exploration profile."""
+    """Turn the 0-100 risk slider into one plain instruction for the writer."""
     try:
         raw = int(round(float(50 if level is None else level)))
     except (TypeError, ValueError):
@@ -278,20 +259,12 @@ def experiment_profile(level: int | float | None = 50, *, niche: str = '') -> di
     val = max(0, min(100, raw))
     niches = sorted({p.strip().lower() for p in str(niche or '').split(',') if p.strip()})
     clean_niche = ', '.join(niches) if niches else 'your channel niche'
-    blend_hint = f'changes in viewpoint or reveal timing for {clean_niche}'
-    if val <= 25:
-        band = 'Safe / Proven'
-        guidance = f'Keep 7-8 variants inside the selected {clean_niche} lane and style. Test distinct premises before varying hook wording or twist timing.'
-    elif val <= 60:
-        band = 'Balanced'
-        guidance = f'Keep 5-6 variants in the selected {clean_niche} lane and use 2-3 to test fresh hooks, {blend_hint}, or alternate voices.'
-    elif val <= 85:
-        band = 'Bold'
-        guidance = f'Push 4-5 variants into new {clean_niche} hooks, {blend_hint}, bolder pacing, or distinct voices/casts; keep 3-4 control variants.'
-    else:
-        band = 'Wild Lab'
-        guidance = f'Maximize novelty across all 8 {clean_niche} variants (sub-genre flips, unexpected POV/format switches, {blend_hint}, distinct vocal/sound identities) to hunt for a breakout >=3x median format.'
-    return {'level': val, 'band': band, 'niche': clean_niche, 'blend_hint': blend_hint, 'guidance': guidance}
+    band, guidance = next((b, g) for top, b, g in (
+        (25, 'Safe / Proven', 'Stay close to what has worked in {}.'),
+        (60, 'Balanced', 'Try one thing this channel has not done in {}.'),
+        (85, 'Bold', 'Use a premise nobody expects from {}.'),
+        (100, 'Wild Lab', 'Swing for something nobody has seen in {}.')) if val <= top)
+    return {'level': val, 'band': band, 'niche': clean_niche, 'guidance': guidance.format(clean_niche)}
 
 
 def load_schedule(loop_dir: Path = DEFAULT_LOOP_DIR) -> dict:
@@ -788,9 +761,6 @@ def _render_brief_md(brief: dict) -> str:
         lines.append(f'- Genre Blend: `{genre_label}`')
     if p['direction_note']:
         lines.append(f"- Direction note: {p['direction_note']}")
-    lines.extend(['', creative_guidance.EVIDENCE, creative_guidance.IDEATION])
-    if p['recurring_cast'] == 'auto':
-        lines.append('Prefer fitting recurring rigs after selecting the premise.')
     if p['idea_seed']:
         lines.extend(['', '## Creator Idea & Notes (Priority Seed)', p['idea_seed']])
     if p['recurring_cast'] == 'on':
@@ -809,113 +779,50 @@ def _render_brief_md(brief: dict) -> str:
 
 
 def _render_agent_prompt(brief: dict, md_path: Path) -> str:
-    exp = brief.get('experiment') or experiment_profile(50)
+    """One page. The pipeline hands out each stage's brief when that stage starts."""
+    import pipeline
     p = normalize_presets(brief.get('presets'))
-    genre_label = format_genre_blend(p)
-    preset_line = (
-        f"   - **Production Presets:** style=`{p['style']}`, renderer=`{p['renderer']}`, opening_policy=`{p['opening_policy']}`, format=`{p['format']}`, aspect=`{p['aspect']}`, "
-        f"assets=`{p['monster_mode']}`, recurring_cast=`{p['recurring_cast']}`, voice_source=`{p['voice_source']}`, voice=`{p['voice']}`, "
-        f"cast_mode=`{p['cast_mode']}`, voice_fx=`{p['voice_fx']}`, audio_mix=`{p['audio_mix']}`. "
-        'Respect every locked setting; treat `auto` as freedom to pick the best fit across the 8 variants.\n'
-    )
-    preset_line += creative_guidance.EVIDENCE + '\n' + creative_guidance.IDEATION + '\n'
-    if p['recurring_cast'] == 'auto':
-        preset_line += 'Prefer fitting recurring rigs after selecting the premise. Reuse the studio cast across stories without fixing their relationships.\n'
-    elif p['recurring_cast'] == 'on':
-        cast_info = _load_recurring_cast_summary()
-        roster = ', '.join(
-            f"{m['name']} ({m['role']})" if m['role'] else m['name']
-            for m in cast_info['cast']
-        )
-        npc_txt = f" Background crowd NPCs: {', '.join(cast_info['npcs'])}." if cast_info['npcs'] else ''
-        roster_line = f" Cast roster: {roster}." if roster else ''
-        preset_line += (
-            '   - **Recurring Stylized R6 Cast (required):** Cast only the roles needed for the selected story '
-            f'from `src/productions/recurring_cast.py` (`build_character`, `set_expression`, `build_npc`, `build_crowd`).{roster_line}{npc_txt} '
-            'Do NOT invent random human stand-ins or build realistic MPFB humans; only sculpt a monster if the selected story requires one.\n'
-        )
-    elif p['recurring_cast'] == 'off':
-        preset_line += '   - **Recurring R6 Cast (`off`):** Do not reuse the recurring cast for this run; invent fresh characters tailored to this episode.\n'
-    if genre_label:
-        preset_line += (
-            f"   - **Genre Blend (manual lock):** `{genre_label}`. Blend the primary and secondary genres directly across "
-            'the 8 variants and Prose & Hook Doctor pass (keep real stakes and payoff, never slapstick that breaks tension).\n'
-        )
-    if p['opening_policy'] == 'free':
-        preset_line += (
-            "   - **Opening Policy (`free`):** Set `opening_policy='free'` on `Episode` so non-rule-horror, cold-open, "
-            "or multi-genre episodes are not forced into \"In this town,\". Use `opening_policy='default'` only for classic rule-horror.\n"
-        )
-    if p['renderer'] == 'auto' and exp['level'] >= 61:
-        preset_line += (
-            '   - **Engine comparison (Bold/Wild):** Test **Blender EEVEE vs. Three.js** (`lowpoly`/`analog` or EEVEE looks) '
-            'across the 8 variants so the Scroll Judge (`>80`) picks the stronger visual engine.\n'
-        )
-    if p['direction_note']:
-        preset_line += f"   - **Direction note:** {p['direction_note']}\n"
+    exp = brief.get('experiment') or experiment_profile(50)
+    lane = pipeline.pick_lane(p)
+    hits = '; '.join(f"{x['title']} ({x['views']:,} views, {x['ratio']:.1f}x median)" for x in brief['top_performers'][:3])
+    lines = [
+        f"# Make one video ({brief['date']})",
+        '',
+        f'Lane: **{pipeline.story.lane(lane)["name"]}** (`{lane}`).',
+    ]
+    genre = format_genre_blend(p)
+    if genre:
+        lines.append(f'Genre: {genre}.')
     if p['idea_seed']:
-        preset_line += (
-            '   - **Creator Idea & Notes (PRIORITY SEED):** Base ALL 8 script variants (A-H), hooks, '
-            "story engines, and visual beats directly on the creator's idea/notes below instead of inventing "
-            'an unrelated topic (keep the core premise, twist direction, and constraints intact while testing '
-            '8 distinct angles, openings, and tonal variations):\n'
-            + '\n'.join(f'     > {ln}' for ln in p['idea_seed'].splitlines())
-            + '\n'
-        )
-    prev = brief.get('previous_approved', '').strip()
-    chain_note = (
-        f"Previous video `{prev}` was just approved by the creator; pick a fresh concept that does not duplicate any slug in `review/`, `ready-to-publish/`, or `published-videos/`.\n\n"
-        if prev else ''
-    )
-    disabled_note = ''
+        lines += ['', '## The creator\'s idea (start here, keep its premise and turn)', p['idea_seed'], '']
+    lines += [
+        f"Channel facts: {hits or 'no results logged yet'}.",
+        f"Recent titles to stay away from: {', '.join(brief['recent_titles']) or 'none'}.",
+        f"Risk: {exp['level']}% ({exp['band']}). {exp['guidance']}",
+        *([f"Just approved: {brief['previous_approved']}. Make something clearly different."] if brief.get('previous_approved') else []),
+        '',
+        '## How to run',
+        '1. If `.data-git/` exists, run `studio.cmd src/data_sync.py sync`.',
+        f'2. `studio.cmd src/pipeline.py start SLUG --title "Two To Four Words" --lane {lane}` (pick a short slug). It prints the first brief.',
+        '3. Do what the brief says, then `studio.cmd src/pipeline.py done SLUG`. It tests the work and either moves on or names what to fix.',
+        '4. `studio.cmd src/pipeline.py next SLUG` prints the next brief. Repeat until it says FINISHED or STUCK.',
+        '5. Sync again. Reply with the review path, the minutes each stage took, and anything a viewer would notice.',
+        '',
+        'The briefs are complete. Do not read other workflow documents, old episodes or skills unless a brief names them.',
+        'An unfinished run comes first: check `studio.cmd src/pipeline.py status`.',
+        'Stop at `review/`. Never approve or publish.',
+    ]
+    if p['style'] in ('analog', 'lowpoly') or p['renderer'] == 'three':
+        lines += ['', f"The creator locked style `{p['style']}` and renderer `{p['renderer']}`. The shared kit films Roblox-style Blender scenes only. "
+                  'Build this one by hand from `templates/production.md` after the voice stage, and expect it to take hours.']
     try:
         disabled = review_skills.disabled_skill_ids()
-        if disabled:
-            disabled_note = f"- **Disabled skills (do NOT load or use):** `{', '.join(disabled)}`.\n"
     except Exception:
-        pass
-    tiers = resolve_tier_models(brief.get('selected_model', 'auto'))
-    tier_line = (
-        '- **Per-stage model/effort routing:** '
-        f"lightweight (research, post-mortem, screenplay filter, cold reader, upload copy) -> `{tiers['lightweight']['model']}` / `{tiers['lightweight']['thinking']}`; "
-        f"balanced (script, brain rotter, model/rig, animation, render critic) -> `{tiers['balanced']['model']}` / `{tiers['balanced']['thinking']}`; "
-        f"heavy (Prose & Hook Doctor on Top 3 scripts + escalations) -> `{tiers['heavy']['model']}` / `{tiers['heavy']['thinking']}`.\n"
-    )
-    return (
-        f"# Daily Autonomous Production Prompt ({brief['date']})\n\n"
-        + chain_note
-        + 'Follow `AGENTS.md` and `.agents/skills/daily-autonomous-loop/SKILL.md` end-to-end.\n\n'
-        '## Guardrails (Active)\n'
-        + disabled_note
-        + tier_line
-        + '- **Fresh-context judge isolation:** Spawn isolated fresh-context subagents (passing ONLY file paths + rubric, never the writer\'s reasoning) for (a) **Cold Reader** (narration text only), (b) **Screenplay Judge & TikTok Brain Rotter**, and (c) **Post-Render Video Critic**.\n'
-        '- **Creative Bar (Blue 95+ Goal + Autonomous Polish):** Score tiers are **95-100 BLUE (`BLUE_ELITE`, Best of the Best - ALWAYS THE GOAL)**, **90-94 GREEN (`GREEN_STRONG`)**, **81-89 AMBER (`AMBER_FLOOR`, minimum floor - NEVER accept or stop on a first cut in Amber)**, and **<81 RED (blocked)**. Record a concrete `--creative-bet` per variant, rotate at least 2 of camera grammar, lighting palette, setting geometry, or reveal mechanic from the last 2 episodes, and **NEVER pause to ask permission** to run a 2nd or 3rd polish pass: execute up to **3 autonomous targeted polish passes** (re-rendering only affected `--range START END` shots) to push toward Blue 95+ before stopping at `review/<slug>/`.\n'
-        '- **RAM & Resumable Render Guard:** Render via `studio.cmd src/render.py <ID> --resume` (and `--range START END` for targeted retakes) so the cross-process `blender_slot` lock enforces max 2 concurrent Blender processes (1 for heavy EEVEE/MPFB) and crashes resume cleanly. Never write ad-hoc multi-Blender chunk scripts.\n'
-        '- **TikTok FYP Distribution Guard:** Never repeat the previous post\'s opening 2-3 words or recurring creature back-to-back (check `Recent Published Openers` in the brief), never use graphic gore trigger phrases (e.g. "took off his face") in the 0-5s hook, require a bright high-contrast foreground face/subject on Frame 1 + thumbnail (no pitch-black empty-landscape frames), include 3-4 core niche hashtags in `tiktok-upload.txt`, and remind the creator to space uploads 18-24 hours apart (never burst 3 posts in one day).\n'
-        '- **Resumable checkpoints:** Check `studio.cmd src/daily_loop.py resume --slug <slug>` before starting work and skip stages already marked `done` in `work/daily-loop/state-<slug>.json`.\n'
-        f"- **Retake circuit breaker:** `daily_loop.py gate` enforces a hard max of `{brief['max_auto_retakes']}` failed retries per stage. If `circuit_breaker: true` is returned, read `work/daily-loop/escalation-<slug>.md`, stop cleanly, and flag for human review.\n\n"
-        f"1. Read `{md_path.as_posix()}` and `STATUS.md`.\n"
-        '1b. **Hits vs. Flops Post-Mortem (when outcomes exist):** If `scroll-judge-playbook.md` has `REAL HITS` / `REAL FLOPS` and no recent `POSTMORTEM` block (or new videos were pulled), spawn a **fresh-context lightweight analyst** (`studio.cmd src/daily_loop.py postmortem`) to diagnose *why* hits won and flops stalled, and save findings via `studio.cmd src/daily_loop.py save-postmortem --file work/daily-loop/postmortem.md` before drafting variants.\n'
-        '2. **Every-run Viral Radar (`10k+` up-and-coming creators) + cache:** On **every** run, perform a fast lightweight sweep hunting **up-and-coming channels with `10k+` followers** (sweet spot `10k-500k`, active in the last 30 days, recent `>=3x` breakout videos) in this niche across TikTok, Instagram Reels, and YouTube Shorts. Cache **1-3 channels** and **2-4 breakout videos** (hooks, view tiers, TikTok sounds, URLs) directly into `work/viral-radar.json` using:\n'
-        '   - `studio.cmd src/review_studio.py add-radar-channel --platform <plat> --handle "@creator" --niche "<niche>" --followers "45K" --url "https://..." --why "..."`\n'
-        '   - `studio.cmd src/review_studio.py add-radar-idea --platform <plat> --niche "<niche>" --title "..." --hook "..." --views "320K" --sound "Track - Artist" --story-engine "..." --comment-bait "..." --url "https://..."`\n'
-        '   Reuse `studio/Roblox Studio/research/viral-benchmarks.md` if `<= 14` days old instead of running redundant deep reports or creating duplicate `<slug>-research.md` files.\n'
-        f"3. Execute today's directive (`{brief['directive']['mode']}`): {brief['directive']['summary']}\n"
-        f"   - **Experimentation level: `{exp['level']}% ({exp['band']})` for `{exp['niche']}`.** {exp['guidance']}\n"
-        + preset_line
-        + f"4a. **Stage 0 - 8-Idea Concept Tournament (`prompt-idea-test` -> `prompt-idea-judge` -> `select-idea`):** Read `studio/Roblox Studio/research/scroll-judge-playbook.md` first (real hits/flops + post-mortem). Run `studio.cmd src/test_pipeline.py init --slug <slug>` (pass any creator seed via `--concept`) and generate **8 genuinely distinct story IDEAS** (`I1`-`I8`, NOT 8 hooks for 1 premise; optionally test `{exp.get('blend_hint', 'tonal contrast')}` matched to `{exp['niche']}`) via `prompt-idea-test` + `record-ideas`. Judge all 8 blind in a fresh context via `prompt-idea-judge`. {creative_guidance.IDEA_REPAIR} Lock the eligible winner with `select-idea`.\n"
-        '4b. **Stage 1 - Script/Screenplay Versions + 95+ Goal, 85 Floor (max 3 edits):** Write distinct script/screenplay versions of ONLY that winning idea (`prompt-variants`, varying `--voice-plan` and adding a `--creative-bet` + **5-second drop-off risk map** per variant). Polish with Prose & Hook Doctor (`prompt-prose-doctor` on Top 3) and grade with the fresh-context Screenplay Judge (`prompt-script-judge` -> `score-script --advance-round`) aiming for **`95+` BLUE (`BLUE_ELITE`)**. First rule-check every script (`prompt-rule-check --scripts`, `record-rule-check`), then score passing scripts with five fresh readers. If no script reaches `95+` within **3 edits**, advance the best passing script at `85+`; below `85` run `studio.cmd src/test_pipeline.py scrap-idea --slug <slug> --reason "..."` and loop straight back to Step **4a** (8 fresh ideas, never repeating scrapped concepts; max `3` idea cycles).\n'
-        '4c. **Stage 2 - Storyboards & Brain Rotter (only after the script gate):** Once `score-script` advances a script, approve Top 3 (`approve-scripts`), build lightweight `frame1-hook.png` + `storyboard.jpg` previews ONLY for those polished Top 3, score them side-by-side with `.agents/skills/tiktok-scroll-judge/SKILL.md` (`studio.cmd src/test_pipeline.py score ...`), promote ONLY a winner scoring strictly above 80 (`>= 81/100`), and append 1-2 `WIN`/`SWIPE` lessons to `scroll-judge-playbook.md`. **Goal is ALWAYS `95+` BLUE (`BLUE_ELITE`).** Rotate at least 2 of camera grammar, lighting palette, setting geometry, or reveal mechanic from the last 2 episodes.\n'
-        '5. Run a **fresh-context Cold Reader** (narration text only) on the winning script to verify clarity in one plain pass, then validate the 61s+ script with `studio.cmd src/check.py ID --strict-prose`. When `voice=auto` and `voice_source` is `auto` or `kokoro`, run a quick **3-voice `0-5s` hook audition cascade** (`studio.cmd src/audio.py --audition work/auditions/<slug>-hook.txt --voices <v1> <v2> <v3> --opening free`) and pick the voice with the sharpest scroll-stop pacing/WPM before synthesizing full audio (`studio.cmd src/audio.py ID`).\n'
-        f"6. **Model Gate:** {MODEL_GATE_STEPS[p['monster_mode']]} "
-        'Follow the recurring_cast preset when choosing human rigs. '
-        'Verify rig and inspect a clean model frame before animating.\n'
-        f"7. **Animation Gate:** Render 2-5s motion tests, run `studio.cmd src/motion_qa.py`, inspect contact sheets, and retake up to {brief['max_auto_retakes']} times on defects.\n"
-        '8. **Render & Video Gate (Grounded Native EEVEE):** Render clean `1080x1920` native Blender EEVEE via `studio.cmd src/render.py <ID> --resume` (use `--range START END` for targeted retakes; `blender_slot` caps concurrent Blender processes at 2 max, 1 for heavy EEVEE/MPFB). Apply `src/vhs_pass.py` (`540x960`, `taa_render_samples=5-8`, `use_motion_blur=False`, `volumetric_tile_size=4`) **ONLY** when the story is an in-world recording or first-person POV (camcorder, CCTV, dashcam, bodycam); keep third-person / omniscient stories clean with no VHS filter or timestamp. Run:\n'
-        '   `studio.cmd src/daily_loop.py gate --episode ID --video review/<slug>/TikTok.mp4 --require-release`\n'
-        f"   Inspect `video_review.py` contact sheets, run the post-render Brain Rotter pass (`studio.cmd src/test_pipeline.py prompt-post-judge --slug <slug> --video review/<slug>/TikTok.mp4`), send at least 3 concrete timestamped edit notes back to the Video Editor (`editor-note`), and **NEVER ask the creator for permission to run a polish pass**: if the cut lands in AMBER (81-89) or can climb toward BLUE (95+), execute up to {MAX_RENDER_POLISH_PASSES} autonomous targeted polish retake pass(es) (using `--range START END` on affected shots only) before stopping at `review/<slug>/`.\n"
-        '9. Generate `thumbnail.png`, captions, `tiktok-upload.txt`, and `upload-package.json` with 1 primary + 1 backup TikTok song matched to this episode\'s theme from the `>= 10`-track researched pool in `work/viral-radar.json` (`sounds` / `ideas`) and `viral-benchmarks.md` (reusing a song is fine if it fits the theme; if `< 10` usable tracks exist for the niche, append 5-8 fresh researched tracks first). Include **3-4 core niche hashtags** in the caption (e.g. `#horror #analoghorror #storytime #3danimation`) and a 1-line posting reminder (`Space uploads 18-24h apart`). Set `tiktok.sound_search_hint` in `upload-package.json`; include title/artist, exact search phrase, theme match, and `8-15%` in-app volume slider in `tiktok-upload.txt`. Record `manifest.json` (`publish.py`) and STOP at `review/<slug>/`. Never auto-approve or auto-publish.\n'
-    )
+        disabled = ()
+    if disabled:
+        lines += ['', f"Disabled skills (do not use): {', '.join(disabled)}."]
+    lines += ['', f'Full channel numbers, only if you need them: `{md_path.as_posix()}`.']
+    return '\n'.join(lines) + '\n'
 
 
 def run_quality_gate(
@@ -1054,8 +961,18 @@ def run_quality_gate(
             'audio_flags': aud.get('flags') or [],
             'errors': v_errors,
             'report_dir': v_rep['out_dir'],
+            'lighting_sheet': v_rep.get('lighting_sheet'),
         }
         blockers.extend(f'video: {e}' for e in v_errors)
+
+    # A cut whose ten-second scene failed or went stale cannot pass, whatever the full film scores.
+    import scene_gate
+    scene = scene_gate.evaluate(ep)
+    checks['scene_gate'] = {'ok': scene['ok'] or scene['state'] == 'missing', 'state': scene['state'], 'reason': scene['reason']}
+    if scene['state'] == 'missing':
+        checks['scene_gate']['skipped'] = True
+    elif not scene['ok']:
+        blockers.append(f"scene_gate: {scene['reason']}")
 
     # 5. Release package gate (covers + upload sheet + researched TikTok sound)
     rev_dir = video_path.parent if video_path is not None else stories.review_dir(ep.id)
@@ -1100,6 +1017,8 @@ def run_quality_gate(
         ('video', 'render'),
         ('release', 'release'),
     ):
+        if gate_name == 'release' and not require_release:
+            continue
         chk = checks.get(gate_name) or {}
         if chk.get('skipped'):
             continue
@@ -1107,7 +1026,9 @@ def run_quality_gate(
             if stage_key:
                 st['stages'][stage_key] = {'status': 'done', 'note': 'gate pass', 'updated_at': now}
         else:
-            retake_counts[gate_name] = int(retake_counts.get(gate_name, 0)) + 1
+            # A file nobody has made yet is the next job, not a failed attempt at it.
+            missing_only = gate_name == 'release' and all(str(e).startswith('Missing ') for e in chk.get('errors') or [''])
+            retake_counts[gate_name] = int(retake_counts.get(gate_name, 0)) + (not missing_only)
             if stage_key:
                 st['stages'][stage_key] = {'status': 'failed', 'note': f"attempt {retake_counts[gate_name]}", 'updated_at': now}
 
@@ -1291,7 +1212,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if cmd == 'prepare':
         brief = prepare_daily_brief(skip_pull=args.skip_pull)
-        _emit_hb('OMP', 'research_radar', 'done', note=f"Prepared brief {brief['date']}")
+        _emit_hb('OMP', 'research_radar', 'waiting', note=f"Prepared brief {brief['date']}. Evidence review pending.")
         if args.as_json:
             print(json.dumps(brief, indent=2))
         else:

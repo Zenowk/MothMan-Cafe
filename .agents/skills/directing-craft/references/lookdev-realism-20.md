@@ -5,7 +5,7 @@ Load this reference when lighting, shading, or dressing grounded native Blender 
 ## 1. Lighting & Atmosphere
 
 - **Lower the Sun (#6):** Place the key light `10-15 deg` above the horizon and to the side of the camera (never straight overhead or right behind the lens) for long sculptural shadows.
-- **Mix Warm & Cold (#12):** Pair cool blue sky/moonlight fill with one warm orange practical (porch lamp, window, campfire, headlight) and place the hero between them so both sides catch distinct color.
+- **Mix Warm & Cold (#12):** Pair cool blue sky/moonlight fill with one warm orange practical (lamp, window, campfire, headlight) and place the hero between them so both sides catch distinct color.
 - **Fade the Distance (#5):** Match fog color to the sky behind it (never flat gray fog under blue sky); keep mist denser low in valleys and thinner higher up.
 - **Show the Sunbeams (#13):** Carve selective volumetric beams through gaps, trees, blinds, or flashlights with subtle drifting dust. Keep beams brightest at the gap and let them fade quickly (avoid filling the whole frame with haze).
 - **Let It Glow (#10):** Restrict bloom strictly to true bright sources (lamps, embers, eyes, CRT screens) with a soft fast-fading halo, and make sure those sources cast colored light onto nearby geometry.
@@ -27,7 +27,7 @@ Load this reference when lighting, shading, or dressing grounded native Blender 
 ## 3. Characters, Creatures, Scale & Physics
 
 - **Life in the Eyes (#4):** Avoid pure `#FFFFFF` eyeballs. Use slightly gray sclera, a wet clearcoat cornea layer, one tiny bright upper catchlight spark, and a soft upper-eyelid shadow. *(Keep horror creature eye sizes small/recessed per `creature-foundry` Anti-Plushie rules.)*
-- **Let the Light Through (#7):** Backlight thin parts (ears, wings, cloth, leaves, lure sacs) with subtle subsurface glow in their own warm hue while keeping bones, ribs, and veins dark.
+- **Let the Light Through (#7):** Backlight thin parts (ears, wings, cloth, leaves) with subtle subsurface glow in their own warm hue while keeping bones, ribs, and veins dark.
 - **Show How Big It Is (#11):** For giants/kaiju, place tiny humans, cars, streetlights, or birds near the base, shoot from low ground looking up, fade the upper body into light fog, and animate **slowly**.
 - **Real Physics & Destruction (Blender Rigid Body + `cell_fracture`):** For collapses, impacts, or shattered walls/props, fracture structures into supported pieces with Blender Rigid Body and `cell_fracture` instead of painted impact textures.
 - **Speed Blur Note (#19):** Keep EEVEE `use_motion_blur=False` for default fast renders per our render budget; reserve selective directional motion blur for intentional high-speed chase/vehicle beats while keeping the hero sharp.

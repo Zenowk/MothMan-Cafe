@@ -1,59 +1,55 @@
 # Shared agent rules
 
-This repository is usable with any AI coding harness or model. In our studio workflow we currently build with OMP, Astra, Neon, Codex, and Antigravity; follow these rules across every session and agent so handoffs stay clean.
+Any coding agent can work here. This page holds the rules that are always true. What to do next comes from the pipeline.
 
-1. Read the local `STATUS.md` and run `studio.cmd src/review_app.py --inbox` at session start to pick up approved scripts, open cue or timecode edit notes, and scrapped items before starting new work. On a new clone, run `studio.cmd bootstrap` and `studio.cmd src/publish.py sync` first. If `.data-git/` exists, run `studio.cmd src/data_sync.py sync` at session start and again before finishing, so collaborators see each other's scripts, scenes, notes and narration takes.
-2. Run all Python commands through `studio.cmd` in this root directory, never a global Python installation.
-3. Register each episode through the private `src/productions/catalog.py` and `src/productions/scores.py` hooks in [the production template](templates/production.md). They populate `src/stories.py` (`EPISODES`) and `src/soundtrack.py` (`SOUND_SPECS`). Never put production data or special cases in shared modules.
-4. Use `part=None` in `Episode` for standalone one-off videos (`review/<Title>/`) and `part=N` only when a script earns multiple parts (`<Title>-Part-<N>`).
-5. All renders land in `review/<slug>/` with `manifest.json`. Never move or copy files into `ready-to-publish/` without explicit human approval via `studio.cmd src/publish.py approve <id>`. Automated social upload (`studio.cmd src/social_upload.py` or the Review Workspace Ready tab) reads ONLY from `ready-to-publish/<slug>/` after human approval and defaults to dry-run.
-6. Keep the Obsidian vault at `studio/Roblox Studio/` (`episodes/`, `series/`, `monsters/`, `qa/`) updated with plain YAML frontmatter (`status`: `idea`, `script`, `review`, `ready-to-publish`, `published`), and run `studio.cmd src/publish.py sync` before finishing a session.
-7. Never overwrite `studio/Roblox Studio/.obsidian/`.
-   Keep all scenes, characters, scores, scripts, prompts containing story details, research, vault notes, status, backups and outputs out of the toolkit repo. They travel only through `src/data_sync.py` to the private data repo. Never force-add ignored files, clean ignored paths or push private history to the toolkit. Only general-purpose tools, reusable prompts and blank templates belong in Git. Review file contents, not just names, before committing.
-8. Keep all scripts and docs free of AI filler prose (straight quotes, no em or en dashes, active verbs, concrete mechanisms). Eliminate structural filler as well (no binary negation contrasts, trailing explanatory clauses, filter-verb padding, or summary morals).
-9. Follow `.agents/skills/channel-growth/SKILL.md` across its three checkpoints: **(A1) first before pitching** (run `studio.cmd src/channel_metrics.py report`, lock one Semantic ID lane, check `>=3x` median hit streaks or `20-30` upload format-switch triggers, lock 3-5 spoken/muted hooks + 3 music/sound recommendations), **(A2) after scripting and before `audio.py`** (benchmark the draft against 3-5 viral TikTok/Shorts/Reels examples in `studio/Roblox Studio/research/viral-benchmarks.md` and fix weak hooks/pacing alongside `media-researcher`'s 5-point Story Clarity Audit and cold read), and **(B) before final upload** (generate platform-tailored TikTok, Instagram Reels, and YouTube upload packages).
-10. Apply `.agents/skills/directing-craft/SKILL.md` on every cut. Use Blender EEVEE (`src/eevee_render.py`, driven by `src/render.py`) for Roblox-style storyboards, covers and final cuts. Author native `.blend` scenes or direct existing rigid scenes with Three.js `setup(THREE, ctx)` and `direct(t, ctx)` as described in `templates/production.md`. Use `.agents/skills/roblox-studio-engine/SKILL.md` only when the creator explicitly opts into rendering in Roblox Studio.
-11. Use `.agents/skills/lowpoly-analog-horror/SKILL.md` with the Three.js `style='lowpoly'` or `'analog'` modes when building non-Roblox PS1/low-poly or analog horror episodes.
-12. For creature sourcing, rigging, motion blocking, motion verification, and final cut review across either engine, load the matching skills on demand: `creature-foundry` (`src/monsters.py`, `loadGLB` in `src/three_engine/props.js`, optional `src/blender_mcp.py`), `animation-craft` (including reference motion breakdowns), `creature-animation`, `animation-library` (`src/three_engine/motion.js`, `src/motion.py`), `animation-qa` (`src/motion_qa.py`), and `video-critic` (`src/video_review.py`). Opt-in Roblox Studio skills (`roblox-studio-engine`, `roblox-rigging`) start disabled in the Review App **Skills** tab; load them only when explicitly enabled. Hero monsters must come from the local Monster Vault, rigged `.glb` assets, or optional Blender MCP, never from primitive sticks.
-13. Cap concurrent Blender processes at 2 maximum (1 for heavy EEVEE or MPFB scenes). Never fan out 3 or more parallel `blender.exe` workers or time-slice chunks at once; each headless EEVEE instance commits 4-6 GB of RAM plus GPU memory and will exhaust a 32 GB machine and thrash the pagefile.
+## Making a video
 
-## Who does what
+```bat
+studio.cmd src/pipeline.py status
+studio.cmd src/pipeline.py start SLUG --title "Two To Four Words"
+studio.cmd src/pipeline.py next SLUG
+studio.cmd src/pipeline.py done SLUG
+```
 
-- Default: one capable lead handles research, scripting, rigging, animation, checks and production by loading the relevant skills (`SKILL.md` -> `references/`) as needed. Keep `work/script-handoff.json` intact when enabled; never launch overlapping agent chains or six separate model calls for one beat.
-- Only split writing if the creator opts in with `work/script-handoff.json` (see [setup](README.md#optional-script-handoff)). Use the configured labels, not assumptions about the current model.
-- Production responsibilities map directly to skills (a solo lead covers all six, delegating only truly independent deliverables):
-  - **Director:** storytelling, shot sizing, emotional intent, acting direction, continuity (`directing-craft`).
-  - **Rigging Specialist:** creature sourcing/reuse (`creature-foundry`, `src/monsters.py`, optional `src/blender_mcp.py`), skeleton structure, script sanitation, `Motor6D`/`Bone` checks, rig capability gate (`roblox-rigging`, `src/roblox_motion.luau`).
-  - **Character Animator:** human acting, key poses, weight transfer, interactions (`animation-craft`, `animation-library`, `src/three_engine/motion.js`).
-  - **Creature Animator:** non-human gaits, crawling/climbing, predatory timing (`creature-animation`).
-  - **Motion QA Specialist:** `src/motion_qa.py` telemetry + preview strip inspection and timestamped motion defects (`animation-qa`).
-  - **Producer:** audio sync, capture/render pipeline, editing, `check.py`, `publish.py`, final cut forensics (`video-critic`, `src/video_review.py`), and usage efficiency (`roblox-studio-engine` / `render.py`).
-- In split mode the producer researches each new batch, saves the pitch cards, then runs `studio.cmd src/review_app.py --script-brief` followed by every new pitch ID in presentation order. Give the creator the resulting private brief. A shortlist is not a selection.
-- The writer drafts or revises only the requested narration and returns timed Markdown. The writer does not edit registries, studio notes, media or approvals. The producer owns the session sync and handoff, script checks, independent cold read, registration, staging, casting, audio, editing, rendering, covers and QA. Send wording changes back to the writer.
-- Default to **Autonomous-to-Review** unless the creator explicitly asks for step-by-step manual gates: run through research, the funnel (`8 scripts -> rule check -> Screenplay Judge approves Top 3 -> Prose & Hook Doctor (Top 3) -> 3 lightweight storyboards -> tiktok-scroll-judge >80/100`), model/rig verification, motion QA, and full render without pausing to ask for intermediate approvals.
-- **Fix your own critique (NEVER ask permission to polish):** Never list concrete flaws you spotted (interior detail, physics, camera acting, creature motion, sound separation) or ask the creator whether to run a 2nd or 3rd polish pass. Implement those fixes autonomously (up to 3 targeted polish passes using `--range START END` on affected shots only), re-verify with `src/motion_qa.py` / `src/video_review.py`, and stop strictly at `review/<slug>/`. Never treat a cut in `review/` as publish approval (`publish.py approve` always requires explicit human approval).
+- `next` prints one brief. Do that stage, then `done` tests it and moves on or names the fix. Seven stages: premise, script, voice, film, scene, render, package.
+- The brief is complete. Load a skill only when the brief or the creator asks for it.
+- Work straight through to `review/<title>/` unless the creator asks to approve steps. Fix your own flaws without asking. When a run is out of tries, run `stuck` and say why in one sentence.
+- The maker of a script, scene or cut does not judge it. Use a fresh reader or critic.
+- A video is one story file, `src/productions/kit/SLUG.json`, filmed by the shared kit (`src/stage.py`). Write new scene code only for the one moment the kit cannot do. Work outside the kit follows [templates/production.md](templates/production.md).
 
-## Production workflow gates
+## Session start and finish
 
-0. Channel growth Stage A1: median/streak audit (`src/channel_metrics.py`), viral hook & music/sound research (`channel-growth`) -> 1. Story research, pitches & script approval (`media-researcher`, `channel-growth` Stage A2 viral script benchmark audit, `check.py ID` + cold read + 10-15s pacing & `61s+` check) -> 2. Environment, cast & monster lookup/creation (`src/monsters.py` + `creature-foundry`; reuse approved sets/casts/monsters only when they genuinely fit the story, and create fresh rigged assets otherwise) -> 3. Asset sanitation (`Rig.sanitize`) -> 4. Rig capability verification (`Rig.inspect`) -> 5. Frame-1 (`0.0s`) muted hook inspection (`frame1-hook.png`) + Storyboard / Place-1 visual approval (`--preview`) -> 6. Animation blocking (`motion.py` / `roblox_motion.luau`) -> 7. Key poses & world-space contact planning -> 8. Short motion previews (`2-5s` @ 30 fps for key climbs/interactions/reactions; reuse unchanged approved clips) -> 9. Motion QA (`studio.cmd src/motion_qa.py` + preview visual check) -> 10. Owner motion approval -> 11. Animation polishing (retake affected beats only) -> 12. Full capture / render (`9:16` `TikTok.mp4`/`Scored.mp4` + optional native `16:9` `YouTube.mp4` & `src/compile_longform.py` 8-10+ min anthology) -> 13. Final video QA (`check.py --audio` + FFmpeg + `src/video_review.py` + `video-critic` visual audit & retake prompt if defects found) -> 14. Owner review in `review/` & per-platform upload package (`channel-growth` Stage B; automated social upload via `studio.cmd src/social_upload.py` or the Review Workspace Ready tab reads ONLY from `ready-to-publish/<slug>/` after approval and defaults to dry-run).
+- On a new clone: `studio.cmd bootstrap`, then `studio.cmd src/publish.py sync`.
+- If `.data-git/` exists, run `studio.cmd src/data_sync.py sync` at the start and again before you finish. It stops when it would delete many shared files. Leave it stopped and tell the creator.
+- Read `studio.cmd src/review_app.py --inbox` for the creator's notes. Open notes come before new work.
+- Before finishing, run `studio.cmd src/publish.py sync`.
 
-- **Opt-in autonomous daily loop:** When the creator runs or schedules `.agents/skills/daily-autonomous-loop/SKILL.md`, configure private channels locally via `studio.cmd src/channel_sync.py setup` (stored only in git-ignored `work/channels.json`), run `studio.cmd src/daily_loop.py prepare` to pull daily stats and emit `work/daily-loop/brief-YYYY-MM-DD.md`, screen 8 variant scripts/storyboards (`A-H`) via `studio.cmd src/test_pipeline.py` + `.agents/skills/tiktok-scroll-judge/SKILL.md` (promoting only winners strictly above `80/100`, i.e. `81+`) before full render, enforce the automated script/model/motion/video gates via `studio.cmd src/daily_loop.py gate` (max 2 auto-retakes per gate), and stop strictly at `review/<slug>/` (never auto-approve or auto-publish).
+## Always
 
-## Usage budget
+1. Run Python only through `studio.cmd`. In Git Bash use `./studio.sh` with the same arguments. `./studio.sh test` runs every test.
+2. Only the creator approves and publishes. Never run `publish.py approve`, move files into `ready-to-publish/`, or upload without an explicit yes. A cut in `review/` is not approved.
+3. The toolkit repo is public-safe. Scenes, characters, scripts, scores, prompts with story details, research, vault notes, status, backups and outputs stay out of it and travel only through `src/data_sync.py`. Never force-add ignored files, clean ignored paths, or push private history. Read file contents before committing, not just names.
+4. Shared modules in `src/` hold general tools. Anything about one video goes in `src/productions/`.
+5. Never overwrite `studio/Roblox Studio/.obsidian/`. Vault notes use plain YAML frontmatter with `status`: `idea`, `script`, `review`, `ready-to-publish` or `published`.
+6. Run at most 2 Blender processes, and 1 for a heavy scene. Each takes 4 to 6 GB.
+7. Scripts and docs use straight quotes, no em or en dashes, active verbs and concrete facts.
+8. Keep finished videos out of skills, templates and this page. An old episode is not an instruction.
+9. Look at the real picture and listen to the real sound before you say something works. Judge scores are predictions. Views and retention are results.
 
-- Delegate each production stage (`research_radar`, `script`, `prose_doctor`, `model_rig`, `animation_qa`, `render_critic`) using the **Channels & Agents** tab in `Open-Review-App.cmd` (`src/review_studio.py`), and run `studio.cmd src/review_studio.py heartbeat --harness <name> --stage <stage> --status <running|done|blocked> --episode <id>` so the Review App shows live status.
-- Run `studio.cmd src/check.py ID` before synthesis and add `--audio` after it. Reuse existing audio for visual-only changes. Review the storyboard before a full render, and listen for pronunciation and inspect the actual picture yourself.
-- Give one fresh reader only the narration for a cold read, and repeat only after story changes. Keep Maker and Critic separate when multiple models are configured: do not let the model that built or rendered a cut self-approve `tiktok-scroll-judge` or `render_critic`.
+## Creative
 
-## Creative review
+- The creator's exact words come first. Stable tastes live in the **Creative direction** section of `studio/Roblox Studio/Welcome.md`. Replace an old preference there. Do not add a second one beside it.
+- Borrow a structure, never a plot. Change the world, cast, cause, choices and payoff.
+- When a real choice blocks the work, show the smallest useful comparison and ask one question.
 
-- In **explicit manual-gate mode only**, present at least five distinct original pitches in the chosen genre or mix, follow the media researcher card format, and stop for the creator to shortlist or select (a shortlist is not permission to script). In default **Autonomous-to-Review** or daily-loop mode, run the **8-Idea Concept Tournament -> Multi-Version Script/Screenplay 95+ Gate (max 3 edits -> auto-scrap back to Idea Test, max 3 cycles) -> Prose & Hook Doctor -> Storyboards -> Brain Rotter** funnel and stop strictly at `review/<slug>/`. Resume an already selected story without another pitch round.
-- Score tiers: **95-100 BLUE (`BLUE_ELITE`, Best of the Best - ALWAYS THE GOAL)**, **90-94 GREEN (`GREEN_STRONG`)**, **81-89 AMBER (`AMBER_FLOOR` - bare minimum survival floor, NEVER stop here on a first cut)**, and **<81 RED (blocked)**. Idea and script gates use the middle score of five fresh readers, treat gaps under 4 points as a tie, and decide logic separately as a rule-check pass or fail. The script goal is 95+; after 3 edits the floor is 85. Include a one-line `Creative Bet:` in every episode note naming one ambitious camera, staging, lighting, or reveal choice that could fail (generic dark hallways or flicker do not count), and change at least two of camera grammar, lighting palette, setting geometry, or reveal mechanic compared to the previous two episodes.
-- Never self-pass a first render and never pause to ask permission for polish passes. Before stopping at `review/<slug>/`, inspect the rendered contact sheet and stills, list 3 concrete visual or pacing flaws you found in your own output, fix them autonomously (up to 3 targeted polish passes), and verify the updated frames.
-- Make the broad premise recognizable, not the source's execution. Change the world, cast, mechanism, choices and payoff. Reject a pitch that retells the same scenes with different names.
+## When the creator asks for something specific
 
-- Before creative work, read only the **Creative direction** section of `studio/Roblox Studio/Welcome.md` if present. Keep stable creator preferences there, not in Git. Save episode-specific decisions in the matching note. Replace superseded preferences instead of appending a history.
-- Keep the creator's exact constraints. On a miss, name the requested result and what differed. When a real choice blocks work, show the smallest useful comparison and ask one focused question.
-- Start with the hook, voice and visible story rule. Compare the same excerpt or camera angle before polishing a full cut. Change one thing per pass. Reuse that sample to evaluate future models; document what improved and what got worse.
-- For references and feedback videos, use the timestamp procedure in the media researcher skill. Study pacing, legibility and staging. Create original scenes, characters and performances.
-- Save tokens on plumbing and boilerplate, never on framing, acting, lighting, creative ambition, or retakes.
+| Request | Use |
+| --- | --- |
+| A fix at a marked moment | `targeted-retake` |
+| Channel numbers, upload text | `channel-growth` |
+| Study a reference video | `studio.cmd src/reference_study.py URL` and `media-researcher` |
+| Review a finished film | `video-critic` |
+| A monster or a new rig | `creature-foundry`, `creature-animation`, `animation-craft` |
+| Split writer and producer | `work/script-handoff.json`, see [README](README.md#optional-script-handoff-split-writer-mode) |
+| Roblox Studio rendering | `roblox-studio-engine`, `roblox-rigging` (off until enabled in the Skills tab) |

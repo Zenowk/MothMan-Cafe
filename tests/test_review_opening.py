@@ -18,9 +18,9 @@ import stories
 
 class OpeningTests(unittest.TestCase):
     def test_card_to_writer_script_recording_and_render_captions(self):
-        cases = [('default', '', 'In this town, start here.'), ('exact', 'Today,', 'Today, start here.'),
+        cases = [('default', '', 'A door opens here.'), ('exact', 'Today,', 'Today, start here.'),
                  ('exact', 'For this test start with the yellow key,', 'For this test start with the yellow key, now.'),
-                 ('free', '', 'Start here.'), ('default', '', 'In this town, look.')]
+                 ('free', '', 'Start here.'), ('default', '', 'Look.')]
         with studio(split=True) as base:
             take = Path('reference.wav')
             sf.write(take, .18 * np.sin(np.arange(24000)*.05), 24000)
@@ -74,22 +74,25 @@ class OpeningTests(unittest.TestCase):
             self.assertIn('A shortlist is not',brief)
             self.assertIn('Writer',brief)
             self.assertIn('Producer',brief)
-            self.assertNotIn('Start each part at zero with "In this town,"',brief)
             with self.assertRaisesRegex(ValueError,'five distinct'):
                 app._write_script_brief(ids[:4])
 
     def test_legacy_and_invalid_policy_and_zero_start(self):
         with studio() as ep:
-            data = {'id':'original','title':'Test','hook':'In this town, begin.'}
+            data = {'id':'original','title':'Test','hook':'Begin here.'}
             write_json(app.PITCHES_FILE,[data])
-            self.assertEqual(prompts.opening(data)['opening_prefix'],'In this town,')
+            self.assertEqual(prompts.opening(data)['opening_prefix'],'')
             self.assertEqual(app.handle_upsert_pitch({**data,'opening_policy':'exact','opening_prefix':' '})[0],400)
             self.assertEqual(app._load_pitches(),[data])
             self.assertEqual(app.handle_upsert_pitch({**data,'opening_policy':'free','hook':'Begin.'})[0],200)
-            for style, override, expected in [('roblox',None,'In this town,'),('roblox',False,''),
-                                               ('lowpoly',None,''),('analog',True,'In this town,')]:
-                story=replace(ep, opening_policy='default',style=style,require_town_hook=override)
-                self.assertEqual(story.spoken_prefix,expected)
+            self.assertEqual(stories.spoken_prefix('default'),'')
+            for style in ('roblox','lowpoly','analog'):
+                for policy in ('default','free'):
+                    story=replace(ep, opening_policy=policy,style=style)
+                    self.assertEqual(story.spoken_prefix,'')
+                    check.check_script(story)
+            with self.assertRaises(ValueError):
+                stories.spoken_prefix('town')
             for story in [replace(ep,opening_policy='exact',opening_prefix=''),
                           replace(ep,opening_policy='exact',opening_prefix='Missing,'),
                           replace(ep,script=[(.01,'Spoken')]), replace(ep,script=[(0,'One'),(0,'Two')]),

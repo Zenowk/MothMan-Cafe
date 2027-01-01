@@ -140,7 +140,7 @@ _PRESETS = {
                        voices=_VOICES['google']),
         'elevenlabs': dict(label='ElevenLabs', format='elevenlabs',
                            destination='https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=pcm_24000',
-                           models=['eleven_multilingual_v2', 'eleven_turbo_v2_5', 'eleven_flash_v2_5'],
+                           models=['eleven_v4', 'eleven_multilingual_v2', 'eleven_turbo_v2_5', 'eleven_flash_v2_5'],
                            voices=_VOICES['elevenlabs'], voice_labels=_VOICE_LABELS['elevenlabs'],
                            custom_voice=True, controls=['speed']),
         'cartesia': dict(label='Cartesia', format='cartesia',
@@ -397,6 +397,8 @@ def _resolve(body):
             voices = list(spec.get('voices', ()))
             voice_labels = dict(spec.get('voice_labels', {}))
             controls = list(spec.get('controls', ()))
+            if provider == 'elevenlabs' and model in ('eleven_v4', 'eleven_v4_turbo'):
+                controls = []
             custom_voice = bool(spec.get('custom_voice'))
             probe_voice = _field(body, 'probe_voice') or (voices[0] if voices else 'alloy')
         if '{voice}' in destination:
@@ -900,7 +902,7 @@ def _speech_request(config, text, voice, instructions, speed):
                 'instructions': config['speech_prefix'] + instructions, 'audio': {'output': output}, 'output_modalities': ['audio']}}
     if fmt == 'elevenlabs':
         settings = {'stability': 0.5, 'similarity_boost': 0.75}
-        if speed != 1:
+        if speed != 1 and config['model'] not in ('eleven_v4', 'eleven_v4_turbo'):
             settings['speed'] = speed
         return {'text': text, 'model_id': config['model'], 'voice_settings': settings}
     if fmt == 'cartesia':

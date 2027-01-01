@@ -249,8 +249,18 @@ def analyze_frames(frames_dir: Path, *, strip_out: Path | None = None) -> dict:
     imgs = [Image.open(p).convert('RGB') for p in paths]
     lumas = [ImageStat.Stat(im.convert('L')).mean[0] for im in imgs]
     findings: list[dict] = []
+    # Deliberate hitstops and impact frames (marker written by render.py) are not defects.
+    marker = frames_dir / 'impact.json'
+    windows = json.loads(marker.read_text(encoding='utf-8')).get('windows', []) if marker.is_file() else []
+    intended = set()
+    for i, p in enumerate(paths):
+        number = p.stem.rsplit('_', 1)[-1]
+        if number.isdigit() and any(a - 1 <= int(number) <= b for a, b in windows):
+            intended.add(i)
 
     for i in range(1, len(imgs)):
+        if i in intended:
+            continue
         diff = ImageChops.difference(imgs[i - 1].resize((160, 284)), imgs[i].resize((160, 284)))
         mean_diff = sum(ImageStat.Stat(diff).mean) / 3.0
         if mean_diff < 0.08:
@@ -259,7 +269,7 @@ def analyze_frames(frames_dir: Path, *, strip_out: Path | None = None) -> dict:
     # Detect single-frame warm-up or lighting spike relative to neighbors
     for i in range(1, len(lumas) - 1):
         nbr = 0.5 * (lumas[i - 1] + lumas[i + 1])
-        if abs(lumas[i] - nbr) > 42.0:
+        if i not in intended and abs(lumas[i] - nbr) > 42.0:
             findings.append({'severity': 'error', 'kind': 'single_frame_flash', 'frame': paths[i].name, 'detail': f'Luma {lumas[i]:.1f} spikes against neighbors {nbr:.1f}'})
 
     # Detect unintended high-frequency camera jitter via pure-NumPy phase correlation
@@ -272,7 +282,7 @@ def analyze_frames(frames_dir: Path, *, strip_out: Path | None = None) -> dict:
             dx1, dy1 = shifts[i]
             jitter_x = (dx0 * dx1 < 0) and abs(dx0) >= 1.5 and abs(dx1) >= 1.5
             jitter_y = (dy0 * dy1 < 0) and abs(dy0) >= 1.5 and abs(dy1) >= 1.5
-            if jitter_x or jitter_y:
+            if (jitter_x or jitter_y) and i + 1 not in intended:
                 reversals += 1
                 if reversals >= 3:
                     findings.append({

@@ -49,6 +49,9 @@ def load_captions(story: str) -> list:
     path = audio_dir(story) / 'captions.json'
     cues = json.loads(path.read_text(encoding='utf-8'))
     check_captions(ep, cues)
+    if ep.caption_y:
+        # The midpoint picks the height, so a caption never moves while it is on screen.
+        return [[a, b, label, [y for s, y in ep.caption_y if s <= (a + b) / 2][-1]] for a, b, label in cues]
     return cues
 
 
@@ -60,9 +63,17 @@ def _validate_stems(story: str, duration: int, scored: bool, aspect: str, clean_
         stems = (clean if clean_only else mix,)
     else:
         stems = (mix, clean) if scored else (mix if ep.music_in_tiktok else clean,)
+    expected_hits = ''
+    if ep.impact_cues:
+        from vfx import audio_signature, parse_cues
+        expected_hits = audio_signature(parse_cues(ep.impact_cues, ep.duration))
+    marker = source / 'impact.json'
+    baked = json.loads(marker.read_text(encoding='utf-8'))['audio'] if marker.is_file() else ''
+    if baked != expected_hits:
+        raise ValueError(f'{story}: impact cues changed since the mix. Run studio.cmd src/audio.py {story}')
     for stem in stems:
         info = sf.info(stem)
-        expected_samples = duration * info.samplerate
+        expected_samples = int(duration * info.samplerate)
         if info.frames != expected_samples:
             raise ValueError(f'{stem}: expected {expected_samples} sample frames, got {info.frames}')
     return ep, mix, clean
@@ -81,7 +92,7 @@ def movie(story, width, height, scored=False, aspect='9:16', clean_only=False, f
     target = review_dir(story)
     target.mkdir(parents=True, exist_ok=True)
     frame_size = width * height * 3
-    expected = duration * use_fps
+    expected = int(duration * use_fps)
     count = 0
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     ffmpeg = [ffmpeg_exe, '-hide_banner', '-loglevel', 'error', '-xerror']
@@ -153,7 +164,7 @@ def encode_sequence(
         raise ValueError('Episodes must run at least one minute')
     ep, mix, clean = _validate_stems(story, duration, scored, aspect, clean_only)
     use_fps = int(fps or os.environ.get('STUDIO_FPS', str(FPS)))
-    expected = duration * use_fps
+    expected = int(duration * use_fps)
     frames_dir = Path(frames_dir)
     missing = [i for i in range(expected) if not (frames_dir / f'frame_{i:06d}.png').is_file()]
     if missing:

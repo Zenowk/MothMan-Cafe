@@ -172,8 +172,8 @@ def standard_score(foley: Callable[[np.ndarray, np.random.Generator], None] | No
     )
 
 
-def _score(spec: SoundSpec, duration: int, rng):
-    length = duration * RATE
+def _score(spec: SoundSpec, duration: float, rng):
+    length = int(duration * RATE)
     beat_seconds = spec.beat_seconds
     bars = ceil(duration / (4 * beat_seconds))
     bus = np.zeros((length, 2), np.float32)
@@ -231,10 +231,13 @@ def _score(spec: SoundSpec, duration: int, rng):
 
     for start, end, gain in spec.cuts:
         a, b = round(start * RATE), round(min(end, duration) * RATE)
-        bus[a - 4800:a] *= np.linspace(1, gain, 4800, dtype=np.float32)[:, None]
+        if b <= a:
+            continue
+        n = min(a, 4800)
+        bus[a - n:a] *= np.linspace(1, gain, n, dtype=np.float32)[:, None]
         bus[a:b] *= gain
-        if b < length:
-            bus[b:b + 9600] *= np.linspace(gain, 1, 9600, dtype=np.float32)[:, None]
+        n = min(length - b, 9600)
+        bus[b:b + n] *= np.linspace(gain, 1, 9600, dtype=np.float32)[:n, None]
     return bus
 
 
@@ -245,17 +248,33 @@ if (Path(__file__).with_name('productions') / 'scores.py').is_file():
     SOUND_SPECS.update(build_scores())
 
 
-def mix(story, stem):
-    """Return (with original instrumental, speech and foley only), 48 kHz stereo."""
+def _spec(ep):
+    """Hand-written scores win. A story file brings its own sound plan."""
+    if ep.sound_key in SOUND_SPECS or not str(ep.scene_module).endswith('.json'):
+        return SOUND_SPECS[ep.sound_key]
+    import story as words
+    import story_sound
+    from review_store import read_json
+    data = words.load(ep.id)
+    return story_sound.spec(data, words.timed(data, read_json(words.path(ep.id).with_suffix('.clock.json'), None)))
+
+
+def mix(story, stem, bed_gain=None, hits=None):
+    """Return (with original instrumental, speech and foley only), 48 kHz stereo.
+
+    bed_gain (one value per sample) scales foley and score but not speech; hits are added to both cuts.
+    """
     ep = get_episode(story)
-    spec = SOUND_SPECS[ep.sound_key]
-    length = ep.duration * RATE
+    spec = _spec(ep)
+    length = int(ep.duration * RATE)
     rng = np.random.default_rng(4675)
     clean = np.zeros((length, 2), np.float32)
     if spec.foley is not None:
         spec.foley(clean, rng)
         if not spec.dry:
             _room(clean, clean.mean(axis=1), rng, spec.room_decay, .098)
+    if bed_gain is not None:
+        clean *= bed_gain[:, None]
 
     if not spec.dry:
         _room(clean, stem, rng, .65, .027)
@@ -279,6 +298,10 @@ def mix(story, stem):
         power = np.einsum('ij,ij->i', blocks, blocks) / hop
         duck = np.minimum(np.sqrt(gaussian_filter1d(power, 19)) / .092, 1)
         scored.reshape(-1, hop, 2)[:] *= (1 - .29 * duck)[:, None, None]
+    if bed_gain is not None:
+        scored *= bed_gain[:, None]
+    if hits is not None:
+        clean += hits
     scored += clean
     for bus in (scored, clean):
         bus[-6000:] *= np.linspace(1, 0, 6000, dtype=np.float32)[:, None]

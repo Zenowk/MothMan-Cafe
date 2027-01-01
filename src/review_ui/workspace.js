@@ -148,16 +148,15 @@
     if(window.Social && el('social-accounts')) Social.mountAccounts(el('social-accounts'));
   }
 
-  const seedStarter=()=>S.pc.starter==='Custom...'?S.pc.customStarter.trim():S.pc.starter;
+  const seedStarter=()=>S.pc.starter==='Custom...'?S.pc.customStarter.trim():'';
   function opener(source,id) {
-    const policy=source.opening_policy || 'default', prefix=source.opening_prefix || '';
-    const presets=['In this town,','In this world,','In this school,'];
+    const policy=source.opening_policy==='exact'?'exact':'free', prefix=source.opening_prefix || '';
     return `<fieldset class="opening-panel flow" data-opening="${id}"><legend>Spoken opening</legend>
-      <div class="form-grid"><label>Policy<select data-open="opening_policy">${[['default','Style default'],['exact','Exact prefix'],['free','Free opening']].map(([v,t])=>option(v,t,policy)).join('')}</select></label>
+      <div class="form-grid"><label>Policy<select data-open="opening_policy">${[['free','Free opening'],['exact','Exact prefix']].map(([v,t])=>option(v,t,policy)).join('')}</select></label>
       ${id==='episode'?`<label>Creative seed<input type="text" data-open="intro_seed" value="${esc(source.intro_seed||'')}"></label>`:
       `<label>Visual style<select data-open="style">${[['roblox','Roblox'],['lowpoly','Low-poly'],['analog','Analog']].map(([v,t])=>option(v,t,source.style||'roblox')).join('')}</select></label>`}</div>
       <div class="flow" data-exact ${policy==='exact'?'':'hidden'}><label>Prefix source<select data-prefix-source>
-        ${presets.map(p=>option(p,p,prefix)).join('')}${option('custom','Custom',presets.includes(prefix)?'':'custom')}
+        <option value="custom">Custom</option>
         <option value="seed">Use seed starter</option></select></label>
         <label>Exact words<input type="text" maxlength="256" data-open="opening_prefix" value="${esc(prefix)}"></label>
       </div><span class="muted">All policies start at zero and keep the story checks.</span></fieldset>`;
@@ -169,7 +168,6 @@
       const picker=root.querySelector('[data-prefix-source]');
       if(control===picker){
         if(picker.value==='seed')input.value=root.dataset.opening==='episode'?source.intro_seed:seedStarter();
-        else if(picker.value!=='custom')input.value=picker.value;
         else input.value='';
         source.opening_prefix=input.value;
       }else{

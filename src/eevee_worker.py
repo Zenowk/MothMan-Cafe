@@ -14,6 +14,7 @@ from mathutils import Matrix, Vector
 source, folder, width, height = sys.argv[-4:]
 source, folder = Path(source), Path(folder)
 native = source.suffix == '.blend'
+kit = source.suffix == '.json'
 if native:
     bpy.ops.wm.open_mainfile(filepath=str(source))
 else:
@@ -30,6 +31,7 @@ scene.render.image_settings.compression = 0
 scene.render.filepath = str(folder / 'frame.png')
 scene.render.use_persistent_data = True
 objects, materials, images, geometry, shared = {}, {}, {}, {}, {}
+active_lights = set()
 axis = Matrix.Rotation(pi / 2, 4, 'X')
 
 
@@ -139,16 +141,22 @@ def direct(frame):
         obj.hide_render = not data['visible']
         if data.get('lines'):
             streaks(obj,data['points'])
+    current_lights = {data['id'] for data in frame['lights']}
+    for key in active_lights.difference(current_lights):
+        objects[key].hide_render = True
+    active_lights.clear()
+    active_lights.update(current_lights)
     for data in frame['lights']:
         key = data['id']
         if key not in objects:
             kind = {'DirectionalLight':'SUN','SpotLight':'SPOT','PointLight':'POINT'}[data['type']]
             light = bpy.data.lights.new(key,kind)
-            light.use_shadow = data['shadow']
-            if kind == 'SPOT':
-                light.spot_size = 2*data['angle']; light.spot_blend = data['penumbra']
             link(key,light)
         obj = objects[key]
+        obj.data.use_shadow = data['shadow']
+        if obj.data.type == 'SPOT':
+            obj.data.spot_size = 2*data['angle']
+            obj.data.spot_blend = data['penumbra']
         obj.location = axis @ Vector(data['position'])
         if data.get('target'):
             obj.rotation_euler = (axis @ Vector(data['target']) - obj.location).to_track_quat('-Z','Y').to_euler()
@@ -158,7 +166,7 @@ def direct(frame):
 
 
 def _apply_fast_eevee(target_scene, is_native):
-    default_samples = '12' if is_native else '8'
+    default_samples = '16' if kit else '12' if is_native else '8'      # fewer leaves speckled shadows on the kit's soft lights
     try:
         target_scene.eevee.taa_render_samples = max(1, int(os.environ.get('BLENDER_EEVEE_SAMPLES', default_samples)))
     except Exception:
@@ -181,7 +189,11 @@ def _apply_fast_eevee(target_scene, is_native):
                 pass
 
 
-if not native:
+if kit:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from stage import Film
+    film = Film(scene, source)
+elif not native:
     scene.world = bpy.data.worlds.new('Sky')
     scene.camera = link('Camera',bpy.data.cameras.new('Camera'))
     scene.camera.data.sensor_fit = 'VERTICAL'
@@ -194,12 +206,19 @@ if not native:
 _apply_fast_eevee(scene, native)
 
 _default_out = str(folder / 'frame.png')
-_frame_sleep = max(0.0, float(os.environ.get('STUDIO_EEVEE_FRAME_SLEEP_MS', '60') or '60')) / 1000.0
+_frame_sleep = max(0.0, float(os.environ.get('STUDIO_EEVEE_FRAME_SLEEP_MS') or ('10' if kit else '60'))) / 1000.0
 try:
     for line in sys.stdin:
         frame = json.loads(line)
         scene.render.filepath = str(frame.get('out') or _default_out)
-        if native:
+        if kit:
+            film.frame(frame['t'])
+            mark = film.mark(frame['t'])
+            print('EEVEE_MARK ' + mark, flush=True)
+            if frame.get('have') == mark:
+                print('EEVEE_FRAME_SAME', flush=True)
+                continue
+        elif native:
             scene.frame_set(scene.frame_start + round(frame['t'] * scene.render.fps / scene.render.fps_base))
         else:
             direct(frame)

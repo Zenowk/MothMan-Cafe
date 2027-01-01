@@ -9,14 +9,14 @@ Use this mode alongside `.agents/skills/directing-craft/SKILL.md` whenever the c
 
 ## 1. Pick the rendering preset in `Episode`
 
-The cold openings below are style defaults. Honor an explicit `require_town_hook`, `opening_policy='exact'` with a nonempty `opening_prefix`, or `opening_policy='free'`. All policies start at zero.
+Every style opens cold at zero unless the creator sets `opening_policy='exact'` with a nonempty `opening_prefix`.
 
 Register episodes in `src/productions/catalog.py` with `style='lowpoly'` or `style='analog'`. `src/three_engine/stage_host.html` applies the preset before your scene's `setup(THREE, ctx)` runs (`ctx.style` tells the scene which one is active):
 
-| Style | Best for | What the engine does | Script opening rule |
-| --- | --- | --- | --- |
-| `'lowpoly'` | Clean PS1 explainers, empty, low-activity retro outdoors | Renders 468 rows (263x468 in 9:16) with nearest-neighbor upscale (chunky pixels), no antialiasing, light fog (`0.035`) | Cold opening allowed (does not require `"In this town,"`) |
-| `'analog'` | Found footage, EAS broadcasts, security tapes, forest/bunker dread | Renders 468 rows, dense fog (`0.085`), VHS scanlines on the HUD layer | Cold opening allowed (`"Tape four..."`, `"Emergency alert..."`) |
+| Style | Best for | What the engine does |
+| --- | --- | --- |
+| `'lowpoly'` | Clean PS1 explainers, empty, low-activity retro outdoors | Renders 468 rows (263x468 in 9:16) with nearest-neighbor upscale (chunky pixels), no antialiasing, light fog (`0.035`) |
+| `'analog'` | Found footage, emergency broadcasts, security cameras | Renders 468 rows, dense fog (`0.085`), VHS scanlines on the HUD layer |
 
 Captions draw on the HUD canvas above the pixelated 3D layer, so every word stays sharp on phones.
 

@@ -20,7 +20,7 @@ import channel_sync
 import daily_loop
 import review_skills
 from review_store import read_json, write_json
-import test_pipeline
+import pipeline
 
 ROOT = Path(__file__).resolve().parent.parent
 RADAR_FILE = ROOT / 'work' / 'viral-radar.json'
@@ -58,32 +58,32 @@ DEFAULT_ROUTING = {
     'research_radar': {
         'harness': 'OMP',
         'tier': 'lightweight',
-        'goal': 'Pull daily stats, scan viral niche channels/ideas, pick 1 experiment.',
+        'goal': 'Six premises, one winner, a ladder of seven rungs.',
     },
     'script': {
         'harness': 'OMP',
         'tier': 'balanced',
-        'goal': 'Draft 61s+ script, run check.py + cold read, zero bloat.',
+        'goal': 'A minute that keeps bringing something new.',
     },
     'prose_doctor': {
         'harness': 'OMP',
         'tier': 'heavy',
-        'goal': 'Heavy-tier spoken-word punch-up on the Screenplay-Judge-approved Top 3 scripts (~540 words) before storyboards & Brain Rotter.',
+        'goal': 'Read ten seconds at a time and say when you would leave.',
     },
     'model_rig': {
         'harness': 'OMP',
         'tier': 'balanced',
-        'goal': 'Reuse Monster Vault or build/validate rigged model; 1 clean still.',
+        'goal': 'Record the voices, direct every shot, pass the proof sheet.',
     },
     'animation_qa': {
         'harness': 'OMP',
         'tier': 'balanced',
-        'goal': 'Block motion, 2-5s previews, motion_qa.py, max 2 targeted retakes.',
+        'goal': 'Judge the hardest ten seconds with sound.',
     },
     'render_critic': {
         'harness': 'OMP',
         'tier': 'balanced',
-        'goal': 'Fast VHS EEVEE budget, daily_loop.py gate, video_review.py, stop at review/.',
+        'goal': 'Render, fix three moments at most, make the cover and upload text.',
     },
 }
 
@@ -251,7 +251,8 @@ def _t3_prompt(prompt: str, team: dict, env: dict) -> str:
         'task_cancel the first task so it cannot resume later, then delegate that stage once to the backup, '
         'continuing from any files already written, and say in your reply which model ran it. '
         'If it has no backup or the backup also fails, report the blocked stage. Never pick any other model. '
-        'Use fresh readers and critics, separate from the makers. Wait for results before advancing. '
+        'Each role covers these pipeline.py stages: ' + '; '.join(f'{r} = {", ".join(s)}' for r, s in _ROLE_STAGES.items()) + '. '
+        'Give a role only its own brief. Use fresh readers and critics, separate from the makers. Wait for results before advancing. '
         'Report each stage via studio.cmd src/review_studio.py heartbeat --harness "T3 Code" '
         '--stage STAGE --status running|done|blocked --episode ID.\n'
         f'Render environment for the agents: {json.dumps(render_env)}\n{routes}\n\n'
@@ -545,76 +546,19 @@ def maybe_auto_start_next(
 
 _STAGE_ORDER = ('research_radar', 'script', 'prose_doctor', 'model_rig', 'animation_qa', 'render_critic')
 _STAGE_LABELS = {
-    'research_radar': 'Research & Viral Radar',
-    'script': 'Script & Pacing Check',
-    'prose_doctor': 'Prose & Hook Doctor',
-    'model_rig': 'Model & Rig Gate',
-    'animation_qa': 'Animation & Motion QA',
-    'render_critic': 'Render & Final Cut Critic',
+    'research_radar': 'Premise',
+    'script': 'Script',
+    'prose_doctor': 'Cold readers',
+    'model_rig': 'Voices and shots',
+    'animation_qa': 'Ten-second critic',
+    'render_critic': 'Render and package',
 }
-_STAGE_INSTRUCTIONS = {
-    'research_radar': (
-        'Run `studio.cmd src/daily_loop.py prepare` (or read `work/daily-loop/brief-*.md`). '
-        'Every run, perform a lightweight Viral Radar sweep hunting **up-and-coming channels with `10k+` followers** '
-        '(sweet spot `10k-500k`, active in the last 30 days, recent `>=3x` breakout videos) in this niche across TikTok, '
-        'Instagram Reels, and YouTube Shorts. Cache 1-3 channels and 2-4 breakout videos (hooks, view tiers, TikTok sounds, '
-        '`--story-engine`, and `--comment-bait`) '
-        'straight into `work/viral-radar.json` via `studio.cmd src/review_studio.py add-radar-channel` and `add-radar-idea` '
-        '(no duplicate `<slug>-research.md` files). Reuse `viral-benchmarks.md` if `<= 14` days old for deep benchmarks, '
-        'and pick ONE original 61s+ experiment. Stop before scripting.'
-    ),
-    'script': (
-        'Run Stage 0 **8-Idea Concept Tournament** first (`test_pipeline.py prompt-idea-test` -> `record-ideas` -> blind `prompt-idea-judge` -> `select-idea`) '
-        'so only the strongest distinct premise advances. Then write multiple script/screenplay versions using `.agents/skills/media-researcher/references/prose-craft.md`, '
-        'polish with Prose & Hook Doctor, and grade via `score-script --advance-round` aiming for **95+ BLUE (`BLUE_ELITE`)**. '
-        'Rule-check ideas and scripts as pass/fail and score with five fresh readers. After **3 edits** advance the best passing script at 85+, else run `scrap-idea` and return to the 8-Idea Test (max 3 cycles). '
-        'Run `studio.cmd src/check.py <ID> --strict-prose`, synthesize audio via `studio.cmd src/audio.py <ID>`, and verify `check.py <ID> --audio`. '
-        'Do not create 3D scenes or render.'
-    ),
-    'prose_doctor': (
-        'Run `studio.cmd src/test_pipeline.py prompt-prose-doctor --slug <slug>` on the Screenplay-Judge-approved Top 3 scripts '
-        'using `.agents/skills/media-researcher/references/prose-craft.md` and `studio/Roblox Studio/research/scroll-judge-playbook.md` '
-        '(`POSTMORTEM` + `REAL HITS`) **before** building the 3 storyboards and sending them to the TikTok Brain Rotter. '
-        'Punch up each opening 10 words, spoken rhythm, subtext, human detail, and cold ending, save each via '
-        '`studio.cmd src/test_pipeline.py update --slug <slug> --variant <ID> --hook "..." --summary "..."`, '
-        'and verify the final winning episode with `studio.cmd src/check.py <ID> --strict-prose` before `studio.cmd src/audio.py <ID>`. '
-        'Do not touch eliminated variants, scenes, or renders.'
-    ),
-    'model_rig': (
-        'For creature-free stories, verify the human rigs, props and environment and skip creature steps. For a creature, check `studio.cmd src/monsters.py list` first, reusing an existing asset ONLY when its own series returns. '
-        'Otherwise follow `.agents/skills/creature-foundry/SKILL.md` ("Anti-Plushie / Uncanny Anatomy" + Recipe F) to build '
-        'a fresh rigged Blender 5.x creature. Never ship primitive sticks, Funko/doll '
-        'proportions, oversized round glossy eyes, or uniform plastic roughness. Render a 3-angle turnaround (front, 3/4, '
-        'dim rim-lit) and pass the fresh-context **Toy vs. Terror** audit plus `motion_qa.py --silhouette` before rigging or animating. '
-        'Include a concrete Creative Bet (silhouette, prop, or staging risk) and avoid recycling the camera or visual formula of the last 2 episodes. '
-        'Stop before full animation.'
-    ),
-    'animation_qa': (
-        'Load only `animation-craft`, `creature-animation` (if non-human), and `animation-qa`. '
-        'Block weighted poses and render short 2-5s motion tests. Run `studio.cmd src/motion_qa.py` on telemetry '
-        'and preview frames, inspect the contact strip, and allow at most 2 targeted retakes on affected beats only. '
-        'Identify and fix at least 3 concrete visual or motion flaws from the actual preview strip before signing off. '
-        'Reuse approved clips and do not rewrite the scene script.'
-    ),
-    'render_critic': (
-        'Render clean `1080x1920` native Blender EEVEE via `studio.cmd src/render.py <ID> --resume` '
-        '(use `--range START END` for targeted retakes; `blender_slot` caps concurrent Blender processes at 2 max, 1 for heavy EEVEE/MPFB). '
-        'Use the fast VHS budget (`540x960`, `taa_render_samples=5-8`, `use_motion_blur=False`, `volumetric_tile_size=\'4\'`, '
-        '`volumetric_samples=96`, `use_persistent_data=True`, PNG `compression=1`) + `src/vhs_pass.py` **ONLY** for '
-        'in-world recordings or first-person POV (camcorder, CCTV, dashcam, bodycam); keep third-person / omniscient stories clean. '
-        'Reuse approved `motion-tests/` frames. '
-        'Run `studio.cmd src/daily_loop.py gate --episode <ID> --video review/<slug>/TikTok.mp4`, inspect '
-        '`video_review.py` contact sheets, and do at most 2 targeted retakes. '
-        'Score tiers: **95-100 BLUE (`BLUE_ELITE`, Best of the Best - ALWAYS THE GOAL)**, **90-94 GREEN (`GREEN_STRONG`)**, '
-        '**81-89 AMBER (`AMBER_FLOOR`, NEVER accept or stop on a first cut in Amber)**, **<81 RED (blocked)**. '
-        'Identify and fix at least 3 concrete visual or pacing flaws from `video_review.py` contact sheets and **NEVER ask the creator for permission to run a polish pass**: '
-        'execute up to 3 autonomous targeted polish retake passes (using `--range START END` on affected shots only) to push toward BLUE 95+ (at minimum GREEN 90-94) before stopping at `review/<slug>/`. '
-        'Generate `thumbnail.png`, captions, `tiktok-upload.txt`, and `upload-package.json` with 1 primary + 1 backup '
-        'TikTok song matched to the episode theme from the `>= 10`-track researched pool in `work/viral-radar.json` '
-        '(`sounds` / `ideas`) and `viral-benchmarks.md` (append 5-8 fresh tracks if `< 10` exist; write `tiktok.sound_search_hint` '
-        'in `upload-package.json`, plus title/artist, search phrase, match rationale, and `8-15%` in-app volume in `tiktok-upload.txt`). '
-        'Update `manifest.json` (`publish.py`), and STOP at `review/<slug>/`. Never auto-approve or auto-publish.'
-    ),
+# Saved teams use these role keys. Each role covers these pipeline stages.
+_ROLE_STAGES = {'research_radar': ('premise',), 'script': ('script',), 'prose_doctor': ('script',),
+                'model_rig': ('voice', 'film'), 'animation_qa': ('scene',), 'render_critic': ('render', 'package')}
+_ROLE_NOTES = {
+    'prose_doctor': 'You are the cold reader, not the writer. Run `studio.cmd src/story.py read <ID> --reader R1` and answer part by part. Never open the story file.',
+    'animation_qa': 'You judge the ten-second scene. Run `studio.cmd src/scene_gate.py prompt <ID>`, watch and listen to the clip, and record your verdict. Do not judge a scene you made.',
 }
 
 
@@ -835,7 +779,7 @@ def build_state(
     activity_path: Path = ACTIVITY_FILE,
     routing_path: Path = ROUTING_FILE,
     handoff_path: Path = HANDOFF_FILE,
-    pipeline_dir: Path = test_pipeline.DEFAULT_PIPELINE_DIR,
+    pipeline_dir: Path | None = None,
 ) -> dict:
     channels = [dict(c) for c in (channel_sync.load_channels(channels_path).get('channels') or [])]
     history = _last_sync_history(history_path)
@@ -859,13 +803,12 @@ def build_state(
     profile = channel_metrics.load_profile(profile_path)
     metrics = channel_metrics.generate_report(profile)
     radar = _load_radar(radar_path)
-    pipeline_runs = test_pipeline.list_runs(pipeline_dir=pipeline_dir)
+    pipeline_runs = [pipeline.summary(r) for r in pipeline.runs(pipeline_dir)[:12]]
     niches = sorted({
         *DEFAULT_NICHES,
         *(c.get('niche', 'horror') for c in channels),
         *(r.get('niche', 'horror') for r in radar['channels']),
         *(i.get('niche', 'horror') for i in radar['ideas']),
-        *(p.get('niche', 'horror') for p in pipeline_runs),
     })
     handoff = read_json(handoff_path, None)
     omp_info = _omp_status(loop_dir / 'omp-run.log')
@@ -878,6 +821,7 @@ def build_state(
         'latest_brief': _latest_brief(loop_dir),
         'radar': radar,
         'pipeline_runs': pipeline_runs,
+        'lanes': {k: {n: v[n] for n in ('name', 'engine', 'genre', 'blend')} for k, v in pipeline.story.LANES.items()},
         'harnesses': _harness_snapshot(activity_path, omp_running=omp_info['running']),
         'routing': _load_routing(routing_path),
         'tier_models': daily_loop.resolve_tier_models(sched_saved.get('omp_model', 'auto')),
@@ -953,6 +897,7 @@ def build_stage_prompt(
             f"   - `studio.cmd src/review_studio.py add-radar-idea --platform tiktok --niche \"{clean_niche}\" --title \"...\" --hook \"...\" --views \"320K\" --sound \"Track - Artist\" --story-engine \"...\" --comment-bait \"...\" --url \"https://...\"`\n"
             "5. Return the compact summary list when finished.\n"
             + creative_guidance.EVIDENCE
+            + '\n' + creative_guidance.RESEARCH
         )
         return {'stage': stage, 'harness': 'Antigravity', 'tier': 'lightweight', 'text': text}
 
@@ -980,47 +925,49 @@ def build_stage_prompt(
         f"`studio.cmd src/review_studio.py heartbeat --harness \"{routing['harness']}\" --stage {stage} --status running --episode \"{ep}\" --tier {routing['tier']}`",
         f"`studio.cmd src/review_studio.py heartbeat --harness \"{routing['harness']}\" --stage {stage} --status done --episode \"{ep}\" --tier {routing['tier']}`",
         '',
-        '## Scope',
-        _STAGE_INSTRUCTIONS[stage].replace('<ID>', ep),
+        '## Your job',
     ]
-    if stage in ('research_radar', 'script'):
-        lines.extend([creative_guidance.IDEATION, creative_guidance.EVIDENCE])
-        if stage == 'script':
-            lines.append(creative_guidance.IDEA_REPAIR)
-    elif stage == 'render_critic':
-        lines.append(creative_guidance.JUDGING)
+    run = None
+    if episode_id:
+        try:
+            run = pipeline.load(ep)
+        except ValueError:
+            pass
+    if stage in _ROLE_NOTES:
+        lines.append(_ROLE_NOTES[stage].replace('<ID>', ep))
+    elif run and run['stage'] in _ROLE_STAGES[stage]:
+        lines.append(pipeline.brief(run))
+    else:
+        names = ' and '.join(f'`{s}`' for s in _ROLE_STAGES[stage])
+        if stage == 'research_radar' and not run:
+            lane = pipeline.pick_lane(schedule.get('presets'))
+            lines.append(f'Start with `studio.cmd src/pipeline.py start {ep} --title "Two To Four Words" --lane {lane}`.')
+        lines.append(f'You own {names}. `studio.cmd src/pipeline.py next {ep}` prints the brief. Do it, then run `studio.cmd src/pipeline.py done {ep}`. '
+                     'If the run is on another stage, stop and say so.')
     try:
         disabled = review_skills.disabled_skill_ids()
         if disabled:
             lines.extend(['', f"Disabled skills (do NOT load or use): `{', '.join(disabled)}`."])
     except Exception:
         pass
-    if brief and stage in ('research_radar', 'script'):
-        lines.extend([
-            '',
-            f"Current daily brief mode: `{brief['directive']['mode']}` (read `work/daily-loop/brief-{brief['date']}.md` only, not full project history).",
-        ])
-    if idea:
+    if idea and stage != 'render_critic':
         lines.extend([
             '',
             '## Selected Viral Idea',
             f"- Title: {idea.get('title', '')}",
             f"- Platform: {idea.get('platform', '')} | Hook pattern: {idea.get('hook_pattern', '')}",
             f"- Views note: {idea.get('views_note', '')}",
+            f"- Source: {idea.get('source_url') or 'unavailable'}",
         ])
         if idea.get('sound'):
             lines.append(f"- TikTok sound: {idea['sound']}")
         if idea.get('story_engine'):
             lines.append(f"- Story engine: {idea['story_engine']}")
         if idea.get('comment_bait'):
-            lines.append(f"- Comment bait: {idea['comment_bait']}")
+            lines.append(f"- Comment bait: {idea['comment_bait']} (hypothesis until checked against comments)")
     lines.extend([
         '',
-        '## Token-efficiency & safety rules',
-        '- Read ONLY the files needed for this single stage. Never load full repo history or unrelated episodes.',
-        '- Reuse unchanged clips/audio stems, and reuse Monster Vault rigs only when they genuinely fit the story. Never spawn dozens of throwaway helper scripts.',
-        '- Keep summary reply to <=6 lines: changed paths, QA output, blockers, and next stage.',
-        '- Stop strictly at `review/<slug>/`. Never auto-approve or auto-publish.',
+        'Reply in six lines or fewer: what changed, what the test said, what blocks the next stage. Stop at review/. Never approve or publish.',
     ])
     return {'stage': stage, 'harness': routing['harness'], 'tier': routing['tier'], 'text': '\n'.join(lines)}
 
@@ -1163,7 +1110,7 @@ def dispatch(
     activity_path: Path = ACTIVITY_FILE,
     routing_path: Path = ROUTING_FILE,
     handoff_path: Path = HANDOFF_FILE,
-    pipeline_dir: Path = test_pipeline.DEFAULT_PIPELINE_DIR,
+    pipeline_dir: Path | None = None,
     fetcher=None,
 ) -> dict:
     def _state():
@@ -1533,53 +1480,19 @@ def dispatch(
             loop_dir=loop_dir,
         )
 
-    if action == 'pipeline_create':
-        test_pipeline.create_run(
-            str(body.get('slug', '')),
-            niche=_clean_niche(body.get('niche') or _default_niche(channels_path)),
-            concept=str(body.get('concept', '')),
-            count=int(body.get('count', test_pipeline.DEFAULT_VARIANT_COUNT) or test_pipeline.DEFAULT_VARIANT_COUNT),
-            pipeline_dir=pipeline_dir,
-        )
+    if action == 'pipeline_start':
+        presets = daily_loop.load_schedule(loop_dir).get('presets') or {}
+        title = str(body.get('title', '')).strip()
+        slug = str(body.get('slug', '')).strip() or re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')
+        if not title:
+            raise ValueError('Give the video a title.')
+        lane = str(body.get('lane', 'auto'))
+        pipeline.start(slug, title, lane if lane in pipeline.story.LANES else pipeline.pick_lane(presets), str(body.get('idea', '')), presets)
         return _state()
 
-    if action == 'pipeline_update':
-        test_pipeline.update_variant(
-            str(body.get('slug', '')),
-            str(body.get('variant', '')),
-            hook=body.get('hook'),
-            script_summary=body.get('script_summary'),
-            storyboard_path=body.get('storyboard_path'),
-            frame1_path=body.get('frame1_path'),
-            pacing_notes=body.get('pacing_notes'),
-            voice_plan=body.get('voice_plan'),
-            pipeline_dir=pipeline_dir,
-        )
+    if action == 'pipeline_reopen':
+        pipeline.reopen(str(body.get('slug', '')), str(body.get('stage', '')))
         return _state()
-
-    if action == 'pipeline_score':
-        test_pipeline.score_variant(
-            str(body.get('slug', '')),
-            str(body.get('variant', '')),
-            scroll_stop=int(body.get('scroll_stop', 0)),
-            hook_punch=int(body.get('hook_punch', 0)),
-            pacing_resets=int(body.get('pacing_resets', 0)),
-            phone_clarity=int(body.get('phone_clarity', 0)),
-            payoff_rewatch=int(body.get('payoff_rewatch', 0)),
-            verdict_note=str(body.get('verdict_note', '')),
-            reviewer=str(body.get('reviewer', 'TikTok Brain Rotter')),
-            pipeline_dir=pipeline_dir,
-        )
-        return _state()
-
-    if action == 'pipeline_promote':
-        res = test_pipeline.promote_winner(
-            str(body.get('slug', '')),
-            str(body.get('variant', '')),
-            force=bool(body.get('force', False)),
-            pipeline_dir=pipeline_dir,
-        )
-        return {'winner': res['winner'], 'state': _state()}
 
     if action == 'postmortem_prompt':
         res = daily_loop.build_postmortem_prompt(
@@ -1602,28 +1515,8 @@ def dispatch(
         }
 
     if action == 'pipeline_prompt':
-        slug = str(body.get('slug', '')).strip()
-        kind = str(body.get('kind', 'judge')).strip().lower()
-        if kind == 'idea_test':
-            return {'stage': 'pipeline_idea_test', 'harness': 'OMP', 'tier': 'balanced',
-                    'text': test_pipeline.build_idea_test_prompt(slug, pipeline_dir=pipeline_dir)}
-        if kind == 'idea_judge':
-            return {'stage': 'pipeline_idea_judge', 'harness': 'OMP', 'tier': 'lightweight',
-                    'text': test_pipeline.build_idea_judge_prompt(slug, pipeline_dir=pipeline_dir)}
-        if kind == 'variants':
-            return {'stage': 'pipeline_variants', 'harness': 'Antigravity', 'tier': 'balanced',
-                    'text': test_pipeline.build_variants_prompt(slug, pipeline_dir=pipeline_dir)}
-        if kind == 'script_judge':
-            return {'stage': 'pipeline_script_judge', 'harness': 'Claude', 'tier': 'lightweight',
-                    'text': test_pipeline.build_script_judge_prompt(slug, pipeline_dir=pipeline_dir)}
-        if kind == 'prose_doctor':
-            return {'stage': 'pipeline_prose_doctor', 'harness': 'OMP', 'tier': 'heavy',
-                    'text': test_pipeline.build_prose_doctor_prompt(slug, pipeline_dir=pipeline_dir)}
-        if kind == 'post_judge':
-            return {'stage': 'pipeline_post_judge', 'harness': 'OMP', 'tier': 'balanced',
-                    'text': test_pipeline.build_post_render_judge_prompt(slug, str(body.get('video', '')), pipeline_dir=pipeline_dir)}
-        return {'stage': 'pipeline_judge', 'harness': 'Claude', 'tier': 'balanced',
-                'text': test_pipeline.build_brain_rotter_prompt(slug, pipeline_dir=pipeline_dir)}
+        run = pipeline.load(str(body.get('slug', '')).strip())
+        return {'stage': run['stage'], 'harness': 'Any agent', 'tier': 'balanced', 'text': pipeline.brief(run)}
 
     raise ValueError(f'Unknown studio action: {action}')
 

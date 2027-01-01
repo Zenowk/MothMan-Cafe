@@ -37,7 +37,7 @@ class ReviewStudioTests(unittest.TestCase):
                 'platform': 'youtube',
                 'url': '@HorrorDemo',
                 'niche': 'horror',
-                'series_format': 'analog-kaiju',
+                'series_format': 'horror-comedy',
             }, **kw)
             self.assertEqual(len(st['channels']), 1)
             self.assertEqual(st['channels'][0]['niche'], 'horror')
@@ -133,11 +133,10 @@ class ReviewStudioTests(unittest.TestCase):
                 title='Cache-Test',
                 part=None,
                 duration=65,
-                script=[(0, 'Signal started at midnight.')],
+                script=[(0, 'The signal started.')],
                 scene_module='scene.py',
                 sound_key='cache-test-ep',
                 style='analog',
-                require_town_hook=False,
             )
             review_app._AUDIO_CHECK_CACHE.pop(ep.id, None)
             with (
@@ -172,7 +171,7 @@ class ReviewStudioTests(unittest.TestCase):
             js = resp.read().decode('utf-8')
             self.assertEqual(resp.status, 200)
             self.assertIn('StudioHub', js)
-            for marker in ('gpt-6.3-astra', 'gpt-6.2-sol', 'claude-sonnet-5-6', 'gemini-4-neon', 'gemini-helium-high', 'st-omp-model-custom', 'st-exp-slider', 'st-presets-form', 'name="renderer"', 'name="recurring_cast"', 'name="gpu_yield_ms"', 'name="render_fps"', 'fit story; fresh if needed', 'st-voice-select', 'st-blue', 'BLUE_ELITE'):
+            for marker in ('gpt-6.3-astra', 'gpt-6.2-sol', 'claude-sonnet-5-6', 'gemini-4-neon', 'gemini-helium-high', 'st-omp-model-custom', 'st-exp-slider', 'st-presets-form', 'name="renderer"', 'name="recurring_cast"', 'name="gpu_yield_ms"', 'name="render_fps"', 'fit story; fresh if needed', 'st-voice-select', 'data-lane', 'viewPipeline'):
                 self.assertIn(marker, js)
             conn.close()
 
@@ -196,50 +195,46 @@ class ReviewStudioTests(unittest.TestCase):
 
     def test_creator_prompts_voice_and_pipeline_options(self):
         base = review_prompts.creator_prompts({
-            'starter': 'In this town,', 'premise': 'the fog never lifts', 'format': 'standalone',
+            'starter': 'Custom...', 'customStarter': 'Every morning,', 'premise': 'the sign is wrong', 'format': 'standalone',
             'voice': 'classic', 'opening_policy': 'default', 'style': 'roblox',
-            'genres': ['Horror anthology'], 'sourceMode': 'original',
+            'genres': ['Horror'], 'sourceMode': 'original',
         }, None, [])
         self.assertIn('voice=classic', base['research'])
         self.assertIn('Stop separately for script, storyboard, motion', base['research'])
         self.assertNotIn('voice_direction', base['research'])
 
         card = {
-            'id': 'bridge-v2', 'title': 'Bridge Test', 'genre': 'Analog horror',
-            'hook': 'Stay off the trestle.', 'one_sentence_rule': 'Seven lamps blink back.',
-            'beats': '1. Radio\n2. Blackout\n3. Footstep\n4. Reveal', 'twist': 'The lamps move.',
+            'id': 'sample-card', 'title': 'Sample Card', 'genre': 'Analog horror',
+            'hook': 'The sign blinks first.', 'one_sentence_rule': 'Read the sign aloud.',
+            'beats': '1. Radio\n2. Blackout\n3. Footstep\n4. Reveal', 'twist': 'The sign answers.',
             'notes': 'Found footage VHS.', 'opening_policy': 'free', 'opening_prefix': '',
         }
         rich = review_prompts.creator_prompts({
-            'starter': 'None (cold open)', 'premise': 'Found footage from the trestle.',
+            'starter': 'None (cold open)', 'premise': 'Found footage of the sign.',
             'format': 'standalone', 'voice': 'auto', 'voice_source': 'elevenlabs',
             'cast_mode': 'diegetic_only', 'voice_fx': 'radio',
-            'voice_direction': 'clipped bridge dispatch', 'audio_mix': 'no_score',
+            'voice_direction': 'clipped radio read', 'audio_mix': 'no_score',
             'renderer_mode': 'eevee_vhs', 'aspect': 'both', 'pipeline_mode': 'auto_review_3x',
             'monster_mode': 'new_rigged', 'target_harness': 'Claude',
             'opening_policy': 'free', 'style': 'analog',
-            'genres': ['Kaiju / Found footage'], 'sourceMode': 'original',
+            'genres': ['Found footage'], 'sourceMode': 'original',
             'draftPitch': card,
         }, None, [], selected=card)
         for key in ('research', 'final'):
             self.assertIn('voice=auto', rich[key])
             self.assertIn('voice_source=elevenlabs', rich[key])
             self.assertIn('voice_fx=radio', rich[key])
-            self.assertIn('clipped bridge dispatch', rich[key])
+            self.assertIn('clipped radio read', rich[key])
             self.assertIn('No continuous narrator', rich[key])
             self.assertIn('no_score', rich[key])
             self.assertIn('eevee_vhs', rich[key])
-            self.assertIn('draft 8 distinct text-only scripts', rich[key])
-            self.assertIn('Screenplay Judge', rich[key])
-            self.assertIn('81+/100', rich[key])
-            self.assertIn('test_pipeline.py', rich[key])
-            self.assertIn('daily_loop.py gate', rich[key])
+            self.assertIn('src/pipeline.py start', rich[key])
             self.assertIn('heartbeat --harness "Claude"', rich[key])
             self.assertIn('without pausing to ask the creator', rich[key])
             self.assertIn('implement them yourself', rich[key])
             self.assertNotIn('Stop separately for script, storyboard, motion', rich[key])
             self.assertNotIn('without approving, rendering or publishing', rich[key])
-            self.assertEqual(rich['seed'], 'Found footage from the trestle.')
+            self.assertEqual(rich['seed'], 'Found footage of the sign.')
 
     def test_stale_watchdog_and_scorecard_and_disabled_skills_prompt(self):
         with TemporaryDirectory() as tmp:
@@ -291,12 +286,12 @@ class ReviewStudioTests(unittest.TestCase):
             self.assertEqual(c2['followers'], '42K')
             self.assertEqual(len(review_studio._load_radar(radar_path)['channels']), 1)
             i1 = review_studio.add_radar_idea(
-                'tiktok', 'Wrong Elevator Floor', niche='horror', views_note='180K',
+                'tiktok', 'Wrong Sample Title', niche='horror', views_note='180K',
                 story_engine='Domestic betrayal loop', comment_bait='Debate on floor 4 clue',
                 radar_path=radar_path, channels_path=root / 'ch.json',
             )
             i2 = review_studio.add_radar_idea(
-                'tiktok', 'wrong elevator floor', niche='horror', views_note='340K',
+                'tiktok', 'wrong sample title', niche='horror', views_note='340K',
                 sound='Test Track - Artist', comment_bait='Part 2 cliffhanger',
                 radar_path=radar_path, channels_path=root / 'ch.json',
             )
@@ -315,12 +310,11 @@ class ReviewStudioTests(unittest.TestCase):
             self.assertEqual(review_studio.DEFAULT_ROUTING['render_critic']['tier'], 'balanced')
             dp = review_studio.build_stage_prompt('prose_doctor', niche='horror', idea=i2, routing_path=root / 'routing.json', loop_dir=root / 'loop')
             self.assertEqual(dp['tier'], 'heavy')
-            self.assertIn('prompt-prose-doctor', dp['text'])
+            self.assertIn('src/story.py read', dp['text'])
             self.assertIn('Domestic betrayal loop', dp['text'])
             self.assertIn('Part 2 cliffhanger', dp['text'])
             mp = review_studio.build_stage_prompt('model_rig', niche='horror', routing_path=root / 'routing.json', loop_dir=root / 'loop')
-            self.assertIn('creature-foundry', mp['text'])
-            self.assertIn('Toy vs. Terror', mp['text'])
+            self.assertIn('pipeline.py next', mp['text'])
 
     def test_skills_one_click_toggle(self):
         with TemporaryDirectory() as tmp:
@@ -358,13 +352,13 @@ class ReviewStudioTests(unittest.TestCase):
                 activity_path=root / 'activity.json',
                 routing_path=root / 'routing.json',
                 handoff_path=root / 'handoff.json',
-                pipeline_dir=root / 'test-pipeline',
+                pipeline_dir=root / 'pipeline',
             )
             review_studio.dispatch('channel_add', {
                 'platform': 'youtube',
                 'url': 'https://www.youtube.com/channel/UC1234567890123456789012',
                 'niche': 'horror',
-                'series_format': 'analog-kaiju',
+                'series_format': 'horror-comedy',
             }, **kw)
             rss = '''<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
@@ -372,14 +366,14 @@ class ReviewStudioTests(unittest.TestCase):
 </feed>'''
             res = review_studio.dispatch(
                 'loop_run_now',
-                {'skip_pull': False, 'idea_seed': 'Haunted vending machine charges memories.'},
+                {'skip_pull': False, 'idea_seed': 'A sample idea for this run.'},
                 fetcher=lambda _u: rss,
                 **kw,
             )
-            self.assertIn('Daily Autonomous Production Prompt', res['prompt'])
-            self.assertIn('Creator Idea & Notes (PRIORITY SEED)', res['prompt'])
-            self.assertIn('Haunted vending machine charges memories.', res['prompt'])
-            self.assertEqual(res['state']['schedule']['presets']['idea_seed'], 'Haunted vending machine charges memories.')
+            self.assertIn('Make one video', res['prompt'])
+            self.assertIn("The creator's idea", res['prompt'])
+            self.assertIn('A sample idea for this run.', res['prompt'])
+            self.assertEqual(res['state']['schedule']['presets']['idea_seed'], 'A sample idea for this run.')
             ch = res['state']['channels'][0]
             self.assertEqual(ch['last_status'], 'ok')
             self.assertEqual(ch['last_count'], 1)
@@ -397,8 +391,8 @@ class ReviewStudioTests(unittest.TestCase):
 
             logged = review_studio.dispatch('channel_log_post', {
                 'platform': 'tiktok',
-                'series_format': 'analog-kaiju',
-                'bulk_text': 'Bridge Part 1, 14.5K, 68\nBridge Part 2, 2200, 64\n',
+                'series_format': 'horror-comedy',
+                'bulk_text': 'Sample Part 1, 14.5K, 68\nSample Part 2, 2200, 64\n',
             }, **kw)
             self.assertEqual(logged['logged'], 2)
             self.assertEqual(logged['state']['metrics']['platforms']['tiktok']['total_posts'], 2)
@@ -475,7 +469,7 @@ class ReviewStudioTests(unittest.TestCase):
                 self.assertEqual(cmd, ['t3.cmd', 'thread', 'start', '--wait', '--json', '--title',
                                        'Studio production', '--provider', 'codex', '--model',
                                        'gpt-6.3-astra', '.', '-'])
-                self.assertIn('Daily Autonomous Production Prompt', message)
+                self.assertIn('Make one video', message)
                 self.assertNotIn('Per-stage model/effort routing:', message)
                 self.assertIn('delegate_task', message)
                 self.assertIn(team['script'], message)
@@ -537,12 +531,13 @@ class ReviewStudioTests(unittest.TestCase):
                 activity_path=root / 'activity.json',
                 routing_path=root / 'routing.json',
                 handoff_path=root / 'handoff.json',
-                pipeline_dir=root / 'test-pipeline',
+                pipeline_dir=root / 'pipeline',
             )
             fake_env = {
                 'HOME': str(review_studio.ROOT / '.tools' / 'home'),
                 'USERPROFILE': str(review_studio.ROOT / '.tools' / 'home'),
                 'STUDIO_ORIG_USERPROFILE': r'C:\Users\tester',
+                'STUDIO_ORIG_HOME': '',  # Git Bash sets its own HOME
                 'XDG_CACHE_HOME': str(review_studio.ROOT / '.tools' / 'cache'),
             }
             with (
@@ -636,7 +631,7 @@ class ReviewStudioTests(unittest.TestCase):
                 activity_path=root / 'activity.json',
                 routing_path=root / 'routing.json',
                 handoff_path=root / 'handoff.json',
-                pipeline_dir=root / 'test-pipeline',
+                pipeline_dir=root / 'pipeline',
             )
             with mock.patch('review_studio.shutil.which', return_value='C:/bin/omp.exe'):
                 off = review_studio.maybe_auto_start_next(
@@ -765,7 +760,7 @@ class ReviewStudioTests(unittest.TestCase):
                 activity_path=root / 'activity.json',
                 routing_path=root / 'routing.json',
                 handoff_path=root / 'handoff.json',
-                pipeline_dir=root / 'test-pipeline',
+                pipeline_dir=root / 'pipeline',
             )
             fake_bins = {'omp': r'C:\bin\omp.exe', 'codex': r'C:\bin\codex.cmd', 'freehand': r'C:\bin\Freehand.exe', 't3': r'C:\bin\t3.cmd'}
             with mock.patch.object(review_studio, '_find_runner_bin', side_effect=lambda r: fake_bins.get(r)):
@@ -783,7 +778,7 @@ class ReviewStudioTests(unittest.TestCase):
                 )
                 self.assertEqual(fh_res['omp']['runner'], 'freehand')
                 self.assertEqual(fh_res['omp']['mode'], 'gui')
-                self.assertIn('Daily Autonomous Production Prompt', fh_res['prompt'])
+                self.assertIn('Make one video', fh_res['prompt'])
                 self.assertEqual(launched[-1].cmd, [r'C:\bin\Freehand.exe'])
                 self.assertIsNone(review_studio._OMP_PROC)
 

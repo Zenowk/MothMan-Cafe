@@ -1,0 +1,443 @@
+"""One story file per video, and a check that the second half earns its time.
+
+    studio.cmd src/story.py new SLUG --lane containment --title "Title"
+    studio.cmd src/story.py check SLUG            timing, new turns per ten seconds, back half against front half
+    studio.cmd src/story.py read SLUG             a cold reader gets the next ten seconds, never the ending
+    studio.cmd src/story.py read SLUG --reader R1 --stay 4 --learned "..." --expect "..."
+    studio.cmd src/story.py verdict SLUG          names the weakest ten seconds, or passes
+    studio.cmd src/story.py compare               the same numbers for every registered episode
+
+The file is src/productions/kit/SLUG.json. Each line holds the words, what the viewer sees and what is NEW.
+src/stage.py films the same file, so the script and the shot list never drift apart.
+"""
+import argparse
+from difflib import SequenceMatcher
+import json
+import os
+from pathlib import Path
+import re
+from statistics import mean
+
+from review_store import digest, read_json, write_json
+
+ROOT = Path(__file__).resolve().parents[1]
+# cmd.exe drops quoted arguments when it is called from Git Bash in a folder with a space in its name.
+RUN = './studio.sh' if os.environ.get('MSYSTEM') else 'studio.cmd'
+KIT = ROOT / 'src' / 'productions' / 'kit'
+READS = ROOT / 'work' / 'story-reads'
+SHORTEST, LONGEST = 61, 80
+PACE = 3.0          # spoken words per second, used only until the voices are recorded
+SLICE = 10.         # seconds a cold reader gets at a time
+MAX_QUIET = 9.      # longest stretch with nothing new
+MIN_NEW, MIN_TURNS = 7, 3
+LATE_RATIO = .45    # new words per second in the last 20 s, against the first 20 s
+READERS, STAY, REPAIRS = 2, 3., 2
+SAME = .8           # a script this close to the one the readers passed keeps its pass
+
+RIGHTS = ('Named things are welcome when people will know them in one glance. Build our own design for them: no official art, logos, music or clips, '
+          'and no copied dialogue. SCP Wiki and Backrooms Wiki text is CC BY-SA 3.0: put the article, its author and a link in the caption and share the video '
+          'under the same licence. Never use the old SCP-173 sculpture. Slender Man, Jeff the Killer, Smile Dog and Siren Head have owners or unclear rights, '
+          'so use the type of monster instead.')
+LANES = {
+    'worlds': {
+        'name': 'Dropped in the wrong world',
+        'engine': 'The lead lands in a world that runs on its own famous rules (an anime, a game, a horror film, a viral video) and treats it like an ordinary errand.',
+        'grow': 'He uses the rules of his own world to get out of trouble, and this world takes him at his word. Each fix costs him more, and most of them hurt.',
+        'seeds': 'a tournament arc, a boss fight with a queue, a starter village, a dating game, an obstacle course, a magical school, a viral challenge, a cooking contest, a respawn desk',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'absurd', 'mood': 'sitcom'},
+    'containment': {
+        'name': 'Containment comedy',
+        'engine': 'A secure site holds something impossible. The danger is real. The staff treat it as a bad shift.',
+        'grow': 'Each fix for the anomaly becomes the next, larger incident.',
+        'seeds': 'an SCP with a hobby, inspection day, a new hire, a staff party, a swap with a rival site, an exit interview',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'horror', 'mood': 'containment'},
+    'creepypasta': {
+        'name': 'Creepypasta with a problem',
+        'engine': 'A famous kind of internet monster wants something small and human, and is bad at getting it.',
+        'grow': 'Helping it works, which makes the next request worse.',
+        'seeds': 'the Backrooms, a cursed tape, a chain message, a rule list, a hitchhiker, the 3 a.m. challenge, a lost game cartridge',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'horror', 'mood': 'night'},
+    'icon': {
+        'name': 'Pop icon, wrong job',
+        'engine': 'Someone everyone knows in one glance (a slasher, a final girl, an anime rival, a demon king, a kaiju) has to do an ordinary thing.',
+        'grow': 'Their one famous habit solves the first problem and ruins every later one.',
+        'seeds': 'driving test, customer service, flatmate rules, parents evening, dentist, job interview, group project',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'absurd', 'mood': 'sitcom'},
+    'logic': {
+        'name': 'Wrong world logic',
+        'engine': 'Real people are stuck inside the logic of a horror film, an anime or a game, and one of them knows how those work.',
+        'grow': 'Every cliche they dodge makes the world pick a worse one.',
+        'seeds': 'someone narrates their own power, a jump scare that keeps missing, a tournament arc at a supermarket, the friend who says "let us split up"',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'horror', 'mood': 'night'},
+    'rule': {
+        'name': 'Stupid rule, real stakes',
+        'engine': 'One simple impossible rule runs the place. People have built ordinary life around it.',
+        'grow': 'Someone finds a loophole, then the rule finds a loophole.',
+        'seeds': 'school, lift, gym, airport, wedding, supermarket, swimming lesson',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'horror', 'mood': 'sitcom'},
+}
+
+SHAPE = (
+    'The first two seconds show the odd fact or the threat. No greeting, no scene setting.\n'
+    'Build a ladder of seven or more NEW things. Each one changes what the viewer thinks is going on: a fact, a cost, '
+    'an arrival, a reversal, a bigger scale, a worse plan. A reaction, a repeat or another example of the same rule is not new.\n'
+    '- about 20 s, first turn: the thing works in the wrong way.\n'
+    '- near halfway, second turn: the problem itself changes. Hunter becomes hunted, the fix becomes the danger, the helper wants paying.\n'
+    '- 40 to 58 s: the largest thing in the video. Spend the most here.\n'
+    '- last line, third turn: it reverses or reprices everything before it.\n'
+    'State the rule of the world once, in plain words, then check every event against it. Viewers find the hole. '
+    'If a lie, a wish or a monster works in second ten, it worked in second three as well.\n'
+    'Write 150 to 235 words for 61 to 75 seconds: fewer for quick talk and action, more for one narrator. '
+    'Most lines are people talking to each other. A narrator speaks only when the picture cannot.'
+)
+COMEDY = (
+    'One person has the wrong attitude to the danger and never notices. Choose it first: cheerful victim, bored expert, petty motive, '
+    'wrong priority, equal tempers with the monster, misread kindness. Give the others a different one each.\n'
+    'Build a specific fear, then answer it three to six seconds later with something plain. Put the funny word last. Cut after the laugh.\n'
+    'One laugh in every twenty seconds and the biggest in the last twenty. One line should be short and concrete enough to repeat in the comments.\n'
+    'If the story uses a known monster or show, let the scene explain it. Someone who has never heard of it must still laugh. Never recite lore.\n'
+    'Read each line aloud. Cut a line that explains the joke, explains the plot, or could only be said by a writer. '
+    'The first wish anyone would think of is the wrong one: pick the one only this person would make.'
+)
+PREMISE = (
+    'Write six premises. Each is one sentence a stranger would repeat to a friend, then a ladder of seven rungs, '
+    'one short line each, where every rung is larger or stranger than the one before.\n'
+    'If you cannot reach seven rungs without repeating, drop the premise and write another. This is the real test.\n'
+    'For each, say who has the wrong attitude, how the problem changes near halfway, and the last line. No last line yet means it is not ready.\n'
+    'Choose by three questions, in this order. Which one do you want to see the end of? Which has the best rungs 5, 6 and 7? '
+    'Which could be drawn on a napkin? Keep the winner and one runner-up. No scores, no votes, no second batch.'
+)
+READER = (
+    'You are scrolling a phone. You have not seen this video. You get about ten seconds at a time and cannot look ahead. '
+    'Do not open the story file. After each part say how much you want the next one, from 1 (gone) to 5 (do not stop me), '
+    'what you learned that you did not know before, and what you expect next. After the ending, tell whoever sent you which lines made you laugh, '
+    'which lines no real person would say, and anything that broke the story\'s own rule.'
+)
+STOP = set('the a an and or but of to in on at for with it its is was were be been he she they them his her their my me i you '
+           'your we our us that this there then so as by from up out not no do did had has have one just into over when what who if '
+           'all can will would could said says im its dont'.split())
+
+
+def path(slug):
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,60}', str(slug)):
+        raise ValueError('Use lowercase letters, digits and hyphens for the story name.')
+    return KIT / f'{slug}.json'
+
+
+def load(slug):
+    data = read_json(path(slug), None)
+    if not isinstance(data, dict):
+        raise ValueError(f'No story at {path(slug).relative_to(ROOT).as_posix()}')
+    return data
+
+
+def series(page=None):
+    """The creator's own words about the series, and who leads it. Every premise starts here."""
+    page = Path(page) if page else ROOT / 'studio' / 'Roblox Studio' / 'Welcome.md'
+    text = page.read_text(encoding='utf-8') if page.is_file() else ''
+    found = re.search(r'^### The show[^\n]*\n(.*?)(?=^#{1,3} |\Z)', text, re.M | re.S)
+    words = found.group(1).strip() if found else ''
+    lead = re.search(r'\*\*Lead:\*\* *([A-Z][a-z]+)', words)
+    return {'words': words, 'lead': lead.group(1) if lead else ''}
+
+
+def lane(key):
+    return LANES.get(key) or LANES['containment']
+
+
+def create(slug, title, lane_key='containment'):
+    """Start a story file. It is valid JSON with one example line, so the next step is writing."""
+    target = path(slug)
+    if target.exists():
+        raise ValueError(f'{target.name} already exists')
+    if lane_key not in LANES:
+        raise ValueError(f'Lane must be one of {", ".join(LANES)}')
+    lead = series()['lead'] or 'Lead'
+    data = {
+        'id': slug, 'title': re.sub(r'[^A-Za-z0-9]+', '-', title).strip('-'), 'lane': lane_key, 'premise': '', 'want': '', 'runner_up': '',
+        'place': {'kind': 'office', 'time': 'night', 'seed': 1}, 'mood': LANES[lane_key]['mood'],
+        'cast': {lead: [0, 0, 0]},
+        'lines': [{'who': lead, 'say': '', 'see': '', 'new': '', 'face': 'deadpan', 'do': 'talk', 'shot': 'close'}],
+    }
+    write_json(target, data)
+    return target
+
+
+def timed(data, clock=None):
+    """(start, end, line) for every line: recorded times when the voices exist, otherwise an estimate."""
+    lines, out, t = data.get('lines') or [], [], 0.
+    times = (clock or {}).get('times')
+    if times and len(times) == len(lines) + 1:
+        return [(times[i], times[i + 1], line) for i, line in enumerate(lines)]
+    for line in lines:
+        words = len(str(line.get('say') or '').split())
+        span = words / PACE + float(line.get('hold', .2 if words else 1.2))
+        out.append((t, t + span, line))
+        t += span
+    return out
+
+
+def _roots(text):
+    out = []
+    for word in re.findall(r"[a-z']+", text.lower()):
+        word = word.replace("'", '')
+        if word not in STOP:
+            out.append(re.sub(r'(ing|ed|es|s)$', '', word) if len(word) > 4 else word)
+    return out
+
+
+def fade(cues, duration):
+    """New words per second in the last 20 s, divided by the first 20 s. 1 means it never slows down."""
+    seen, early, late = set(), 0, 0
+    for start, end, text in cues:
+        roots = _roots(text)
+        for i, root in enumerate(roots):
+            if root in seen:
+                continue
+            seen.add(root)
+            at = start + (end - start) * i / len(roots)
+            early += at < 20
+            late += at >= duration - 20
+    return late / early if early else 0.
+
+
+def check(data, clock=None):
+    """Facts about the script. `problems` block the voice stage. `notes` are worth a look."""
+    rows = timed(data, clock)
+    problems, notes = [], []
+    if not rows:
+        return {'ok': False, 'problems': ['The story has no lines.'], 'notes': [], 'duration': 0, 'words': 0, 'slices': [], 'fade': 0}
+    length = rows[-1][1]
+    words = sum(len(str(r[2].get('say') or '').split()) for r in rows)
+    # The estimate is rough, so the limits open a little until the voices are recorded.
+    slack = 0 if clock else 4
+    if not SHORTEST - slack <= length <= LONGEST + slack:
+        problems.append(f'Runs about {length:.0f} s. Aim for {SHORTEST} to 75 s.')
+    fresh = [(s, str(r.get('new') or '').strip()) for s, _, r in rows if str(r.get('new') or '').strip()]
+    if len(fresh) < MIN_NEW:
+        problems.append(f'Only {len(fresh)} lines bring something new. A minute needs at least {MIN_NEW}.')
+    edges = [0.] + [s for s, _ in fresh] + [length]
+    for a, b in zip(edges, edges[1:]):
+        # The closing line is allowed to land, so the last gap may run on a little.
+        if b - a > MAX_QUIET + (1.5 if b == length else 0):
+            problems.append(f'Nothing new between {a:.0f} s and {b:.0f} s. Add a turn there or cut it.')
+    for i, (at, text) in enumerate(fresh):
+        for before, old in fresh[:i]:
+            a, b = set(_roots(text)), set(_roots(old))
+            if a and len(a & b) / len(a | b) > .6:
+                problems.append(f'The new thing at {at:.0f} s repeats the one at {before:.0f} s.')
+    turns = [s / length for s, _, r in rows if r.get('turn')]
+    if len(turns) < MIN_TURNS:
+        problems.append(f'{len(turns)} marked turns. Mark {MIN_TURNS}: near 20 s, near 40 s and the last line.')
+    else:
+        for low, high, name in ((.15, .45, 'first turn near 20 s'), (.45, .78, 'second turn near 40 s'), (.84, 1., 'last turn in the closing seconds')):
+            if not any(low <= t <= high for t in turns):
+                problems.append(f'Missing the {name}.')
+    cues = [(s, e, str(r.get('say') or '')) for s, e, r in rows if str(r.get('say') or '').strip()]
+    ratio = fade(cues, length)
+    if ratio < LATE_RATIO:
+        problems.append(f'The last 20 s use {ratio:.0%} as many new words as the first 20 s (need {LATE_RATIO:.0%}). The ending is coasting.')
+    if lane(data.get('lane'))['genre'] == 'comedy':
+        laughs = [s for s, _, r in rows if r.get('laugh')]
+        for a in range(0, int(length) - 9, 20):
+            if not any(a <= s < a + 20 for s in laughs):
+                problems.append(f'No marked laugh between {a} s and {min(a + 20, length):.0f} s.')
+    if not str(data.get('premise') or '').strip() or not str(data.get('want') or '').strip():
+        problems.append('Fill in the premise and what the lead wants.')
+    for s, _, r in rows:
+        say = str(r.get('say') or '')
+        if re.search('[\u2013\u2014\u2018\u2019\u201c\u201d]', say):
+            problems.append(f'{s:.0f} s: use straight quotes and no long dashes.')
+        if not say.strip() and not str(r.get('see') or '').strip():
+            problems.append(f'{s:.0f} s: a silent line needs something to see.')
+    if words / length < 2.4:
+        notes.append(f'{words / length * 60:.0f} words a minute. That is slow unless the pictures carry it.')
+    first = len(cues[0][2].split()) if cues else 0
+    if first > 14:
+        notes.append(f'The opening line is {first} words. Shorter lands faster.')
+    return {'ok': not problems, 'problems': problems, 'notes': notes, 'duration': round(length, 1), 'words': words,
+            'fade': round(ratio, 2), 'slices': slices(data, clock), 'new': len(fresh), 'turns': [round(t * length, 1) for t in turns]}
+
+
+def slices(data, clock=None):
+    """Group whole lines into parts of about ten seconds, with the new things each part brings."""
+    out = []
+    for start, end, line in timed(data, clock):
+        if not out or start >= out[-1]['start'] + SLICE - .5:
+            out.append({'start': round(start, 1), 'end': 0, 'lines': [], 'new': []})
+        part = out[-1]
+        part['end'] = round(end, 1)
+        part['lines'].append({k: line.get(k, '') for k in ('who', 'say', 'see')})
+        if str(line.get('new') or '').strip():
+            part['new'].append(line['new'])
+    if len(out) > 1 and out[-1]['end'] - out[-1]['start'] < 4:
+        last = out.pop()
+        out[-1]['end'] = last['end']
+        out[-1]['lines'] += last['lines']
+        out[-1]['new'] += last['new']
+    return out
+
+
+def script_hash(data):
+    return digest([[line.get(k, '') for k in ('who', 'say', 'see')] for line in data.get('lines') or []])
+
+
+def voice_hash(data):
+    """Everything that changes a recording or its timing. Picture notes do not."""
+    return digest([[line.get(k, '') for k in ('who', 'voice', 'say', 'speak', 'tone', 'face', 'hold', 'breath', 'through')] for line in data.get('lines') or []])
+
+
+def _count(slug, data):
+    """How many rewrites this story has had. Readings belong to one version of the words."""
+    saved = read_json(READS / f'{slug}.json', {})
+    now = script_hash(data)
+    if saved.get('script') != now:
+        saved = {'script': now, 'repairs': saved.get('repairs', 0) + bool(saved.get('failed')), 'failed': False, 'passed': saved.get('passed')}
+    return saved
+
+
+def _answers(slug, data):
+    """Every reader has a file of their own, because readers work side by side."""
+    now, out = script_hash(data), {}
+    for file in sorted((READS / slug).glob('*.json')):
+        saved = read_json(file, {})
+        if saved.get('script') == now:
+            out[file.stem] = saved['answers']
+    return out
+
+
+def read(slug, reader='', stay=None, learned='', expect=''):
+    """Record the answer for the part just shown, then show the next one. The ending stays hidden."""
+    data = load(slug)
+    parts, known = slices(data), _answers(slug, data)
+    reader = re.sub(r'[^A-Za-z0-9_-]', '', reader) or f'R{len(known) + 1}'
+    answers = known.get(reader, [])
+    if stay is not None:
+        if not 1 <= int(stay) <= 5:
+            raise ValueError('--stay is 1 to 5')
+        if len(answers) >= len(parts):
+            raise ValueError(f'{reader} has finished.')
+        if not learned.strip():
+            raise ValueError('Say what you learned. "Nothing" is a valid answer.')
+        answers.append({'stay': int(stay), 'learned': learned.strip()[:300], 'expect': expect.strip()[:300]})
+    write_json(READS / slug / f'{reader}.json', {'script': script_hash(data), 'answers': answers})
+    if len(answers) >= len(parts):
+        return {'reader': reader, 'done': True, 'text': f'{reader} is finished. Thank you. Run: studio.cmd src/story.py verdict {slug}'}
+    part = parts[len(answers)]
+    body = '\n'.join(f"{(x['who'] + ': ') if x['who'] else ''}{x['say']}".strip() + (f"   [{x['see']}]" if x['see'] else '') for x in part['lines'])
+    head = READER + '\n\n' if not answers else ''
+    return {'reader': reader, 'done': False, 'text': (
+        f'{head}--- {part["start"]:.0f} to {part["end"]:.0f} s{", the ending" if len(answers) == len(parts) - 1 else ""} ---\n{body}\n\n'
+        f'Answer with: {RUN} src/story.py read {slug} --reader {reader} --stay N --learned "..." --expect "..."')}
+
+
+def verdict(slug):
+    """Judge the weakest part, so a strong opening cannot hide a weak ending."""
+    data = load(slug)
+    facts, saved, parts = check(data), _count(slug, data), slices(data)
+    done = {k: v for k, v in _answers(slug, data).items() if len(v) == len(parts)}
+    out = {'ok': False, 'state': 'unread', 'repairs': saved['repairs'], 'parts': [], 'problems': list(facts['problems'])}
+    if out['problems']:
+        out['state'] = 'check'
+        return out
+    words = [w for r in data['lines'] for w in str(r.get('say') or '').lower().split()]
+    if len(done) < READERS and SequenceMatcher(None, saved.get('passed') or [], words, False).ratio() >= SAME:
+        # Polishing a line after the readers said yes is what their notes are for. It does not need new readers.
+        return {**out, 'ok': True, 'state': 'passed'}
+    if len(done) < READERS:
+        out['problems'] = [f'{len(done)} of {READERS} cold readers have finished.']
+        return out
+    for i, part in enumerate(parts):
+        out['parts'].append({'start': part['start'], 'end': part['end'], 'stay': round(mean(r[i]['stay'] for r in done.values()), 1),
+                             'learned': [r[i]['learned'] for r in done.values()]})
+    half = len(parts) // 2
+    early, late = (mean(p['stay'] for p in side) for side in (out['parts'][:half], out['parts'][half:]))
+    for p in out['parts']:
+        if p['stay'] < STAY:
+            out['problems'].append(f"{p['start']:.0f} to {p['end']:.0f} s scored {p['stay']}. Readers learned: {' / '.join(p['learned'])}")
+    if late < early - .5:
+        out['problems'].append(f'Interest falls from {early:.1f} in the first half to {late:.1f} in the second.')
+    if out['parts'][-1]['stay'] < 4:
+        out['problems'].append(f"The ending scored {out['parts'][-1]['stay']}. It needs 4.")
+    out['ok'] = not out['problems']
+    out['state'] = 'passed' if out['ok'] else 'swap' if saved['repairs'] >= REPAIRS else 'repair'
+    saved['failed'] = not out['ok']
+    if out['ok']:
+        saved['passed'] = words
+    write_json(READS / f'{slug}.json', saved)
+    return out
+
+
+def repair_note(result):
+    if result['state'] == 'repair':
+        return 'Rewrite only the parts named above. Give each one a new turn. Leave the parts that held alone.'
+    if result['state'] == 'swap':
+        return 'Two rewrites did not fix it, so the premise is thin. Write the runner-up premise instead. Do not open a new idea round.'
+    return ''
+
+
+def compare():
+    """The back-half numbers for every registered episode, so the thresholds can be checked against real results."""
+    from stories import EPISODES
+    rows = []
+    for key, ep in EPISODES.items():
+        words = sum(len(t.split()) for _, t in ep.script)
+        if words < 100 or not 60 <= ep.duration <= 100:
+            continue
+        cues = [(s, ep.script[i + 1][0] if i + 1 < len(ep.script) else ep.duration, t) for i, (s, t) in enumerate(ep.script)]
+        rows.append({'id': key, 'seconds': ep.duration, 'words': words, 'fade': round(fade(cues, ep.duration), 2)})
+    return sorted(rows, key=lambda r: -r['fade'])
+
+
+def show(facts):
+    print(f"{facts['duration']} s, {facts['words']} words, {facts.get('new', 0)} new things, last 20 s at {facts['fade']:.0%} of the opening")
+    for part in facts['slices']:
+        print(f"  {part['start']:5.1f}-{part['end']:<5.1f} {len(part['new'])} new  {' | '.join(part['new'])[:110]}")
+    for p in facts['problems']:
+        print('FIX  ' + p)
+    for n in facts['notes']:
+        print('NOTE ' + n)
+    print('PASS' if facts['ok'] else 'NOT YET')
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='cmd', required=True)
+    q = sub.add_parser('new')
+    q.add_argument('slug'), q.add_argument('--title', required=True), q.add_argument('--lane', choices=LANES, default='containment')
+    for name in ('check', 'verdict'):
+        sub.add_parser(name).add_argument('slug')
+    q = sub.add_parser('read')
+    q.add_argument('slug'), q.add_argument('--reader', default=''), q.add_argument('--stay', type=int)
+    q.add_argument('--learned', default=''), q.add_argument('--expect', default='')
+    sub.add_parser('compare')
+    a = p.parse_args(argv)
+    try:
+        if a.cmd == 'new':
+            print(create(a.slug, a.title, a.lane))
+        elif a.cmd == 'check':
+            facts = check(load(a.slug), read_json(KIT / f'{a.slug}.clock.json', None))
+            show(facts)
+            return 0 if facts['ok'] else 1
+        elif a.cmd == 'read':
+            print(read(a.slug, a.reader, a.stay, a.learned, a.expect)['text'])
+        elif a.cmd == 'verdict':
+            result = verdict(a.slug)
+            for part in result['parts']:
+                print(f"  {part['start']:5.1f}-{part['end']:<5.1f} stay {part['stay']}")
+            for line in result['problems'] + [repair_note(result)]:
+                if line:
+                    print(line)
+            print('PASS' if result['ok'] else result['state'].upper())
+            return 0 if result['ok'] else 1
+        else:
+            for r in compare():
+                print(f"{r['fade']:5.2f}  {r['words']:4} words {r['seconds']:4} s  {r['id']}")
+    except ValueError as error:
+        print(error)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

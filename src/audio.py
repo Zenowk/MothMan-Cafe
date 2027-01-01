@@ -186,22 +186,67 @@ def _speech(narrator, lines, duration, cast=None, arrangements=None, pronunciati
     return stem, captions
 
 
-def produce(story):
+def impact_tracks(times, length, rate=RATE):
+    """Return (bed gain, stereo hits) for impact cues: a 65 ms duck, then sub drop, thump and crack on the cue."""
+    gain = np.ones(length, np.float32)
+    hits = np.zeros((length, 2), np.float32)
+    t = np.arange(round(.5 * rate), dtype=np.float32) / rate
+    phase = 2 * np.pi * (34 * t + (96 - 34) * (1 - np.exp(-11 * t)) / 11)
+    sfx = .42 * np.sin(phase) * np.exp(-6 * t) + .2 * np.sin(2 * np.pi * 118 * t) * np.exp(-38 * t)
+    crack = np.random.default_rng(917).standard_normal(len(t)).astype('f4')
+    crack = signal.sosfilt(signal.butter(2, (1400, 7200), btype='bandpass', fs=rate, output='sos'), crack)
+    sfx += .16 * crack * np.exp(-85 * t)
+    sfx[:48] *= np.linspace(0, 1, 48)
+    sfx[-960:] *= np.linspace(1, 0, 960)
+    duck, fall, rise = round(.065 * rate), round(.008 * rate), round(.003 * rate)
+    shape = np.concatenate([np.linspace(1, .12, fall), np.full(duck - fall - rise, .12),
+                            np.linspace(.12, 1, rise)]).astype('f4')
+    for seconds in times:
+        at = round(seconds * rate)
+        start = max(0, at - duck)
+        if at > start:
+            gain[start:at] = np.minimum(gain[start:at], shape[-(at - start):])
+        n = min(len(sfx), length - at)
+        if n > 0:
+            hits[at:at + n] += sfx[:n, None].astype('f4')
+    return gain, hits
+
+
+def _local_voices(ep, selected, recordings_only):
+    missing = [i for i in range(len(ep.script)) if i not in selected and not ep.recordings.get(i)]
+    if missing and recordings_only:
+        raise ValueError(f'Recordings required for cue indices {missing}. Local speech disabled.')
+    profiles = {ep.cast.get(i, ep.voice) for i in missing}
+    unknown = profiles.difference(PROFILES)
+    if unknown:
+        raise ValueError(f'Missing recordings for {missing}. No local voice for {sorted(unknown)}')
+    return {profile: Narrator(profile) for profile in profiles}
+
+
+def produce(story, *, recordings_only=False):
     from check import check_captions, check_script
     from review_speech import accepted
     from soundtrack import mix
     ep = get_episode(story)
     labels, _ = check_script(ep)
     selected = accepted(ep)
-    narrator = Narrator(ep.voice)
-    voices = {profile: Narrator(profile) for profile in set(ep.cast.values())}
-    cast = {i: voices[profile] for i, profile in ep.cast.items()}
+    voices = _local_voices(ep, selected, recordings_only)
+    narrator = voices.get(ep.voice)
+    cast = {i: voices[profile] for i, profile in ep.cast.items() if profile in voices}
     stem, cues = _speech(narrator, ep.script, ep.duration, cast, ep.arrangements, ep.pronunciations,
                          ep.recordings, selected)
     check_captions(ep, cues, labels)
     if ep.voice_fx:
         ep.voice_fx(stem, ep.script, ep.cast)
-    scored, clean = mix(story, stem)
+    impacts = []
+    if ep.impact_cues:
+        from vfx import audio_signature, parse_cues
+        impacts = parse_cues(ep.impact_cues, ep.duration)
+    if impacts:
+        gain, hits = impact_tracks([c.time for c in impacts], len(stem))
+        scored, clean = mix(story, stem, bed_gain=gain, hits=hits)
+    else:
+        scored, clean = mix(story, stem)
     for name, track in [('narration', stem), ('mix', scored), ('clean', clean)]:
         peak = np.max(np.abs(track))
         if not np.isfinite(peak) or peak >= .99999 or peak < .005:
@@ -211,7 +256,13 @@ def produce(story):
     for name, data in [('narration', stem), ('mix', scored), ('clean', clean)]:
         sf.write(folder / f'{name}.wav', data, RATE, subtype='PCM_24')
     (folder / 'captions.json').write_text(json.dumps(cues, indent=1), encoding='utf-8')
-    hits = narrator.hits + sum(v.hits for v in voices.values())
+    # Lets the encoder refuse stems whose hits no longer match the cue list.
+    if impacts:
+        from vfx import write_marker
+        write_marker(folder, {'audio': audio_signature(impacts)})
+    else:
+        (folder / 'impact.json').unlink(missing_ok=True)
+    hits = sum(v.hits for v in voices.values())
     print(f'{story}: {ep.voice}, {len(selected)} selected, {hits} Kokoro cache hits, {len(cues)} captions -> {folder}')
 
 
@@ -246,12 +297,15 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('story', nargs='?', choices=EPISODES)
     mode.add_argument('--audition', type=Path, metavar='TEXT_FILE')
+    parser.add_argument('--recordings-only', action='store_true', help='Require recorded or accepted takes for every cue')
     parser.add_argument('--voices', nargs='+', choices=PROFILES, help='Audition voices in playback order')
     parser.add_argument('--episode', choices=EPISODES, help='Apply this episode opening to an audition')
     parser.add_argument('--opening', choices=('default', 'exact', 'free'), default='default')
     parser.add_argument('--prefix', default='', help='Phrase required by --opening exact')
     args = parser.parse_args()
     if args.audition:
+        if args.recordings_only:
+            parser.error('--recordings-only requires an episode mix')
         if args.prefix and args.opening != 'exact':
             parser.error('--prefix needs --opening exact')
         audition(args.audition, args.voices or list(PROFILES), opening=args.opening, prefix=args.prefix,
@@ -259,4 +313,4 @@ if __name__ == '__main__':
     else:
         if args.episode or args.prefix or args.opening != 'default':
             parser.error('Use --episode or --opening with --audition only')
-        produce(args.story)
+        produce(args.story, recordings_only=args.recordings_only)

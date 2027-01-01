@@ -21,7 +21,7 @@ def episodes():
             voice='classic',  # Natural Kokoro Adam take played at 1.3x.
             style='roblox',   # 'roblox', 'lowpoly', or 'analog'
             intro_seed='',    # Inspiration, not a required phrase.
-            opening_policy='default',  # 'default', 'exact', or 'free'
+            opening_policy='free',  # 'free' or 'exact'
             opening_prefix='',  # Required and nonempty for 'exact'.
         ),
     }
@@ -29,7 +29,34 @@ def episodes():
 
 Use a whole number of seconds, at least 61 for TikTok Creator Rewards eligibility. Start at zero, increase cue times strictly, and finish speaking before the end. Check pacing and gaps with `studio.cmd src/check.py ID --audio`.
 
-Copy the selected card's seed and spoken policy. Style default preserves `require_town_hook` when specified and otherwise requires `"In this town,"` for Roblox. Exact overrides style with the chosen words. Free removes only the phrase requirement. An opening can span several caption groups. `voice_directions={0: '<performance only>'}` never changes the caption text. Use `recordings={0: '<private take>.wav'}` for a performed line and `pronunciations={0: '<alternate spoken spelling>'}` to keep the caption words.
+Copy the selected card's seed and spoken policy. Free is a cold open. Exact requires the chosen words. An opening can span several caption groups. `voice_directions={0: '<performance only>'}` never changes the caption text. Use `recordings={0: '<private take>.wav'}` for a performed line and `pronunciations={0: '<alternate spoken spelling>'}` to keep the caption words.
+
+### Impact frames (optional)
+
+Omit both fields for a normal episode. See `directing-craft` for when to use them.
+
+```python
+impact_cues=[
+    {'time': 2.0, 'type': 'silhouette_impact', 'subliminal_text': '<2 to 5 words>'},
+    {'time': 41.5, 'type': 'insert_card', 'prompt': '<the exact subject and action at this beat>',
+     'style': 'ink_sketch',  # 'ink_sketch', 'bw_manga' or 'retro_ui'
+     'hitstop_frames': 2, 'impact_frames': 2, 'seed': 1234, 'shake_intensity': 0.6},
+],
+frame_style='full',  # 'letterbox' (1:1 box) or 'letterbox-4:3' for black bars on 9:16
+```
+
+Cues must sit at least 1s apart. `time` is when the hit lands: the hitstop freezes the frames just before it and the punch follows, so the runtime never changes. Run `studio.cmd src/audio.py ID` after changing cue times (the encoder refuses stale stems), then `studio.cmd src/render.py ID --preview` and inspect `review/<slug>/impact-strips.jpg`.
+
+`insert_card` art comes from an image model on this machine. Put one of these in `work/impact-backend.json` (private, not in Git):
+
+| Backend | Config | Requirement |
+| --- | --- | --- |
+| ComfyUI | `{"backend": "comfyui", "checkpoint": "<file>.safetensors"}` | Server on `127.0.0.1:8188`. Use `"workflow"` for an API-format graph with `{prompt}`, `{negative}`, `{seed}`, `{width}`, `{height}` values. |
+| Automatic1111 / Forge | `{"backend": "a1111"}` | Started with `--api` on `127.0.0.1:7860`. |
+| stable-diffusion.cpp | `{"backend": "sdcpp", "binary": "<path>/sd-cli.exe", "model": "<file>"}` | Extra flags go in `"args"`. |
+| diffusers | `{"backend": "diffusers", "python": "<venv python>", "model": "<local path>"}` | A separate environment with torch and diffusers. |
+
+Optional keys: `url`, `steps`, `cfg`, `sampler`, `timeout`, and `sizes` (for example `{"portrait": [512, 768]}` for SD 1.5; defaults suit SDXL). Check the setup with `studio.cmd src/impact_art.py --check`. Cards cache in `work/impact-cache/<id>/`. Pass `--regen-impact` for a new take (a fixed `seed` reproduces the same image), and `--impact-fallback` to check layout with placeholder art before a model is installed. Cards generate before Blender starts, then the backend is asked to free VRAM.
 
 ## `src/productions/scores.py`
 
@@ -51,6 +78,26 @@ For phone, radio or through-the-wall voices, pass `voice_fx=your_function` to `E
 For a native production, set `scene_module='src/productions/<scene_name>.blend'`. Pack textures, set an active camera and time the first frame to zero seconds. The renderer samples from the scene start at its own frame rate. Check both aspect ratios if delivering both cuts.
 
 For rigid JS scenes the renderer evaluates `direct` and sends meshes, textures, poses and lights to EEVEE. Optional `eevee(t, ctx)` can return JSON for a sibling `<scene_name>.eevee.py` hook whose `setup(scene)` returns `direct(t, data)` for Blender-only assets. Mark replaced JS roots with `userData.eeveeReplace = true`.
+
+### The world around the set
+
+Build the hero set by hand, then generate everything past it. Works in native scenes and in `.eevee.py` hooks.
+
+```python
+from world_gen import World
+
+world = World(scene, seed=7, place='suburb', time='night',
+              keep=(-15, -32, 15, 33),      # hero rectangle x0, y0, x1, y1: nothing generated inside
+              surface=(-40, -60, 40, 90),   # where the hero set already has road and lawn
+              dress=[(12.5, 1), (-12.5, -1)])  # hero lots (y, side) that should get bins, bikes, chairs
+# in direct(t): world.update(t)
+```
+
+- Places: `suburb`, `town`, `city`, `country`. Times: `night`, `dusk`, `dawn`, `golden`, `day`, `overcast`. The same seed always builds the same place.
+- Units are metres, Z up, road along Y. Use `origin`, `heading` and `scale` for other sets. Match `road_half`, `setback` and `lot` to the hero street.
+- It replaces the scene's sky, so delete the set's own sky and moon. `light=True` adds a matching sun or moon. Leave it off when the set is already lit.
+- A car passes only when there is no `keep`, or with `traffic=True`.
+- Choose a seed first: `studio.cmd src/world_gen.py --place town --time golden --seed 4 --out work/world.jpg`.
 
 ## `src/productions/<scene_name>.js` (Three.js ES module)
 

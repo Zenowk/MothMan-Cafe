@@ -1,0 +1,408 @@
+"""Cartoon hits, falls and game graphics for story films. The maths half runs without Blender, so sound and tests share it.
+
+A line can carry:
+    hit    {"Nora": "flat"} or {"Nora": {"how": "fly", "to": [2, 1], "by": "Gus", "at": 0.4, "bar": 10}}
+           how   flat (onto his back), trip (onto his face), fly (tumbles through the air to "to"), launch (up into the sky, gone),
+                 squash (flat as paper) or spin (round and round, stays standing)
+           by    a person, who winds up and punches, or a prop, which flies in and bounces off. "from" is where the prop starts
+           at    seconds into the line. Left out, it lands as the words stop, so give the line a "hold" of about 1
+    up     ["Nora"]   gets back on his feet. Anyone down stays down until this, and can still talk
+    pop    {"Nora": "-99"}   words that jump up over a head. "red", "gold", "blue" or "green" with {"text": "LEVEL UP", "color": "gold"}
+    bar    {"Nora": 35}      a health bar over the head, 0 to 100. Set it again to drain it, null takes it away
+    aura   {"Gus": "gold"}   powers up in flames: gold, red, blue, purple or green. "" turns it off
+    lines  true              speed lines around this shot
+"""
+from math import atan2, cos, degrees, hypot, pi, radians, sin
+
+HOW = {'flat': .42, 'trip': .46, 'fly': .95, 'launch': .8, 'squash': .1, 'spin': 1.3}      # seconds from the hit to the landing
+RISE = .6                 # seconds to get back up
+WIND = .34                # seconds a punch is drawn back before it lands
+THROW = .38               # seconds a thrown prop is in the air
+COLORS = {'red': (1., .09, .05), 'gold': (1., .66, .06), 'blue': (.10, .45, 1.), 'green': (.16, .85, .22), 'purple': (.55, .14, 1.), 'white': (1., 1., 1.)}
+WAIST, THICK = .9, .25    # metres from the feet to the middle of a body, and from the middle to the floor when lying
+
+
+def spec(what):
+    return {'how': what} if isinstance(what, str) else dict(what or {})
+
+
+def moment(line, start, end, hit):
+    """When the blow lands."""
+    return start + float(hit['at']) if 'at' in hit else end - float(line.get('hold', .2))
+
+
+def check(line, cast, props, down, want, inside):
+    """Name every hit the kit cannot perform. `down` holds who is on the floor and changes as lines pass."""
+    for name in line.get('up') or []:
+        want(name in down, f'{name} is not on the floor')
+        down.discard(name)
+    for name in {*(line.get('move') or {}), *(line.get('snatch') or [])} & down:
+        want(False, f'{name} is on the floor. Add "up": ["{name}"] first')
+    for name, what in (line.get('hit') or {}).items():
+        h = spec(what)
+        want(name in cast and h.get('how', 'flat') in HOW, f'hit {name}: how is {", ".join(HOW)}')
+        want(name not in down, f'{name} is already on the floor. Add "up" before the next hit')
+        want(not h.get('by') or h['by'] in cast | props and h['by'] != name, f'hit {name}: "by" is a person in the cast or a prop')
+        want(h.get('by') not in down, f'{h.get("by")} is on the floor and cannot hit anyone')
+        to = h.get('to')
+        want(not to or isinstance(to, (list, tuple)) and len(to) in (2, 3), f'hit {name}: "to" is [x, y]')
+        if to and inside and isinstance(to, (list, tuple)):
+            want(abs(to[0]) <= 2.5 and -3 <= to[1] <= 2, f'hit {name}: "to" is outside the room')
+        want('at' in h or float(line.get('hold', .2)) >= .6, f'hit {name}: give "at", or a "hold" of at least 0.6 so we see it land')
+        if h.get('how', 'flat') not in ('spin', 'launch'):
+            down.add(name)
+    for name, what in (line.get('pop') or {}).items():
+        what = {'text': what} if isinstance(what, str) else what or {}
+        want(name in cast and 0 < len(str(what.get('text', ''))) <= 14 and what.get('color', 'red') in COLORS, f'pop {name}: up to 14 letters, color {", ".join(COLORS)}')
+    for name, full in (line.get('bar') or {}).items():
+        want(name in cast and (full is None or isinstance(full, (int, float)) and 0 <= full <= 100), f'bar {name}: 0 to 100, or null')
+    for name, color in (line.get('aura') or {}).items():
+        want(name in cast and (not color or color in COLORS), f'aura {name}: use {", ".join(COLORS)}, or "" for off')
+
+
+def sounds(line, start, end):
+    """(seconds, sound) for everything in this module, so nobody has to place them by hand."""
+    for what in (line.get('hit') or {}).values():
+        h = spec(what)
+        how, at = h.get('how', 'flat'), moment(line, start, end, h)
+        if h.get('by'):
+            yield max(0., at - .26), 'whoosh'
+        yield at, {'squash': 'squish', 'trip': 'bonk'}.get(how, 'punch')
+        if how == 'launch':
+            yield at + .05, 'whistle'
+            yield at + HOW[how] + .1, 'twinkle'
+        elif how == 'spin':
+            yield at + .1, 'whoosh'
+        elif how != 'squash':
+            yield at + HOW[how], 'thud'
+    if line.get('up'):
+        yield start + .1, 'boing'
+    for what in (line.get('pop') or {}).values():
+        gold = isinstance(what, dict) and what.get('color') in ('gold', 'green')
+        yield start + .12, 'levelup' if gold else 'pop'
+    if any((line.get('aura') or {}).values()):
+        yield start, 'charge'
+
+
+def _ease(u):
+    u = min(1., max(0., u))
+    return u * u * (3 - 2 * u)
+
+
+class Fall:
+    """One blow and everything after it. Ask for any second in any order."""
+
+    def __init__(self, at, how, here, yaw, to=None, by=None):
+        self.at, self.how, self.start, self.yaw0 = at, how, tuple(here[:2]), yaw
+        self.land = at + HOW[how]
+        self.up = None if how not in ('spin', 'launch') else self.land
+        x, y = self.start
+        if by and hypot(by[0] - x, by[1] - y) > .05:
+            away = (x - by[0], y - by[1])
+        else:
+            away = (1. if yaw <= 0 else -1., 0.)
+        size = hypot(*away)
+        away = away[0] / size, away[1] / size
+        reach = {'fly': 2.4, 'flat': .45, 'trip': .7}.get(how, 0.)
+        if how == 'trip' and not by:
+            away = -away[0], -away[1]
+        end = tuple(to) if to else (x + away[0] * reach, y + away[1] * reach)
+        self.end, self.floor = end[:2], end[2] if len(end) > 2 else 0.
+        dx, dy = self.end[0] - x, self.end[1] - y
+        if hypot(dx, dy) < .05:
+            dx, dy = away
+        # He goes backwards from a punch and forwards from a trip, side on to the lens so the shape reads.
+        back = -1 if how != 'trip' else 1
+        side = 1 if back * dx >= 0 else -1
+        self.yaw1 = max(50., min(112., abs(degrees(atan2(back * dx, -back * dy))))) * side
+        self.far = hypot(dx, dy)
+
+    def turn(self, k):
+        return self.yaw0 + ((self.yaw1 - self.yaw0 + 180) % 360 - 180) * k
+
+    def state(self, t, size=1.):
+        """Middle of the body, tip (+ is onto the back), yaw and squash, or None when he is standing normally."""
+        if t < self.at or self.up is not None and t >= self.up + (RISE if self.how not in ('spin', 'launch') else 0.):
+            return None
+        waist, thick = WAIST * size, THICK * size
+        u = min(1., (t - self.at) / (self.land - self.at))
+        x, y = (a + (b - a) * u for a, b in zip(self.start, self.end))
+        after = max(0., t - self.land)
+        if self.how == 'spin':
+            return dict(at=(*self.start, waist), tip=7 * sin(u * 19) * u * (1 - u) * 4, yaw=self.yaw0 + 1080 * (1 - (1 - u) ** 2), flat=1., loose=.8 * (1 - u) ** .5)
+        if self.how == 'launch':
+            return dict(at=(*self.start, waist + 15 * u ** 1.6), tip=-25 + 620 * u, yaw=self.turn(_ease(u * 3)), flat=1., loose=1.)
+        if self.how == 'squash':
+            # Flat on the blow, one wobble, then he stays a pancake.
+            flat = 1 - .86 * _ease(u) + .10 * sin(after * 24) * max(0., 1 - after / .5) * (after > 0)
+            if self.up is not None and t >= self.up:
+                k = (t - self.up) / RISE
+                flat = .14 + .86 * (_ease(k * 2.2) + .28 * sin(pi * min(1., k * 2.2)) * (1 - k) + .12 * sin(k * 17) * (1 - k) ** 2)
+            return dict(at=(*self.start, waist * flat), tip=0., yaw=self.yaw0, flat=flat, loose=0.)
+        side = -1 if self.how == 'trip' else 1
+        if self.how == 'fly':
+            high = .55 + .28 * self.far
+            z = waist + (self.floor + thick - waist) * u + high * 4 * u * (1 - u)
+            tip = 450 * (1 - (1 - u) ** 1.25)
+        else:
+            # Feet leave first, so he hangs for an instant before the floor arrives.
+            z = waist + (self.floor + thick - waist) * u ** 2.4 + .22 * sin(pi * u)
+            tip = 90 * u ** 1.5
+        # One bounce off the floor.
+        b = after / .26
+        if 0 < b < 1:
+            z += (.20 if self.how == 'fly' else .09) * 4 * b * (1 - b)
+            tip += 9 * sin(pi * b)
+        yaw = self.turn(_ease(u * 3.5))
+        if self.up is not None and t >= self.up:
+            k = _ease((t - self.up) / RISE)
+            z = self.floor + thick + (waist - thick) * k
+            tip, yaw = 90 * (1 - k), self.yaw1 + ((self.yaw0 - self.yaw1 + 180) % 360 - 180) * k
+            return dict(at=(x, y, z), tip=side * tip, yaw=yaw, flat=1., loose=.3 * (1 - k))
+        return dict(at=(x, y, z), tip=side * (tip % 360), yaw=yaw, flat=1., loose=1. if u < 1 else .45)
+
+
+def feet(state, size=1.):
+    """Where the rig's origin goes, so the body turns about its middle and not its heels."""
+    x, y, z = state['at']
+    if state['flat'] != 1.:
+        return x, y, 0.
+    w, tip, yaw = WAIST * size, radians(state['tip']), radians(state['yaw'])
+    return x + w * sin(tip) * sin(yaw), y - w * sin(tip) * cos(yaw), z - w * cos(tip)
+
+
+def head(state, size=1.):
+    x, y, z = state['at']
+    w, tip, yaw = .66 * size, radians(state['tip']), radians(state['yaw'])
+    return x - w * sin(tip) * sin(yaw), y + w * sin(tip) * cos(yaw), z + w * cos(tip) * state['flat']
+
+
+def thrown(t, at, a, b, rest):
+    """A prop on its way to somebody's face: in from `a`, hits `b` at `at`, bounces and comes to rest."""
+    if t < at:
+        u = max(0., 1 - (at - t) / THROW)
+        arc = .5 * hypot(b[0] - a[0], b[1] - a[1]) * .5 * u * (1 - u)
+        return tuple(p + (q - p) * u for p, q in zip(a, b))[:2] + (a[2] + (b[2] - a[2]) * u + arc,), 540 * u
+    u = min(1., (t - at) / .7)
+    z = b[2] + (rest[2] - b[2]) * u * u + .8 * u * (1 - u) * 2
+    return (b[0] + (rest[0] - b[0]) * u, b[1] + (rest[1] - b[1]) * u, z), 540 + 180 * (1 - (1 - u) ** 2)
+
+
+# ------------------------------------------------------------ inside Blender
+class Effects:
+    """Impact stars, dust, dizzy stars, floating words, health bars, flames and speed lines. All of it glows, so no light can lose it."""
+
+    def __init__(self, film):
+        self.film, self.b = film, film.b
+        self.hits, self.pops, self.bars, self.auras, self.lines, self.made = [], [], {}, {}, [], {}
+
+    # ---- what the story asks for
+    def line(self, start, end, line):
+        for name, what in (line.get('pop') or {}).items():
+            what = {'text': what} if isinstance(what, str) else what
+            self.pops.append((start + .1, name, self._words(str(what['text']), COLORS[what.get('color', 'red')])))
+        for name, full in (line.get('bar') or {}).items():
+            self.bars.setdefault(name, []).append((start + .1, full))
+        for name, color in (line.get('aura') or {}).items():
+            self.auras.setdefault(name, []).append((start, color))
+        if line.get('lines'):
+            self.lines.append((start, end))
+
+    def drain(self, name, at, full):
+        self.bars.setdefault(name, []).append((at, full))
+
+    def impact(self, at, where, size=1., star=True):
+        """`where(t)` gives the point, because the person may still be moving when the blow lands."""
+        self.hits.append((at, where, size, star))
+
+    # ---- parts
+    def _mesh(self, name, verts, faces, rgb, glow=1.1, parent=None):
+        import bpy
+        from stage import material
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(verts, [], faces)
+        me.materials.append(material('FX %.2f %.2f %.2f %.1f' % (*rgb, glow), rgb, .8, 0, glow))
+        ob = self.b.add(name, me, parent=parent)
+        ob.visible_shadow = False
+        return ob
+
+    def _star(self, points, inner, rgb, glow=1.1, parent=None, z=0.):
+        """A flat star in the picture plane. The back half step keeps layers from fighting."""
+        ring = [((1. if i % 2 == 0 else inner) * sin(pi * i / points), (1. if i % 2 == 0 else inner) * cos(pi * i / points), z) for i in range(points * 2)]
+        return self._mesh('Star', ring + [(0, 0, z)], [(i, (i + 1) % (points * 2), points * 2) for i in range(points * 2)], rgb, glow, parent)
+
+    def _words(self, text, rgb):
+        root = self.b.add('Pop words', None)
+        size = min(.34, 1.9 / max(4, len(text)))
+        for dx, dy, z, c in ((0, 0, .02, rgb), *((.028 * cos(a), .028 * sin(a) - .008, 0., (.01, .01, .02)) for a in (0, .785, 1.571, 2.356, 3.142, 3.927, 4.712, 5.498))):
+            ob = self.b.text(text, (dx, dy, z), size, c, root, 1.15 if z else .0)
+            ob.rotation_euler = 0, 0, 0
+            ob.visible_shadow = False
+        return root
+
+    def _bar(self, name):
+        if ('bar', name) not in self.made:
+            root = self.b.add('Bar ' + name, None)
+
+            def slab(x0, x1, y0, y1, z, rgb, glow):
+                return self._mesh('Bar', [(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)], [(0, 1, 2, 3)], rgb, glow, root)
+            slab(-.46, .46, -.075, .075, 0., (.01, .01, .02), 0.)
+            slab(-.43, .43, -.045, .045, .004, (.16, .03, .03), .6)
+            fills = {k: slab(0, .86, -.045, .045, .008, COLORS[k], .9) for k in ('green', 'gold', 'red')}
+            for ob in fills.values():
+                ob.location.x = -.43
+            self.made['bar', name] = root, fills
+        return self.made['bar', name]
+
+    def _aura(self, name, color):
+        """Two rings of flame tongues, drawn as flat leaves that always face the lens."""
+        if ('aura', name, color) not in self.made:
+            rgb = COLORS[color]
+            pale = tuple(min(1., .45 + .6 * c) for c in rgb)
+            root, tongues = self.b.add('Aura ' + name, None), []
+            for layer, (n, c, wide, back) in enumerate(((15, rgb, .17, -.34), (13, pale, .10, -.30))):
+                for i in range(n):
+                    k = i / (n - 1) * 2 - 1
+                    leaf = [(-wide, 0, 0), (-wide * .8, .22, 0), (0, 1, 0), (wide * .8, .22, 0), (wide, 0, 0), (0, -.25, 0)]
+                    ob = self._mesh('Flame', leaf, [(0, 5, 4, 3, 2, 1)], c, 1.2, root)
+                    tongues.append((ob, k, layer, back, i * 1.7 + layer))
+            self.made['aura', name, color] = root, tongues
+        return self.made['aura', name, color]
+
+    def _face(self, root, at, size, cam, spin=0.):
+        root.location, root.rotation_euler, root.scale = at, cam.rotation_euler, (max(1e-4, size),) * 3
+        if spin:
+            root.rotation_euler.rotate_axis('Z', spin)
+
+    @staticmethod
+    def _show(root, on):
+        for ob in (root, *root.children_recursive):
+            ob.hide_render = not on
+
+    # ---- every frame
+    def update(self, t, cam):
+        from mathutils import Vector
+        film = self.film
+        right, up, back = (cam.matrix_basis.to_3x3() @ Vector(v) for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
+        # Something drawn over a person moves toward the lens and shrinks to match, so a shoulder never cuts it.
+        def near(p, far=.55):
+            p = Vector(p)
+            return p + (Vector(cam.location) - p).normalized() * far
+        for i, (at, where, size, star) in enumerate(self.hits):
+            k, live = (t - at) / .2, at - .001 <= t < at + .7
+            if ('hit', i) not in self.made:
+                if not live:
+                    continue
+                root = self.b.add('Impact', None)
+                for n, inner, rgb, z, s in ((9, .5, (1., .16, .03), 0., 1.), (9, .5, (1., .72, .05), .01, .76), (9, .5, (1., 1., .9), .02, .46)):
+                    self._star(n, inner, rgb, 1.15, root, z).scale = (s, s, 1)
+                puffs = []
+                for n in range(9):
+                    ob = self.b.round((0, 0, 0), 1., .9, (.80, .76, .68), .55, n=10, name='Dust', glow=.25)
+                    ob.visible_shadow = False
+                    puffs.append(ob)
+                self.made['hit', i] = root, puffs
+            root, puffs = self.made['hit', i]
+            self._show(root, live and star and k < 1)
+            for ob in puffs:
+                ob.hide_render = not live
+            if not live:
+                continue
+            p = where(at)
+            if star and k < 1:
+                self._face(root, near(p), size * .5 * (.45 + .75 * _ease(k * 3)) * (1 if k < .6 else (1 - k) / .4), cam, .25 * k)
+            u = (t - at) / .7
+            low = Vector((p[0], p[1], max(.08, min(p[2], .15 if not star else p[2]))))
+            for n, ob in enumerate(puffs):
+                a = 2 * pi * n / len(puffs) + i
+                run = size * (.25 + .75 * (1 - (1 - u) ** 2.5)) * (.75 + .25 * (n % 3))
+                ob.location = low + (Vector((cos(a) * run, sin(a) * run * .7, .10 + .3 * u * (n % 2))) if not star else right * cos(a) * run * .7 + up * sin(a) * run * .7)
+                ob.scale = (max(1e-4, size * (.13 if not star else .05) * (1 - u) ** .8),) * 3
+                ob.rotation_euler = a, u * 3, 0
+        for name, p in film.players.items():
+            dizzy = next((f for f in p.falls if f.how in ('flat', 'trip', 'fly') and f.land + .15 <= t < (f.up or 1e9) + .2 or f.how == 'spin' and f.land - .25 <= t < f.land + 1.1), None)
+            if p.falls and ('dizzy', name) not in self.made:
+                self.made['dizzy', name] = [self._star(5, .45, COLORS['gold'], 1.25) for _ in range(4)]
+            for n, ob in enumerate(self.made.get(('dizzy', name), ())):
+                ob.hide_render = not dizzy or name in film.hidden
+                if dizzy:
+                    a = t * 5 + n * pi / 2
+                    h, size = Vector(p.head(t)), p.size(t)
+                    self._face(ob, h + Vector((.40 * cos(a), .40 * sin(a), .42 if dizzy.how == 'spin' else .36)) * size, .085 * size, cam, t * 3 + n)
+        for at, name, root in self.pops:
+            u = (t - at) / 1.25
+            live = 0 <= u < 1 and name not in film.hidden
+            self._show(root, live)
+            if live:
+                from stage import spring
+                h = Vector(film.players[name].head(t))
+                shot = film.shot_at(t)
+                grow = {'close': .62, 'medium': .8, 'over': .7}.get(shot['shot'], 1. + .12 * max(0., film.high - 2))
+                self._face(root, near(h + up * ((.30 + .30 * (1 - (1 - min(1., u * 1.6)) ** 2)) * grow + .14)), grow * spring(u * 4.5) * min(1., (1 - u) / .16), cam, .06 * sin(u * 9))
+        for name, steps in self.bars.items():
+            root, fills = self._bar(name)
+            past = [s for s in steps if s[0] <= t]
+            full = past[-1][1] if past else None
+            live = full is not None and name not in film.hidden and film.players[name].here(t)
+            self._show(root, live)
+            if live:
+                was = next((s[1] for s in reversed(past[:-1]) if s[1] is not None), full)
+                now = was + (full - was) * _ease((t - past[-1][0]) / .45)
+                tone = 'green' if now > 50 else 'gold' if now > 22 else 'red'
+                for k, ob in fills.items():
+                    ob.hide_render = k != tone or now <= 0
+                    ob.scale.x = max(1e-4, now / 100)
+                jolt = .03 * sin(t * 70) * max(0., 1 - (t - past[-1][0]) / .4) if was != full else 0.
+                grow = max(.42, min(1., .18 + .19 * film.high))
+                self._face(root, near(Vector(film.players[name].head(t)) + right * jolt + up * (.33 + .09 * grow)), grow, cam)
+        for name, steps in self.auras.items():
+            now = next((s for s in reversed(steps) if s[0] <= t), None)
+            for (kind, who, color), made in [(k, v) for k, v in self.made.items() if k[0] == 'aura' and k[1] == name]:
+                self._show(made[0], bool(now) and now[1] == color and name not in film.hidden and film.players[name].here(t))
+            if not now or not now[1] or name in film.hidden:
+                continue
+            root, tongues = self._aura(name, now[1])
+            p = film.players[name]
+            x, y = p.place(t)[:2]
+            size, grow = p.size(t), _ease((t - now[0]) / .3)
+            way = Vector((x, y, .9)) - Vector(cam.location)
+            root.location = Vector((x, y, 0)) + way.normalized() * .5      # straight behind him as the lens sees it
+            root.rotation_euler = cam.rotation_euler
+            for ob, k, layer, _, seed in tongues:
+                lick = .5 + .5 * sin(t * 13 + seed * 2.3) * sin(t * 7.1 + seed)
+                arch = (1 - abs(k) ** 2.2)
+                ob.location = k * .80 * size, size * (.06 + 1.18 * arch), .02 * layer
+                ob.rotation_euler.z = -k * .62
+                tall = size * (.55 + .42 * arch + .45 * lick) * (1 - .3 * layer) * grow
+                ob.scale = size * (1.3 - .3 * lick), max(1e-4, tall), 1
+        drawn = any(a <= t < b for a, b in self.lines)
+        if self.lines and 'lines' not in self.made:
+            import random
+            pick, root, rays = random.Random(7), self.b.add('Speed lines', None), []
+            for i in range(54):
+                a = 2 * pi * (i + pick.uniform(-.35, .35)) / 54
+                rays.append((self._mesh('Ray', [(.0, 0, 0), (1., -.035, 0), (1., .035, 0)], [(0, 1, 2)], (1., 1., 1.), 1.3, root), a, pick.random()))
+            self.made['lines'] = root, rays
+        if 'lines' in self.made:
+            root, rays = self.made['lines']
+            self._show(root, drawn)
+            if drawn:
+                self._face(root, Vector(cam.location) - back * 1., 1., cam)
+                step = int(t * 12)      # redrawn on twos, the way a cartoonist would
+                for ob, a, k in rays:
+                    jump = (k * 97 + step * .618) % 1
+                    inner = .235 + .12 * jump
+                    ob.location = inner * .72 * cos(a), inner * 1.25 * sin(a) + .05, 0
+                    ob.rotation_euler.z = a + .05 * (jump - .5)
+                    ob.scale = .6, .25 + .5 * jump, 1
+
+
+def hold_still(t, falls):
+    """Camera knock for the blows and landings so far, as (sideways, up) from 0 to 1."""
+    x = z = 0.
+    for f in falls:
+        for at, k in ((f.at, .7), (f.land, 1. if f.how in ('fly', 'flat', 'trip') else 0.)):
+            u = (t - at) / .38
+            if 0 <= u < 1:
+                x, z = x + k * (1 - u) ** 2 * sin(t * 83), z + k * (1 - u) ** 2 * sin(t * 67 + 1)
+    return x, z

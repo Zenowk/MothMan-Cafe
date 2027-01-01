@@ -1,0 +1,421 @@
+"""The whole production line: seven stages, one at a time, each with a time budget and a real finish test.
+
+    studio.cmd src/pipeline.py start SLUG --title "Title" [--lane containment] [--idea "..."]
+    studio.cmd src/pipeline.py next SLUG        prints this stage's brief and starts its clock
+    studio.cmd src/pipeline.py done SLUG        runs this stage's test, then moves on or says what to fix
+    studio.cmd src/pipeline.py stuck SLUG --why "..."     stop here and show the creator
+    studio.cmd src/pipeline.py status [SLUG]
+
+An agent sees only the brief for the stage it is on. Nothing here approves or publishes.
+"""
+import argparse
+from datetime import datetime, timezone
+from pathlib import Path
+
+from review_store import read_json, write_json
+import story
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNS = ROOT / 'work' / 'pipeline'
+# name, label, minutes, tries, who should do it
+STAGES = (
+    ('premise', 'Pick the premise', 10, 2, 'writer'),
+    ('script', 'Write the minute', 25, 4, 'writer'),
+    ('voice', 'Record the voices', 10, 3, 'producer'),
+    ('film', 'Direct every shot', 40, 5, 'director'),
+    ('scene', 'Prove ten seconds', 20, 3, 'director'),
+    ('render', 'Render the film', 45, 3, 'producer'),
+    ('package', 'Cover and upload text', 10, 3, 'producer'),
+)
+NAMES = tuple(s[0] for s in STAGES)
+RULES = (
+    'Stop at review/<title>/. Only the creator approves or publishes.\n'
+    'Fix what the test names, then run `done` again. Do not add gates, votes, score sheets or extra drafts.\n'
+    'Over the time budget: finish with what you have. Out of tries: run `stuck` and say why in one sentence.\n'
+    'One Blender job at a time. Long renders run in the background and resume if they stop.'
+)
+
+BRIEFS = {
+    'premise': (
+        'Lane: {lane_name}. {engine}\nIt grows like this: {grow}\nPlaces to start: {seeds}.\nRights: {rights}\n\n{premise_rule}\n\n'
+        'Real examples with timestamps are in studio/Roblox Studio/research/Comedy-horror-playbook.md, if you want them. Borrow a structure, never a plot. Skip anything close to: {recent}.\n'
+        'Set `title` to two to four words that fit it. Write `premise`, `want`, `runner_up` and a `ladder` list of seven rungs into {file}.'),
+    'script': (
+        'Turn the ladder into `lines` in {file}. Each line is one person speaking, or one silent action.\n\n{shape}\n\n{comedy}\n'
+        'Fill in who, say, see, new, face, do and shot as you write, so every line is already a picture. '
+        'Leave `new` empty when a line brings nothing new. Add "turn": true to the three turns and "laugh": true where people should laugh. '
+        'Cast from: {cast}. Use two or three.\n\n'
+        '1. `studio.cmd src/story.py check {slug}` until it passes.\n'
+        '2. Give two fresh readers only this command: `studio.cmd src/story.py read {slug} --reader R1` (then R2). '
+        'They get ten seconds at a time and never see the ending coming. Ask each for the lines that made them laugh, the lines no real person would say, '
+        'and whether the ending obeys the story\'s own rule.\n'
+        '3. `studio.cmd src/story.py verdict {slug}` names the weakest ten seconds. Rewrite that part only. Fix any hole both readers found, even when the scores pass.'),
+    'voice': (
+        'Run `studio.cmd src/stage.py voice {slug}`. It records each line with the locked cast voices{engine_note}, trims dead air and times the film to the takes. '
+        'It also writes down what each take says. On a CHECK line, listen, then change the `tone` if the voice skipped a word or read the note aloud.\n'
+        'Then `studio.cmd src/audio.py {slug} --recordings-only` mixes the track. Listen to all of it. '
+        'Re-record a flat line by changing its `tone`, never by adding words. The voice acts on it, so name a feeling and a volume: "panicking, half whispering". '
+        'For a line cut off mid word, put the whole sentence in `speak`.\n'
+        'Sound effects that carry a joke belong in the mix. Silence before a turn is a sound effect too.'),
+    'film': (
+        'Direct the film in {file}. `studio.cmd src/stage.py options` lists every pose, face, shot, mood, place and prop. '
+        'The top of src/stage.py explains each field. Do not write a new set, light rig or camera.\n\n'
+        '- The listener always reacts. Use `react` on every turn and every laugh. On a line over two seconds, use `beats` so the speaker moves with the thought.\n'
+        '- Change shot size on a new thought. Keep close-ups for faces that change. Use one wide shot every fifteen seconds.\n'
+        '- Give each stretch of twenty seconds something physical: an arrival, a prop, a mood change, someone growing, snatched through the door or coming back, the door banging or opening.\n'
+        '- Anime and game places are ready made: arena, academy, blocks, village, dungeon and obby. Let their rules show: `bar` for health, `pop` for damage or LEVEL UP, `aura` for a power-up, `lines` for speed.\n'
+        '- Losing should look funny. `hit` knocks someone flat, trips, flings, launches, squashes or spins them, thrown by a person or a prop. '
+        'Hit in a `two` or `wide` shot so we see who did it, then go `close` on the face on the floor. Hold a beat of silence before anyone speaks.\n'
+        '- The face matches the voice from the first word. When someone changes their mind or realises something, give that its own silent half second before they speak.\n'
+        '- Make the horror part visible. `wear` puts a mask, paper bag, horns, crown or shadow body on anyone, and can change in the cut.\n'
+        '- Dress the place. Two or three wall `signs` with the rule or a joke make the story readable with the sound off.\n'
+        '- Spend real effort on one thing nobody has seen, near 50 seconds. If the kit cannot do it, write only that in a `module`.\n\n'
+        'Run `studio.cmd src/stage.py proof {slug}` (about 25 seconds). It films one still per shot and measures faces, feet and spacing. '
+        'Fix what it names, then look at work/stage/{slug}/proof.jpg yourself and fix what a viewer would notice.'),
+    'scene': (
+        'Render the hardest ten seconds with final voices: `studio.cmd src/scene_gate.py render {slug} --at SECONDS`. Pick the second turn or the biggest moment.\n'
+        'Give `studio.cmd src/scene_gate.py prompt {slug}` to one fresh critic who can hear audio. '
+        'While the critic works, run `studio.cmd src/stage.py draft {slug}` in the background (about two minutes, and seconds after a small change). It is the whole film, small, with sound. '
+        'Watch it for dead stretches after 30 seconds. They are cheap to fix here and expensive after the render.\n'
+        'One critic can pass the scene. If the critic fails it, give the same prompt to a second fresh critic under another name, and never mention the first. '
+        'If both fail it, fix what they name and render the scene again.'),
+    'render': (
+        'Render in the background: `studio.cmd src/render.py {slug} --resume --fps {fps}`. About ten minutes the first time. Frames from the passed scene are reused.\n'
+        'Then watch the whole film once with sound. Fix at most three moments in the story file and run the same command again. It knows which frames changed and films only those, so a small fix takes a minute or two.'),
+    'package': (
+        'Make thumbnail.png and thumbnail-grid-check.png with src/thumbnail.py, then tiktok-upload.txt and upload-package.json in {review}. '
+        'The cover is one face and one impossible thing. The caption is one line someone would say out loud, plus 3 or 4 hashtags. '
+        'Name one fitting TikTok sound and a backup in tiktok.sound_search_hint. Finish with `studio.cmd src/publish.py sync`.'),
+}
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def _path(slug):
+    story.path(slug)     # validates the name
+    return RUNS / f'{slug}.json'
+
+
+def load(slug):
+    run = read_json(_path(slug), None)
+    if not isinstance(run, dict):
+        raise ValueError(f'No run called {slug}. Start one with: studio.cmd src/pipeline.py start {slug} --title "..."')
+    return run
+
+
+def pick_lane(presets=None):
+    """The creator's lane, or the one in the chosen genre that has rested longest."""
+    p = presets or {}
+    if p.get('lane') in story.LANES:
+        return p['lane']
+    want = {p.get('genre_primary', 'auto'), p.get('genre_blend', 'none')} - {'auto', 'none'}
+    primary = p.get('genre_primary', 'auto')
+    fits = [k for k, v in story.LANES.items() if v['genre'] == primary] or [k for k, v in story.LANES.items() if v['genre'] == 'comedy']
+    if 'comedy' in want and primary == 'horror':
+        fits = [k for k, v in story.LANES.items() if 'horror' in (v['genre'], v['blend'])]
+    used = [r.get('lane') for r in runs()]
+    return max(fits, key=lambda k: (used.index(k) if k in used else 99))
+
+
+def runs(folder=None):
+    folder = Path(folder) if folder else RUNS
+    found = [read_json(p, None) for p in folder.glob('*.json')] if folder.is_dir() else []
+    return sorted((r for r in found if isinstance(r, dict) and r.get('slug')), key=lambda r: r.get('updated_at', ''), reverse=True)
+
+
+def _save(run):
+    run['updated_at'] = _now().isoformat()
+    write_json(_path(run['slug']), run)
+    return run
+
+
+def start(slug, title, lane='containment', idea='', settings=None):
+    if _path(slug).exists():
+        raise ValueError(f'{slug} already exists. Continue it with: studio.cmd src/pipeline.py next {slug}')
+    target = story.path(slug)
+    if target.exists():      # a story written before its run joins where it is
+        kept = story.load(slug)
+        title, lane = kept.get('title', title), kept.get('lane', lane)
+    else:
+        story.create(slug, title, lane)
+    if (settings or {}).get('audio_mix') == 'scored_tiktok':
+        write_json(target, {**read_json(target, {}), 'music_in_tiktok': True})
+    return _save({'slug': slug, 'title': title, 'lane': lane, 'idea': ' '.join(idea.split())[:1200], 'settings': settings or {},
+                  'stage': NAMES[0], 'state': 'ready', 'started_at': _now().isoformat(), 'log': {}})
+
+
+def _info(run):
+    return next(s for s in STAGES if s[0] == run['stage'])
+
+
+def _recent(run):
+    titles = [r['title'] for r in runs() if r['slug'] != run['slug']][:6]
+    return ', '.join(titles) or 'nothing yet'
+
+
+def _cast():
+    try:
+        import daily_loop
+        return ', '.join(f"{m['name']} ({m['role']})" for m in daily_loop._load_recurring_cast_summary()['cast']) or 'the local cast'
+    except Exception:
+        return 'the local cast'
+
+
+def brief(run):
+    """The words an agent reads for this stage, and nothing about the other six."""
+    stage, label, minutes, tries, who = _info(run)
+    lane, settings = story.lane(run['lane']), run.get('settings') or {}
+    where = f"review/{(read_json(story.path(run['slug']), {}) or {}).get('title', run['title'])}/"
+    text = BRIEFS[stage].format(
+        lane_name=lane['name'], engine=lane['engine'], grow=lane['grow'], seeds=lane['seeds'], rights=lane['rights'],
+        premise_rule=story.PREMISE, shape=story.SHAPE, comedy=story.COMEDY if lane['genre'] == 'comedy' else '',
+        recent=_recent(run), cast=_cast(), slug=run['slug'], file=story.path(run['slug']).relative_to(ROOT).as_posix(), review=where,
+        fps=settings.get('render_fps') if str(settings.get('render_fps')).isdigit() else 24,
+        engine_note='' if settings.get('voice_source', 'auto') in ('auto', 'elevenlabs') else ' (add --draft for the free local voices)')
+    log = run['log'].get(stage, {})
+    lines = [f"# {(read_json(story.path(run['slug']), {}) or {}).get('title', run['title'])}: {label} ({NAMES.index(stage) + 1} of {len(STAGES)})", f'Time budget: {minutes} minutes. Role: {who}.', '', text]
+    if stage in ('premise', 'script') and story.series()['words']:
+        lines += ['', "The show, in the creator's words. It outranks the lane:", story.series()['words']]
+    if run.get('idea') and stage in ('premise', 'script'):
+        lines += ['', "The creator's idea comes first. Keep its premise, turn and limits:", run['idea']]
+    if settings.get('direction_note'):
+        lines += ['', f"Creator's direction: {settings['direction_note']}"]
+    if stage == 'render' and settings.get('aspect') == 'both':
+        lines += ['', f"Also render the wide cut: `studio.cmd src/render.py {run['slug']} --aspect 16:9 --resume`."]
+    if log.get('problems'):
+        lines += ['', 'Last test said:', *(f'- {p}' for p in log['problems'][:8])]
+    lines += ['', RULES, '', f"Finish with: studio.cmd src/pipeline.py done {run['slug']}"]
+    return '\n'.join(lines)
+
+
+def begin(slug):
+    run = load(slug)
+    if run['state'] in ('finished', 'stuck'):
+        return run
+    log = run['log'].setdefault(run['stage'], {'tries': 0, 'started_at': _now().isoformat()})
+    log.setdefault('started_at', _now().isoformat())
+    run['state'] = 'working'
+    _beat(run, 'running')
+    return _save(run)
+
+
+# ------------------------------------------------------------- finish tests
+class NotYet(ValueError):
+    """The work has not been done, so there is nothing to judge. This never uses up a try."""
+
+
+def _test_premise(slug, data):
+    out = [f'Fill in `{k}`.' for k in ('premise', 'want', 'runner_up') if not str(data.get(k) or '').strip()]
+    rungs = [str(r).strip() for r in data.get('ladder') or [] if str(r).strip()]
+    if len(rungs) < 7:
+        out.append(f'The ladder has {len(rungs)} rungs. It needs seven, each bigger than the last.')
+    if len({r.lower() for r in rungs}) < len(rungs):
+        out.append('Two rungs are the same.')
+    if len(str(data.get('premise') or '').split()) > 35:
+        out.append('The premise is longer than one breath. Use 35 words or fewer.')
+    return out
+
+
+def _test_script(slug, data):
+    lead = story.series()['lead']
+    if lead and not any(line.get('who') == lead and str(line.get('say') or '').strip() for line in data.get('lines') or []):
+        return [f'{lead} leads every video and has no line in this one. Put {lead} in the middle of the trouble.']
+    result = story.verdict(slug)
+    if result['state'] == 'unread':
+        raise NotYet(result['problems'][0])
+    return [] if result['ok'] else result['problems'] + [n for n in [story.repair_note(result)] if n]
+
+
+def _clock(slug, data):
+    clock = read_json(story.path(slug).with_suffix('.clock.json'), None)
+    return clock if clock and clock.get('script') == story.voice_hash(data) else None
+
+
+def _test_voice(slug, data):
+    clock = _clock(slug, data)
+    if not clock:
+        raise NotYet(f'No recording matches these words. Run: studio.cmd src/stage.py voice {slug}')
+    out = story.check(data, clock)['problems']
+    from stories import audio_dir
+    made = ROOT / audio_dir(slug) / 'captions.json'
+    if not made.is_file() or made.stat().st_mtime < story.path(slug).with_suffix('.clock.json').stat().st_mtime:
+        out.append(f'The mix is older than the takes. Run: studio.cmd src/audio.py {slug} --recordings-only')
+    return out
+
+
+def _test_film(slug, data):
+    import stage
+    report = read_json(stage.OUT / slug / 'proof.json', None)
+    if not report or report.get('source') != stage.source_hash(slug):
+        raise NotYet(f'No proof for this version. Run: studio.cmd src/stage.py proof {slug}')
+    return report['problems']
+
+
+def _test_scene(slug, data):
+    import scene_gate
+    from stories import get_episode
+    local = (load(slug).get('settings') or {}).get('voice_source') not in (None, 'auto', 'elevenlabs')
+    if (_clock(slug, data) or {}).get('draft') and not local:
+        raise NotYet(f'These are draft voices. Record the real ones first: studio.cmd src/stage.py voice {slug}')
+    result = scene_gate.evaluate(get_episode(slug))
+    if result['state'] in ('missing', 'stale', 'waiting'):
+        raise NotYet(result['reason'])
+    return [] if result['ok'] else [result['reason']]
+
+
+def _test_render(slug, data):
+    import daily_loop
+    from stories import review_dir
+    cut = ROOT / review_dir(slug) / 'TikTok.mp4'
+    if not cut.is_file():
+        raise NotYet(f'No cut yet. Run: studio.cmd src/render.py {slug} --resume')
+    return daily_loop.run_quality_gate(episode_id=slug, video_path=cut, require_video=True)['blockers']
+
+
+def _test_package(slug, data):
+    import daily_loop
+    from stories import review_dir
+    bad = [b for b in daily_loop.run_quality_gate(episode_id=slug, video_path=ROOT / review_dir(slug) / 'TikTok.mp4', require_release=True)['blockers']
+           if b.startswith('release')]
+    if bad and all('Missing ' in b for b in bad):
+        raise NotYet('; '.join(bad))
+    return bad
+
+
+TESTS = {'premise': _test_premise, 'script': _test_script, 'voice': _test_voice, 'film': _test_film,
+         'scene': _test_scene, 'render': _test_render, 'package': _test_package}
+
+
+def _minutes(log):
+    began = datetime.fromisoformat(log['started_at'])
+    return round((_now() - began).total_seconds() / 60, 1)
+
+
+def finish(slug):
+    """Run the stage's own test. A pass moves on. Too many fails stops the run for the creator."""
+    run = load(slug)
+    if run['state'] in ('finished', 'stuck'):
+        return run
+    stage, _, budget, tries, _ = _info(run)
+    log = run['log'].setdefault(stage, {'tries': 0, 'started_at': _now().isoformat()})
+    try:
+        log['problems'], judged = TESTS[stage](slug, story.load(slug)), True
+    except NotYet as error:
+        log['problems'], judged = [str(error)], False
+    log['minutes'], log['budget'] = _minutes(log), budget
+    if log['problems']:
+        log['tries'] += judged
+        if log['tries'] >= tries:
+            run['state'], run['why'] = 'stuck', f'{stage} failed {tries} times: {log["problems"][0]}'
+            _beat(run, 'blocked')
+        return _save(run)
+    log['done_at'] = _now().isoformat()
+    at = NAMES.index(stage) + 1
+    if at == len(STAGES):
+        run['state'] = 'finished'
+        _beat(run, 'done')
+    else:
+        run['stage'], run['state'] = NAMES[at], 'ready'
+        _beat(run, 'waiting')
+    return _save(run)
+
+
+def stop(slug, why):
+    run = load(slug)
+    run['state'], run['why'] = 'stuck', ' '.join(why.split())[:300] or 'No reason given'
+    _beat(run, 'blocked')
+    return _save(run)
+
+
+def reopen(slug, stage=''):
+    """The creator sends a run back to work, at this stage or an earlier one."""
+    run = load(slug)
+    stage = stage or run['stage']
+    if stage not in NAMES:
+        raise ValueError(f'Stage must be one of {", ".join(NAMES)}')
+    for name in NAMES[NAMES.index(stage):]:
+        run['log'].pop(name, None)
+    run['stage'], run['state'] = stage, 'ready'
+    run.pop('why', None)
+    return _save(run)
+
+
+def _beat(run, status):
+    """Show progress in the Review App. A display problem never stops a production."""
+    if RUNS != ROOT / 'work' / 'pipeline':
+        return
+    try:
+        import review_studio
+        review_studio.emit_heartbeat('Pipeline', _info(run)[1], status, episode=run['slug'], note=run.get('why', ''))
+    except Exception:
+        pass
+
+
+def summary(run):
+    """Small, display-ready state for the Review App and the terminal."""
+    rows = []
+    for name, label, budget, tries, _ in STAGES:
+        log = run['log'].get(name, {})
+        state = ('done' if log.get('done_at') else run['state'] if name == run['stage'] else 'later')
+        rows.append({'id': name, 'label': label, 'state': state, 'budget': budget, 'minutes': log.get('minutes'), 'tries': log.get('tries', 0),
+                     'problems': log.get('problems', [])})
+    return {'slug': run['slug'], 'title': run['title'], 'lane': story.lane(run['lane'])['name'], 'stage': run['stage'], 'state': run['state'],
+            'why': run.get('why', ''), 'updated_at': run.get('updated_at', ''), 'stages': rows,
+            'minutes': round(sum(r['minutes'] or 0 for r in rows), 1), 'budget': sum(r['budget'] for r in rows)}
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='cmd', required=True)
+    q = sub.add_parser('start')
+    q.add_argument('slug'), q.add_argument('--title', default=''), q.add_argument('--lane', choices=story.LANES, default='')
+    q.add_argument('--idea', default='')
+    for name in ('next', 'done'):
+        sub.add_parser(name).add_argument('slug')
+    q = sub.add_parser('stuck')
+    q.add_argument('slug'), q.add_argument('--why', required=True)
+    q = sub.add_parser('reopen')
+    q.add_argument('slug'), q.add_argument('--stage', default='')
+    sub.add_parser('status').add_argument('slug', nargs='?')
+    a = p.parse_args(argv)
+    try:
+        if a.cmd == 'start':
+            import daily_loop
+            presets = daily_loop.load_schedule().get('presets') or {}
+            start(a.slug, a.title or a.slug.replace('-', ' ').title(), a.lane or pick_lane(presets), a.idea or presets.get('idea_seed', ''), presets)
+            print(brief(begin(a.slug)))
+        elif a.cmd == 'next':
+            run = begin(a.slug)
+            print(brief(run) if run['state'] == 'working' else f"{run['slug']} is {run['state']}. {run.get('why', 'The film is in review.')}")
+        elif a.cmd == 'done':
+            before = load(a.slug)['stage']
+            run = finish(a.slug)
+            if run['state'] == 'finished':
+                print('FINISHED. The film is in review. Stop here.')
+            elif run['stage'] != before:
+                print(f"PASS {before}. Next: studio.cmd src/pipeline.py next {a.slug}")
+            else:
+                for line in run['log'][before].get('problems', []):
+                    print('FIX  ' + line)
+                print(f"STUCK. {run['why']}" if run['state'] == 'stuck' else 'NOT YET')
+                return 1
+        elif a.cmd == 'stuck':
+            print(stop(a.slug, a.why)['why'])
+        elif a.cmd == 'reopen':
+            print(f"{a.slug} is back at {reopen(a.slug, a.stage)['stage']}")
+        else:
+            for run in [load(a.slug)] if a.slug else runs():
+                s = summary(run)
+                print(f"{s['slug']} ({s['lane']}): {s['stage']}, {s['state']}, {s['minutes']} of {s['budget']} min. {s['why']}")
+                for r in s['stages']:
+                    print(f"   {r['state']:8} {r['label']:24} {r['minutes'] if r['minutes'] is not None else '-':>6} / {r['budget']} min, {r['tries']} failed")
+    except ValueError as error:
+        print(error)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

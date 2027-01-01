@@ -128,18 +128,18 @@ Preserve the opening policy, four-beat causal spine and planted first-half payof
 _UPLOAD_PACKAGE = _BASE + '''
 {{#if episode.title}}Episode: {{episode.title}}{{/if}}
 {{#if notes}}Notes: {{notes}}{{/if}}
-Draft Stage B platform upload metadata copy (TikTok 61s+ caption, hashtags, sound keyword and rule CTA; Instagram Reels 2-line concrete rule or visual teaser, hashtags and share trigger; YouTube Shorts <=60 char title, 2-sentence synopsis and tags; optional 16:9 Long-Form chapters) matching upload-package.json and Rule 8 straight punctuation. Propose copy only; never approve, move files to ready-to-publish or run upload.'''
+Draft Stage B platform upload metadata copy (TikTok 61s+ caption, hashtags, sound keyword and comment question; Instagram Reels 2-line visual teaser, hashtags and share trigger; YouTube Shorts <=60 char title, 2-sentence synopsis and tags; optional 16:9 Long-Form chapters) matching upload-package.json and Rule 8 straight punctuation. Propose copy only; never approve, move files to ready-to-publish or run upload.'''
 _BUNDLED_TEMPLATES = {
     'media-researcher': _BASE + '''
 {{#if intro.policy}}Spoken opening: {{intro.policy}}{{/if}}
 {{#if intro.seed}}Concept seed (inspiration only): {{intro.seed}}{{/if}}
 {{#if notes}}Notes: {{notes}}{{/if}}
-Pitch at least five distinct original stories with causal four-beat spines and payoffs planted in the first half. Apply Rule 8 spoken prose craft (physical evidence over emotion labels, no filter verbs, binary contrasts, tricolons, trailing -ing clauses or summary morals), anchor speaker voices and keep a private beat state ledger separate from narration. Cite only inspected sources or mark research pending.''',
+Study the named source and bring back one usable structure: three timestamped moments, what the viewer expected, what they got, one thing to try and what would prove it wrong. Borrow a structure, never a plot, line, design or sound. Cite only sources you opened and say what you could not check.''',
     'channel-growth': _BASE + '''
 {{#if intro.policy}}Spoken opening: {{intro.policy}}{{/if}}
 {{#if intro.seed}}Concept seed (inspiration only): {{intro.seed}}{{/if}}
 {{#if notes}}Notes: {{notes}}{{/if}}
-Run Stage A1 (single Semantic ID lane, median/3x-hit streak and 20-30 upload switch check, 3-5 paired spoken and muted hooks, 3 concrete sound/BPM directions) or Stage A2 (benchmark against 3-5 cited viral shorts, 5-row scorecard and surgical prose-hygiene rewrites). Cite inspected sources or mark research pending.''',
+Read results only from posts after the channel's start date. Under ten posts, say it is too early to tell. Then write what was asked: a follow-up idea with a new cast, place, cause and payoff, platform captions, sound picks or thumbnail words. Keep predicted scores apart from audience results.''',
     'directing-craft': _BASE + '''
 {{#if episode.title}}Episode: {{episode.title}}{{/if}}
 {{#if selection.start}}Start: {{selection.start}}{{/if}}
@@ -147,7 +147,7 @@ Run Stage A1 (single Semantic ID lane, median/3x-hit streak and 20-30 upload swi
 {{#if frames}}Inspect {{frames}}.{{/if}}
 {{#if region}}Marked region: {{region}}.{{/if}}
 {{#if audio}}Timing reference: {{audio}}.{{/if}}
-Verify Frame-1 (0.0s) and 1.0s muted scroll-stop readability, 10-15s visual resets, Anti-Wallpaper Staging (landmark, plot rule or payoff), Beat State Ledger room/prop continuity and 9:16 caption-safe framing.''',
+Verify Frame-1 (0.0s) and 1.0s muted scroll-stop readability, 10-15s visual resets, Anti-Wallpaper Staging (landmark, plot or payoff), Beat State Ledger room/prop continuity and 9:16 caption-safe framing.''',
     'video-critic': _BASE + '''
 {{#if episode.title}}Episode: {{episode.title}}{{/if}}
 {{#if selection.start}}Start: {{selection.start}}{{/if}}
@@ -252,8 +252,8 @@ def _bundled():
         skill = _preset(key, stage, description, prompt=_BUNDLED_TEMPLATES.get(key, _BASE), checks={
             'directing-craft': 'Show muted frames 0 and 1, 10-15s visual resets, Anti-Wallpaper Staging, Beat State Ledger continuity and caption-safe space.',
             'video-critic': 'Cite exact defects, adjacent-beat continuity and intact moments; keep fixes turn-local and request a 4-6 panel proof before rendering.',
-            'channel-growth': 'Check the median, active hit streaks, format-switch signals, 3-5 paired hooks, 3 concrete sounds and A2 prose hygiene.',
-            'media-researcher': 'Compare dilemmas, payoffs, Rule 8 prose craft and beat state ledger separation. Mark unverified research pending.',
+            'channel-growth': 'Check the number of posts behind each claim, the text limits for each platform and that no earlier post is used as a guide.',
+            'media-researcher': 'Check that every source was opened, every moment has a timestamp and nothing but the structure was borrowed.',
         }.get(key, 'Name the evidence, change and acceptance test.'))
         result.append(skill)
     return {s['id']: s for s in result}

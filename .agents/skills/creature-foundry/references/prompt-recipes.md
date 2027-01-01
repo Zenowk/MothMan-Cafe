@@ -21,37 +21,37 @@ Once approved, pass the saved PNG to Roblox Studio via `store_image` and supply 
 
 ---
 
-## Recipe B: Hulking broad-shouldered horror guardian (`generate_avatar`)
+## Recipe B: Bulky humanoid (`generate_avatar`)
 
 - **Tool:** `generate_avatar`
 - **Arguments:** `pipelineName="npc"`, `r15Plus=false`, `dynamicHead=false`
 - **Text prompt:**
 
-> Stylized Roblox horror monster guardian, hulking broad-shouldered build with massive hunched upper torso tapering to heavy bent legs and thick clawed arms, dark charcoal matted fur with lighter slate-gray chest shading for contrast, two thick curved pale-gray horns, heavy brow ridge, bright glowing white pinhole eyes, closed jaw with two pale lower fangs protruding past the lip seam, standing upright in neutral A-pose facing forward, clean game-ready Roblox creature proportions
+> Stylized Roblox `[ROLE]`, bulky broad-shouldered build, `[TORSO / ARM / LEG SHAPE]`, `[SURFACE AND MAIN COLOR]` with `[LIGHTER CONTRAST AREA]`, `[HEAD FEATURES]`, `[EYES AND MOUTH]`, standing upright in neutral A-pose facing forward, clean game-ready Roblox creature proportions
 
-Pose the crouched emergence, heavy shoulder hunch, or timid recoil afterward using `Motor6D` offsets.
+Pose crouches, hunches and recoils afterward using `Motor6D` offsets.
 
 ---
 
-## Recipe C: Gaunt four-legged or multi-limbed crawler (`generate_mesh`)
+## Recipe C: Four-legged or multi-limbed creature (`generate_mesh`)
 
 - **Tool:** `generate_mesh`
 - **Arguments:** `segmentation="explicit"`, `partNames=["torso", "head", "front_left_leg", "front_right_leg", "back_left_leg", "back_right_leg"]`, `maxTriangles=12000`
 - **Text prompt:**
 
-> Stylized Roblox horror four-legged shadow crawler monster, gaunt dark slate-gray ribbed torso, pale skull-like horned head with bright white pinhole eyes, four long bony clawed limbs splayed outward with clear joint gaps, matte rough surface contrast, clean game-ready 3D creature mesh
+> Stylized Roblox four-legged `[ROLE]`, `[TORSO SHAPE AND COLOR]`, `[HEAD FEATURES]`, four `[LIMB SHAPE]` limbs splayed outward with clear joint gaps, `[SURFACE CONTRAST]`, clean game-ready 3D creature mesh
 
 After generation, attach `Motor6D` joints at each shoulder, hip, and neck seam (`src/roblox_motion.luau`) and validate with `Rig.inspect()`.
 
 ---
 
-## Recipe D: Tall gaunt hallway stalker (`generate_avatar`)
+## Recipe D: Tall thin humanoid (`generate_avatar`)
 
 - **Tool:** `generate_avatar`
 - **Arguments:** `pipelineName="npc"`, `r15Plus=false`, `dynamicHead=true` (when subtle jaw/head facial rigging helps) or `false`
 - **Text prompt:**
 
-> Stylized Roblox horror tall gaunt stalker creature, elongated narrow torso, abnormally long slender arms reaching past knees, dark weathered charcoal coat and skin contrast, hollow shadowed eye sockets with tiny pale staring pupils, narrow closed-mouth grin stretching past the cheek plane, standing upright in clean neutral A-pose facing forward, game-ready stylized proportions
+> Stylized Roblox tall thin `[ROLE]`, elongated narrow torso, `[ARM LENGTH AND SHAPE]`, `[CLOTHING AND SKIN CONTRAST]`, `[EYES AND MOUTH]`, standing upright in clean neutral A-pose facing forward, game-ready stylized proportions
 
 ---
 
@@ -66,7 +66,7 @@ After generation, attach `Motor6D` joints at each shoulder, hip, and neck seam (
 
 ## Recipe F: Grounded Native Blender 5.x Horror Creature (Anti-Plushie Blueprint)
 
-Use this blueprint whenever building a hero horror monster in headless Blender `bpy` or `blender-mcp` so the result looks like a real nightmare instead of a round toy or plushie (`Last-Roll-Call` lesson):
+Use this blueprint whenever building a hero horror monster in headless Blender `bpy` or `blender-mcp` so the result looks like a real nightmare instead of a round toy or plushie:
 
 - **Proportions & cranium (kill the cute schema):**
   - Head ratio: narrow, elongated, or slightly skewed (`height >= 1.4x width`, never a round sphere or Funko/baby dome).
@@ -81,7 +81,7 @@ Use this blueprint whenever building a hero horror monster in headless Blender `
 - **Grounded shader graph (zero uniform plastic):**
   - `ShaderNodeAmbientOcclusion` (Distance `0.25-0.6`, Samples `16`) -> `ColorRamp` multiplying `Base Color` to darken sockets, ribs, and creases naturally.
   - **Wet-vs-dry `Roughness` map** driven by `Noise` + AO cavity mask: `0.22-0.35` on wet inner jaws, eyes, or chitin ridges vs `0.78-0.92` on dry ash, bone, and dusty membrane (never uniform `0.45-0.55`).
-  - Subtle `Subsurface Weight` (`0.08-0.25`) only on translucent skin, ears, wing membranes, or lure sacs.
+  - Subtle `Subsurface Weight` (`0.08-0.25`) only on translucent skin, ears or wing membranes.
 - **Mandatory 3-angle turnaround stress-test:**
   - Render `front`, `3/4`, and **dim sodium/flashlight rim-lit** views (never trust flat gray studio lighting alone).
   - Run a fresh-context **Toy vs. Terror** check: if it resembles a plushie, mask, Funko Pop, or cartoon doll in ANY angle, scrap and rebuild the base proportions before rigging or animating.

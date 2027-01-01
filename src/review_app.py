@@ -206,7 +206,7 @@ def _collect_bucket_files(folder: Path, bucket: str, slug: str) -> dict:
         return {}
     out = {}
     for name in ('TikTok.mp4', 'Scored.mp4', 'YouTube.mp4', 'storyboard.jpg', 'thumbnail.png',
-                 'thumbnail-youtube.png', 'youtube-chapters.txt', 'upload-package.json', 'tiktok-upload.txt'):
+                 'impact-strips.jpg', 'thumbnail-youtube.png', 'youtube-chapters.txt', 'upload-package.json', 'tiktok-upload.txt'):
         path = folder / name
         if path.is_file():
             key = name.split('.')[0].lower().replace('-', '_')
@@ -304,7 +304,7 @@ def _episode_payload(ep) -> dict:
         'draft_version': draft.get('version'),
         'detached': {'revision': digest(detached), 'draft': detached} if detached else None,
         'opening_policy': ep.opening_policy, 'opening_prefix': ep.opening_prefix, 'intro_seed': ep.intro_seed,
-        'style': ep.style, 'require_town_hook': ep.require_town_hook,
+        'style': ep.style,
         'gates': gates,
         'cues': [{'index': i, 'start': float(s), 'text': t, 'speaker': ep.cast.get(i, ep.voice),
                   'recorded': bool(ep.recordings.get(i)), 'direction': ep.voice_directions.get(i, '')}
@@ -1320,16 +1320,16 @@ const S={
   layout:'side-by-side',safe:false,cue:null,sec:0,
   views:{},selectedPitch:null,shortlist:[],
   pc:{
-    starter:'In this town,',customStarter:'',premise:'',format:'standalone',parts:3,
+    starter:'None (cold open)',customStarter:'',premise:'',format:'standalone',parts:3,
     voice_source:'kokoro',voice:'classic',cast_mode:'solo',voice_fx:'clean',voice_direction:'',audio_mix:'clean_tiktok',
     renderer_mode:'eevee_roblox',aspect:'9:16',pipeline_mode:'auto_review_3x',monster_mode:'reuse_vault',target_harness:'auto',
-    opening_policy:'default',opening_prefix:'',style:'roblox',
-    genres:['Horror anthology'],customGenre:'',sourceMode:'original',
+    opening_policy:'free',opening_prefix:'',style:'roblox',
+    genres:['Comedy / Skit','Creepypasta'],customGenre:'',sourceMode:'original',
     mediaTypes:['Video games','Creepypastas'],mediaTitles:'',manualIdea:'',attachedResearch:[],
     draftPitch:null
   }
 };
-const GENRE_OPTS=['Horror anthology','Kaiju / Found footage','Analog / VHS horror','Creepypasta','Psychological dread','Comedy / Skit','Dark comedy','True stories','Wuxia','Xianxia','Cultivation / Martial arts','LitRPG / Progression fantasy','Anime','Manga','Manhwa','Sci-fi mystery'];
+const GENRE_OPTS=['Horror','Found footage','Analog / VHS horror','Creepypasta','Psychological dread','Comedy / Skit','Dark comedy','True stories','Wuxia','Xianxia','Cultivation / Martial arts','LitRPG / Progression fantasy','Anime','Manga','Manhwa','Sci-fi mystery'];
 const MEDIA_OPTS=['Video games','Creepypastas','Books / Novels','TV shows','Anime','Manga','Manhwa','Movies'];
 const el=id=>document.getElementById(id);
 function toast(msg,err){const t=el('toast');t.textContent=msg;t.style.borderColor=err?'var(--bad)':'var(--accent)';t.style.display='block';clearTimeout(t._id);t._id=setTimeout(()=>t.style.display='none',3600);}
@@ -1580,6 +1580,7 @@ function renderDailiesTab(ep){
         ${renderNotes(ep,'video')}
       </div>
       ${f.storyboard?`<div class="box"><div class="row" style="margin-bottom:8px"><h4 class="section-h">20-Panel Storyboard</h4><span class="muted">Click to inspect full size</span></div><img class="board-img" src="${f.storyboard.url}" onclick="zoomImg('${f.storyboard.url}')" alt="Storyboard"></div>`:''}
+      ${f.impact_strips?`<div class="box"><div class="row" style="margin-bottom:8px"><h4 class="section-h">Impact Cues (pre / impact / post)</h4><span class="muted">Check art, contrast and text</span></div><img class="board-img" src="${f.impact_strips.url}" onclick="zoomImg('${f.impact_strips.url}')" alt="Impact cue strips"></div>`:''}
     </div>
   </div>`;
 }
@@ -1722,11 +1723,13 @@ function buildResearchPrompt(){return Studio.creatorText('research');}
 function buildFinalPrompt(){return Studio.creatorText('final');}
 function copyIntakePrompt(){return Studio.creatorText('intake');}
 
+const COMIC={style:'roblox',opening_policy:'free',starter:'None (cold open)',renderer_mode:'eevee_roblox',voice_source:'elevenlabs',voice:'auto',cast_mode:'dialogue',voice_fx:'clean',audio_mix:'clean_tiktok',customGenre:'',pipeline_mode:'auto_review_3x',monster_mode:'reuse_vault'};
 function applyCreatorPreset(name){
   const presets={
-    kaiju:{style:'analog',opening_policy:'free',starter:'None (cold open)',renderer_mode:'eevee_vhs',voice_source:'elevenlabs',voice:'auto',cast_mode:'diegetic_only',voice_fx:'radio',audio_mix:'no_score',genres:['Kaiju / Found footage'],pipeline_mode:'auto_review_3x',monster_mode:'new_rigged'},
-    roblox:{style:'roblox',opening_policy:'default',starter:'In this town,',renderer_mode:'eevee_roblox',voice_source:'kokoro',voice:'classic',cast_mode:'solo',voice_fx:'clean',audio_mix:'clean_tiktok',genres:['Horror anthology'],pipeline_mode:'auto_review_3x',monster_mode:'reuse_vault'},
-    comedy:{style:'roblox',opening_policy:'free',starter:'None (cold open)',renderer_mode:'eevee_roblox',voice_source:'kokoro',voice:'adam',cast_mode:'dialogue',voice_fx:'clean',audio_mix:'clean_tiktok',genres:['Comedy / Skit'],pipeline_mode:'auto_review_3x',monster_mode:'human_cast'},
+    horror:{style:'roblox',opening_policy:'free',starter:'None (cold open)',renderer_mode:'eevee_roblox',voice_source:'kokoro',voice:'classic',cast_mode:'solo',voice_fx:'clean',audio_mix:'clean_tiktok',genres:['Creepypasta'],pipeline_mode:'auto_review_3x',monster_mode:'reuse_vault'},
+    comedy:{...COMIC,genres:['Comedy / Skit'],monster_mode:'human_cast'},
+    containment:{...COMIC,genres:['Comedy / Skit','Creepypasta'],customGenre:'Containment comedy'},
+    icon:{...COMIC,genres:['Comedy / Skit'],customGenre:'Pop icon, wrong job (original parody design)'},
     analog:{style:'analog',opening_policy:'free',starter:'None (cold open)',renderer_mode:'three_analog',voice_source:'kokoro',voice:'deep',cast_mode:'solo',voice_fx:'vhs_mic',audio_mix:'no_score',genres:['Analog / VHS horror'],pipeline_mode:'auto_review_3x',monster_mode:'reuse_vault'},
   };
   if(presets[name]){Object.assign(S.pc,presets[name]);toast('Applied '+name+' preset');render();}
@@ -1734,7 +1737,7 @@ function applyCreatorPreset(name){
 
 function renderCreatorTab(){
   const pc=S.pc, d=pc.draftPitch;
-  const starterOpts=['In this town,','In this world,','In this school,','None (cold open)','Custom...'];
+  const starterOpts=['None (cold open)','Custom...'];
   const showMedia=pc.sourceMode!=='original';
   const techSummary=[pc.style,pc.opening_policy,pc.voice_fx,pc.audio_mix,pc.renderer_mode,pc.aspect].filter(Boolean).join(' · ');
   const genreSummary=[...pc.genres,...(pc.customGenre?[pc.customGenre]:[])].slice(0,2).join(', ')+' · '+pc.sourceMode;
@@ -1752,10 +1755,11 @@ function renderCreatorTab(){
   <div class="split-wide">
     <div class="box">
       <div class="preset-strip" aria-label="1-click studio presets">
-        <button type="button" class="preset-btn" onclick="applyCreatorPreset('kaiju')">Kaiju VHS</button>
-        <button type="button" class="preset-btn" onclick="applyCreatorPreset('roblox')">Roblox Rule-Horror</button>
+        <button type="button" class="preset-btn" onclick="applyCreatorPreset('containment')">Containment Comedy</button>
+        <button type="button" class="preset-btn" onclick="applyCreatorPreset('icon')">Pop Icon, Wrong Job</button>
         <button type="button" class="preset-btn" onclick="applyCreatorPreset('comedy')">Comedy Skit</button>
-        <button type="button" class="preset-btn" onclick="applyCreatorPreset('analog')">Analog Tape</button>
+        <button type="button" class="preset-btn" onclick="applyCreatorPreset('horror')">Roblox Horror</button>
+        <button type="button" class="preset-btn" onclick="applyCreatorPreset('analog')">Analog VHS</button>
       </div>
       <div class="field">
         <label>Premise</label>
@@ -1765,7 +1769,7 @@ function renderCreatorTab(){
           </select>
           <input type="text" style="flex:1;min-width:210px" value="${esc(pc.premise)}" placeholder="What happens in the first 3 seconds?" oninput="pcInput('premise',this.value)">
         </div>
-        ${pc.starter==='Custom...'?`<input type="text" style="margin-top:6px" value="${esc(pc.customStarter)}" placeholder="Custom starter (e.g. In this city,)" oninput="pcInput('customStarter',this.value)">`:''}
+        ${pc.starter==='Custom...'?`<input type="text" style="margin-top:6px" value="${esc(pc.customStarter)}" placeholder="Your exact starter words" oninput="pcInput('customStarter',this.value)">`:''}
       </div>
       <p class="first-line" id="seed-line" aria-live="polite"></p>
       <div class="row field">
@@ -1810,7 +1814,7 @@ function renderCreatorTab(){
         <div style="flex:1">
           <label>Pipeline</label>
           <select onchange="pcSet('pipeline_mode',this.value)">
-            <option value="auto_review_3x" ${pc.pipeline_mode==='auto_review_3x'?'selected':''}>Auto -&gt; review/ (8 scripts + 8 boards + Brain Rotter &gt;80)</option>
+            <option value="auto_review_3x" ${pc.pipeline_mode==='auto_review_3x'?'selected':''}>Automatic, stops at review</option>
             <option value="standard" ${pc.pipeline_mode==='standard'?'selected':''}>Manual human gates</option>
           </select>
         </div>
@@ -1826,7 +1830,7 @@ function renderCreatorTab(){
           </select></label>
           <label>Acoustic / voice_fx<select onchange="pcSet('voice_fx',this.value)">
             <option value="clean" ${pc.voice_fx==='clean'?'selected':''}>Clean / dry</option>
-            <option value="radio" ${pc.voice_fx==='radio'?'selected':''}>Bridge radio</option>
+            <option value="radio" ${pc.voice_fx==='radio'?'selected':''}>Radio</option>
             <option value="phone" ${pc.voice_fx==='phone'?'selected':''}>Phone / voicemail</option>
             <option value="vhs_mic" ${pc.voice_fx==='vhs_mic'?'selected':''}>VHS camcorder mic</option>
             <option value="room" ${pc.voice_fx==='room'?'selected':''}>Echoey room</option>

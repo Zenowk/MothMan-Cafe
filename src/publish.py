@@ -21,6 +21,7 @@ TRACKED_ARTIFACTS = (
     'storyboard.jpg',
     'storyboard-16x9.jpg',
     'frame1-hook.png',
+    'impact-strips.jpg',
     'thumbnail.png',
     'thumbnail-youtube.png',
     'youtube-chapters.txt',
@@ -260,11 +261,13 @@ def sync_vault() -> None:
         '| ID | Episode | Type | Stage | Cuts present | Note |',
         '| --- | --- | --- | --- | --- | --- |',
     ]
-    for r in rows:
+    # Old drafts stay in the vault. This page shows what someone could act on today.
+    live = [r for r in rows if r['stage'] in ('in-review', 'ready-to-publish') and r['cuts'] not in ('', 'none')]
+    for r in live:
         table_lines.append(
             f"| `{r['id']}` | {r['slug']} | {r['type']} | `{r['stage']}` | {r['cuts']} | [{r['slug']}.md]({r['note'].replace(' ', '%20')}) |"
         )
-    table_lines.append(TABLE_END)
+    table_lines += ['', f'{len(rows) - len(live)} other drafts and published episodes are in the vault.', TABLE_END]
     block = '\n'.join(table_lines)
 
     if STATUS_FILE.exists():

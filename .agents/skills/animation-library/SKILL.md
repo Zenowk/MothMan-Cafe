@@ -14,11 +14,11 @@ import { createAvatar, poseAvatar, handWorld } from '/src/three_engine/avatars.j
 import { keyframes, knock, sleepwalk, coverMouth, breath, tremble, addPose, mergeDelta } from '/src/three_engine/motion.js';
 
 // In direct(t, ctx): every pose is a pure function of t, so any frame renders identically.
-const knockPose = addPose(knock(t - 17.4, { count: 3, rate: 0.36 }), breath(t, 0.6));
-poseAvatar(boy, { ...knockPose, root_pos: [0.45, 0, -1.0], root_rot: [0, 0, 0], face: 'void' });
+const knockPose = addPose(knock(t - 2.0, { count: 3, rate: 0.36 }), breath(t, 0.6));
+poseAvatar(hero, { ...knockPose, root_pos: [0, 0, 0], root_rot: [0, 0, 0], face: 'neutral' });
 
 // Custom beat: velocity-continuous keys; `hold` pins a contact frame.
-const reach = keyframes(t - 46.9, [
+const reach = keyframes(t - 5.0, [
   [0.0, { r_arm: [0, 0, 6], r_elbow: [-6, 0, 0] }],
   [0.12, { r_arm: [8, 0, 4] }],                       // anticipation
   [0.4, { r_arm: [-70, 0, -34], r_elbow: [-62, 0, 0] }, { hold: true }],

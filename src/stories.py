@@ -12,18 +12,15 @@ FPS = 30
 CATALOG = Path(__file__).with_name('productions') / 'catalog.py'
 
 
-def spoken_prefix(policy='default', prefix='', style='roblox', require_town_hook=None):
-    """The creative seed never imposes a phrase. Existing episodes keep their style override."""
-    if policy == 'free':
+def spoken_prefix(policy='default', prefix=''):
+    """Only an exact policy requires a phrase. 'default' and 'free' both mean a cold open."""
+    if policy in ('default', 'free'):
         return ''
     if policy == 'exact':
         if not isinstance(prefix, str) or not prefix.strip() or len(prefix) > 256 or '\n' in prefix:
             raise ValueError('Enter an exact spoken prefix (one line, up to 256 characters).')
         return prefix.strip()
-    if policy != 'default':
-        raise ValueError('Choose Style default, Exact prefix or Free opening.')
-    required = style == 'roblox' if require_town_hook is None else require_town_hook
-    return 'In this town,' if required else ''
+    raise ValueError('Choose Free opening or Exact prefix.')
 
 
 def validate_opening(text, prefix):
@@ -40,7 +37,7 @@ class Episode:
     id: str
     title: str
     part: int | None
-    duration: int
+    duration: float      # whole or half seconds
     script: list[tuple[float, str]] | tuple[tuple[float, str], ...]
     scene_module: str
     sound_key: str
@@ -49,7 +46,6 @@ class Episode:
     style: str = 'roblox'
     # Dialogue casting: script cue index -> narration profile (e.g. {13: 'mom'}); other cues use `voice`.
     cast: dict[int, str] = field(default_factory=dict)
-    require_town_hook: bool | None = None
     renderer: str = 'eevee'
     storyboard_times: tuple[float, ...] = ()
     # Cue index -> vocal arrangement, returning absolute caption group boundaries.
@@ -67,14 +63,23 @@ class Episode:
     opening_prefix: str = ''
     intro_seed: str = ''
     voice_directions: dict[int, str] = field(default_factory=dict)
+    # Opt-in mixed media (src/vfx.py). Empty and 'full' leave the render and mix untouched.
+    impact_cues: list[dict] = field(default_factory=list)
+    frame_style: str = 'full'
+    # Opt-in 9:16 caption heights: [(from second, centre as a fraction of frame height), ...]. Default .685.
+    caption_y: list[tuple[float, float]] = field(default_factory=list)
 
     @property
     def spoken_prefix(self):
-        return spoken_prefix(self.opening_policy, self.opening_prefix, self.style, self.require_town_hook)
+        return spoken_prefix(self.opening_policy, self.opening_prefix)
 
     def validate_script(self):
-        validate(self.script, self.duration, require_town_hook=False)
+        validate(self.script, self.duration)
         validate_opening(self.script[0][1], self.spoken_prefix)
+        if self.impact_cues or self.frame_style != 'full':
+            from vfx import check_frame_style, parse_cues
+            check_frame_style(self.frame_style)
+            parse_cues(self.impact_cues, self.duration)
 
     @property
     def slug(self) -> str:
@@ -83,29 +88,46 @@ class Episode:
         return self.title
 
 
-EPISODES: dict[str, Episode] = {}
-_CATALOG_MTIME: float | None = None
-if CATALOG.is_file():
-    from productions.catalog import episodes
+def _stamp():
+    """The newest change to the catalog or to any story file."""
+    kit = CATALOG.with_name('kit')
+    found = [p.stat().st_mtime_ns for p in (CATALOG, *(kit.glob('*.json') if kit.is_dir() else ())) if p.is_file()]
+    return (max(found), len(found)) if found else None
 
-    EPISODES = episodes()
-    _CATALOG_MTIME = CATALOG.stat().st_mtime
+
+def _collect(hand_written) -> dict[str, Episode]:
+    # A hand-written entry wins, so an old film keeps its own scene.
+    from stage import episodes as from_files
+    return {**from_files(), **hand_written}
+
+
+EPISODES: dict[str, Episode] = {}
+_CATALOG_MTIME = None
+
+
+def _first_load():
+    global _CATALOG_MTIME
+    written = {}
+    if CATALOG.is_file():
+        from productions.catalog import episodes
+        written = episodes()
+    EPISODES.update(_collect(written))
+    _CATALOG_MTIME = _stamp()
 
 
 def reload_episodes() -> dict[str, Episode]:
     """Reload private productions.catalog when its file mtime changes on disk."""
     global _CATALOG_MTIME
-    if not CATALOG.is_file():
+    stamp = _stamp()
+    if stamp != _CATALOG_MTIME:
+        written = {}
+        if CATALOG.is_file():
+            mod = sys.modules.get('productions.catalog')
+            written = (importlib.reload(mod) if mod is not None else importlib.import_module('productions.catalog')).episodes()
+        found = _collect(written)
         EPISODES.clear()
-        _CATALOG_MTIME = None
-        return EPISODES
-    mtime = CATALOG.stat().st_mtime
-    if mtime != _CATALOG_MTIME:
-        mod = sys.modules.get('productions.catalog')
-        mod = importlib.reload(mod) if mod is not None else importlib.import_module('productions.catalog')
-        EPISODES.clear()
-        EPISODES.update(mod.episodes())
-        _CATALOG_MTIME = mtime
+        EPISODES.update(found)
+        _CATALOG_MTIME = stamp
     return EPISODES
 
 
@@ -114,7 +136,7 @@ def draft_path(story):
 
 
 def source_revision(ep):
-    return digest([ep.id, ep.slug, ep.duration, ep.script, ep.style, ep.require_town_hook,
+    return digest([ep.id, ep.slug, ep.duration, ep.script, ep.style,
                    ep.opening_policy, ep.opening_prefix, ep.intro_seed, ep.voice, ep.cast,
                    ep.voice_directions, ep.pronunciations, {i: str(p) for i, p in ep.recordings.items()}])
 
@@ -136,11 +158,9 @@ def get_episode(story: str) -> Episode:
     return base
 
 
-def validate(lines, duration, *, require_town_hook=True):
+def validate(lines, duration):
     if duration < 60 or not lines or lines[0][0] != 0:
         raise ValueError('Episodes must run at least one minute and open at zero.')
-    if require_town_hook:
-        validate_opening(lines[0][1], spoken_prefix())
     end = duration
     for start, text in reversed(lines):
         if not 0 <= start < end or not text.strip():
@@ -162,3 +182,6 @@ def publish_dir(story):
 
 def published_dir(story):
     return Path('published-videos') / EPISODES[story].slug
+
+
+_first_load()

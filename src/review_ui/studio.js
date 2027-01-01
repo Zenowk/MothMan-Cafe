@@ -1,4 +1,4 @@
-/* Calm 4-view Studio Hub: Overview, Test Lab, Viral Radar, and Agents. */
+/* Calm 4-view Studio Hub: Overview, Pipeline, Viral Radar, and Agents. */
 (() => {
   'use strict';
   let state = null;
@@ -176,7 +176,7 @@
   };
   const presetSummary = p => {
     const g = genreBlendLabel(p);
-    return `${g ? g + ' · ' : ''}${p.opening_policy || 'free'} open · ${p.voice_source} · ${voiceLabel(p)} voice · ${p.style} · ${p.renderer || 'auto'} · ${p.audio_mix} · ${p.aspect}`;
+    return `${g ? g + ' · ' : ''}${p.voice_source} · ${voiceLabel(p)} voice · ${p.style} · ${p.renderer || 'auto'} · ${p.audio_mix} · ${p.aspect}`;
   };
 
   const activeSliderNiche = (presets = ompPresets) => {
@@ -193,10 +193,10 @@
   const expInfo = (raw, niche) => {
     const val = Math.max(0, Math.min(100, Math.round(Number(raw ?? 50))));
     const label = (niche || '').trim() || 'your niche';
-    if (val <= 25) return { level: val, band: 'Safe / Proven', hint: `7-8 proven ${label} lane, tweak hook or twist` };
-    if (val <= 60) return { level: val, band: 'Balanced', hint: `5-6 proven ${label} + 2-3 fresh hooks, tonal contrast, or voices` };
-    if (val <= 85) return { level: val, band: 'Bold', hint: `4-5 bold ${label} twists, genre blends, or alternate casts` };
-    return { level: val, band: 'Wild Lab', hint: `All 8 test bold ${label} sub-genres, POV flips & voices for >=3x hits` };
+    if (val <= 25) return { level: val, band: 'Safe / Proven', hint: `Stay close to what worked in ${label}` };
+    if (val <= 60) return { level: val, band: 'Balanced', hint: `One new thing for this channel, in ${label}` };
+    if (val <= 85) return { level: val, band: 'Bold', hint: `A premise nobody expects from ${label}` };
+    return { level: val, band: 'Wild Lab', hint: `Swing for something nobody has seen in ${label}` };
   };
 
   const call = (action, body = {}) => api('/api/studio/' + action, body);
@@ -360,12 +360,19 @@
             </div>
           </div>`;
         })()}
+        <div class="studio-card" style="gap:8px;padding:10px 12px">
+          <div class="studio-card-head"><span class="studio-mono"><strong>Kind of video</strong></span></div>
+          <div class="preset-strip" role="group" aria-label="Kind of video">
+            ${[['auto', { name: 'Auto', engine: 'Takes turns between the kinds that fit your genre.' }], ...Object.entries(state.lanes || {})].map(([k, v]) => `<button type="button" class="btn ${(ompPresets.lane || 'auto') === k ? 'primary' : 'ghost'}" data-lane="${esc(k)}" aria-pressed="${(ompPresets.lane || 'auto') === k}">${esc(v.name)}</button>`).join('')}
+          </div>
+          <div style="font-size:.84rem">${esc((state.lanes || {})[ompPresets.lane]?.engine || 'Takes turns between the kinds that fit your genre.')}</div>
+        </div>
         <div class="studio-card" style="gap:6px;padding:10px 12px">
           <div class="studio-card-head">
             <span class="studio-mono"><strong>Creator Idea / Story Notes (optional)</strong></span>
-            ${ompPresets.idea_seed ? '<button class="btn ghost" id="st-idea-clear" type="button" style="padding:2px 8px;font-size:.74rem">Clear</button>' : '<span class="studio-mono">Seeds all 8 script variants when filled</span>'}
+            ${ompPresets.idea_seed ? '<button class="btn ghost" id="st-idea-clear" type="button" style="padding:2px 8px;font-size:.74rem">Clear</button>' : '<span class="studio-mono">The writer starts from this when filled</span>'}
           </div>
-          <textarea id="st-idea-seed" class="studio-prompt" style="min-height:68px" maxlength="1200" placeholder="Enter your idea, premise, twist, character, or notes here. Leave blank to let Viral Radar pick freely.">${esc(ompPresets.idea_seed || '')}</textarea>
+          <textarea id="st-idea-seed" class="studio-prompt" style="min-height:68px" maxlength="1200" placeholder="Enter your idea, premise, twist, character, or notes here. Leave blank and the writer finds six premises in your chosen kind of video.">${esc(ompPresets.idea_seed || '')}</textarea>
         </div>
         <details class="st-drawer" id="st-presets-drawer"${presetsDrawerOpen ? ' open' : ''}>
           <summary>Automation Presets <span class="studio-mono" id="st-presets-summary" style="margin-left:8px;opacity:.8">${esc(presetSummary(ompPresets))}</span></summary>
@@ -411,10 +418,6 @@
               <option value="auto"${ompPresets.renderer === 'auto' ? ' selected' : ''}>Auto (EEVEE vs Three.js)</option>
               <option value="eevee"${ompPresets.renderer === 'eevee' ? ' selected' : ''}>Blender EEVEE</option>
               <option value="three"${ompPresets.renderer === 'three' ? ' selected' : ''}>Three.js</option>
-            </select></label>
-            <label>Opening Policy<select name="opening_policy">
-              <option value="free"${(ompPresets.opening_policy || 'free') === 'free' ? ' selected' : ''}>Free cold open (recommended)</option>
-              <option value="default"${ompPresets.opening_policy === 'default' ? ' selected' : ''}>Rule-horror default ("In this town,")</option>
             </select></label>
             <label>Voice Engine<select name="voice_source" id="st-voice-source">
               <option value="auto"${ompPresets.voice_source === 'auto' ? ' selected' : ''}>Auto (best available)</option>
@@ -478,12 +481,7 @@
           </form>
         </details>
         <div class="pipeline-flow" aria-label="Automated flow">
-          <div class="pf-step"><strong>1. Pull Sources</strong><span>${esc(channels.length)} channel(s)</span></div>
-          <div class="pf-step"><strong>2. Viral Radar</strong><span>${esc(radarChannels.length)} ref · ${esc(radarIdeas.length)} ideas</span></div>
-          <div class="pf-step"><strong>3. 8 Ideas -&gt; 95+ Script</strong><span>Floor 85 after 3 edits</span></div>
-          <div class="pf-step"><strong>4. Brain Rotter</strong><span>Score &gt;80 (81+)</span></div>
-          <div class="pf-step"><strong>5. Model &amp; Motion QA</strong><span>Max 2 retakes</span></div>
-          <div class="pf-step"><strong>6. review/&lt;slug&gt;/</strong><span>${autoChainOn ? 'Approve -> auto-starts next video' : 'Human publish gate'}</span></div>
+          ${[['Premise', '10 min, 7 rungs'], ['Script', '25 min, 2 cold readers'], ['Voices', '10 min, timed to takes'], ['Every shot', '40 min, measured proof'], ['Ten seconds', '20 min, critic with sound'], ['Render', '45 min'], ['Package', autoChainOn ? 'Approve starts the next' : 'You approve']].map(([a, b], i) => `<div class="pf-step"><strong>${i + 1}. ${a}</strong><span>${b}</span></div>`).join('')}
         </div>
       </section>
 
@@ -510,7 +508,7 @@
                 <label>Platform<select name="platform"><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="instagram">Instagram</option></select></label>
                 <label>Handle or URL<input name="url" placeholder="@yourchannel or https://..." required></label>
                 <label>Niche<input name="niche" list="st-niches-dl" value="${esc(activeNiche())}"></label>
-                <label>Format lane<input name="series_format" value="default" placeholder="e.g. town-rule, skit, series"></label>
+                <label>Format lane<input name="series_format" value="default" placeholder="e.g. skit, series"></label>
                 <button class="btn primary" type="submit">Save Channel</button>
               </form>
             </details>
@@ -641,82 +639,43 @@
       </div>` : ''}`;
   }
 
-  function viewTestLab(ctx) {
+  function viewPipeline(ctx) {
     const { pipelineRuns } = ctx;
+    const pill = { done: 'st-done', working: 'st-running', ready: 'st-waiting', stuck: 'st-blocked', finished: 'st-done', later: '' };
+    const word = { done: 'done', working: 'working', ready: 'next', stuck: 'stuck', finished: 'done', later: '' };
     return `
       <div class="studio-section">
-        <h3><span>8-Variant Storyboard Gate</span><span class="studio-mono">Goal: 95+ BLUE (Best of the Best) · 90-94 GREEN · 81-89 AMBER (must polish)</span></h3>
+        <h3><span>Videos in production</span><span class="studio-mono">Seven stages. Each has a time budget and a test it must pass.</span></h3>
         <div class="studio-list">
           ${pipelineRuns.map(run => `<div class="studio-card" style="gap:10px">
             <div class="studio-card-head">
               <div class="studio-bar-group">
-                <strong>${esc(run.slug)}</strong>
-                <span class="st-pill ${run.status === 'promoted' ? 'st-done' : (run.ready_to_promote ? 'st-running' : 'st-watch')}">${esc(run.status)}</span>
-                <span class="studio-mono">${esc(run.niche)} · Cycle ${esc(run.idea_cycle || 1)} · Edits ${esc(run.script_edit_round || 0)}/3${(run.scrapped_ideas || []).length ? ` · Scrapped ${esc((run.scrapped_ideas || []).length)}` : ''}${run.leader_id ? ` · Leader ${esc(run.leader_id)} (${esc(run.leader_score)}/100)` : ''}</span>
+                <strong>${esc(run.title)}</strong>
+                <span class="st-pill ${pill[run.state] || ''}">${esc(run.state)}</span>
+                <span class="studio-mono">${esc(run.lane)} · ${esc(run.minutes)} of ${esc(run.budget)} min used</span>
               </div>
               <div class="studio-bar-group">
-                <button class="btn ghost" type="button" data-pipe-prompt="idea_test" data-pipe-slug="${esc(run.slug)}">Idea Test</button>
-                <button class="btn ghost" type="button" data-pipe-prompt="idea_judge" data-pipe-slug="${esc(run.slug)}">Idea Judge</button>
-                <button class="btn ghost" type="button" data-pipe-prompt="variants" data-pipe-slug="${esc(run.slug)}">Build Prompt</button>
-                <button class="btn ghost" type="button" data-pipe-prompt="script_judge" data-pipe-slug="${esc(run.slug)}">Script Judge Prompt</button>
-                <button class="btn ghost" type="button" data-pipe-prompt="prose_doctor" data-pipe-slug="${esc(run.slug)}">Prose Doctor Prompt</button>
-                <button class="btn primary" type="button" data-pipe-prompt="judge" data-pipe-slug="${esc(run.slug)}">Brain Rotter Prompt</button>
-                <button class="btn ok" type="button" data-pipe-promote="${esc(run.slug)}" ${run.ready_to_promote && run.status !== 'promoted' ? '' : 'disabled'} title="Only winners scoring above 80 (81+) can be promoted">Promote Winner</button>
+                ${run.state === 'finished' ? '' : `<button class="btn primary" type="button" data-pipe-prompt="${esc(run.slug)}">Copy this stage's brief</button>`}
+                ${run.state === 'stuck' ? `<button class="btn ghost" type="button" data-pipe-reopen="${esc(run.slug)}">Try this stage again</button>` : ''}
               </div>
             </div>
-            ${run.concept ? `<div class="muted" style="font-size:.84rem">${esc(run.concept)}</div>` : ''}
-            <div class="studio-grid">
-              ${(run.variants || []).map(v => {
-                const rev = v.review;
-                const scoreNum = rev ? Number(rev.total_score || 0) : 0;
-                const bandLabel = rev
-                  ? ((rev.band === 'BLUE_ELITE' || scoreNum >= 95) ? '95+ BLUE · ELITE'
-                    : (rev.band === 'GREEN_STRONG' || rev.band === 'STANDOUT_TARGET' || scoreNum >= 90) ? '90-94 GREEN'
-                    : (rev.band === 'AMBER_FLOOR' || rev.band === 'PASSABLE_FLOOR' || scoreNum >= 81) ? '81-89 AMBER · POLISH'
-                    : rev.verdict)
-                  : '';
-                const bandCls = rev
-                  ? ((rev.band === 'BLUE_ELITE' || scoreNum >= 95) ? 'st-blue'
-                    : (rev.band === 'GREEN_STRONG' || rev.band === 'STANDOUT_TARGET' || scoreNum >= 90) ? 'st-done'
-                    : (rev.band === 'AMBER_FLOOR' || rev.band === 'PASSABLE_FLOOR' || scoreNum >= 81) ? 'st-waiting'
-                    : 'st-blocked')
-                  : '';
-                return `<div class="studio-item" style="flex-direction:column;align-items:stretch;gap:5px">
-                  <div class="studio-card-head">
-                    <strong>Variant ${esc(v.id)}${v.script_score != null ? ` <span class="st-pill ${v.script_score >= 95 ? 'st-blue' : (v.script_score >= 90 ? 'st-done' : 'st-waiting')}">Script ${esc(v.script_score)}</span>` : ''}${v.script_approved ? ' <span class="st-pill st-done">Script OK</span>' : ''}</strong>
-                    ${rev ? `<span class="st-pill ${bandCls}">${esc(rev.total_score)}/100 · ${esc(bandLabel)}</span>` : '<span class="st-pill">unscored</span>'}
-                  </div>
-                  <div class="studio-mono">${esc(v.lens || '')}${v.voice_plan ? ' · voice: ' + esc(v.voice_plan) : ''}</div>
-                  ${v.creative_bet ? `<div class="studio-mono">Creative Bet: ${esc(v.creative_bet)}</div>` : ''}
-                  <div style="font-size:.83rem">${v.hook ? '"' + esc(v.hook) + '"' : '<span class="muted">Hook pending</span>'}</div>
-                  ${rev?.note ? `<div class="muted" style="font-size:.8rem">${esc(rev.note)}</div>` : ''}
-                </div>`;
-              }).join('')}
+            ${run.why ? `<div style="font-size:.84rem">${esc(run.why)}</div>` : ''}
+            <div class="pipeline-flow">
+              ${run.stages.map((st, i) => `<div class="pf-step"${st.state === 'later' ? ' style="opacity:.55"' : ''}>
+                <strong>${i + 1}. ${esc(st.label)}</strong>
+                <span>${word[st.state] ? `${word[st.state]} · ` : ''}${st.minutes == null ? `${esc(st.budget)} min` : `${esc(st.minutes)} of ${esc(st.budget)} min`}${st.tries ? ` · ${esc(st.tries)} failed` : ''}</span>
+              </div>`).join('')}
             </div>
-          </div>`).join('') || '<div class="studio-empty">No 8-variant test runs yet. Start one below before spending render time.</div>'}
+            ${run.stages.filter(st => st.state !== 'done').flatMap(st => st.problems).slice(0, 5).map(x => `<div class="studio-mono">Fix: ${esc(x)}</div>`).join('')}
+          </div>`).join('') || '<div class="studio-empty">Nothing in production. Start a video below, or press Start on the Overview.</div>'}
         </div>
         <details class="st-drawer" ${pipelineRuns.length ? '' : 'open'}>
-          <summary>Start a new 8-variant run</summary>
+          <summary>Start a video</summary>
           <form class="studio-form" id="st-pipe-form">
-            <label>Run slug<input name="slug" placeholder="pier-signal-test" required></label>
-            <label>Niche<input name="niche" list="st-niches-dl" value="${esc(activeNiche())}"></label>
-            <label>Variants<input name="count" type="number" min="2" max="10" value="8"></label>
-            <label style="grid-column:span 2">Concept<input name="concept" placeholder="Core premise to spin into A-H variants"></label>
-            <button class="btn primary" type="submit">Create Run</button>
-          </form>
-        </details>
-        <details class="st-drawer">
-          <summary>Manual quick-score a variant</summary>
-          <form class="studio-form" id="st-score-form">
-            <label>Slug<input name="slug" placeholder="run slug" required></label>
-            <label>Variant<select name="variant">${['A','B','C','D','E','F','G','H','I','J'].map(v => `<option>${v}</option>`).join('')}</select></label>
-            <label>Scroll stop<input name="scroll_stop" type="number" min="0" max="20" value="15"></label>
-            <label>Hook punch<input name="hook_punch" type="number" min="0" max="20" value="15"></label>
-            <label>Pacing<input name="pacing_resets" type="number" min="0" max="20" value="15"></label>
-            <label>Clarity<input name="phone_clarity" type="number" min="0" max="20" value="15"></label>
-            <label>Payoff<input name="payoff_rewatch" type="number" min="0" max="20" value="15"></label>
-            <label style="grid-column:span 2">Judge note<input name="verdict_note" placeholder="Why you stayed or swiped"></label>
-            <button class="btn ok" type="submit">Save Score</button>
+            <label>Title<input name="title" placeholder="Two To Four Words" required></label>
+            <label>Kind of video<select name="lane"><option value="auto">Auto</option>${Object.entries(state.lanes || {}).map(([k, v]) => `<option value="${esc(k)}">${esc(v.name)}</option>`).join('')}</select></label>
+            <label style="grid-column:1/-1">Your idea (optional)<input name="idea" maxlength="1200" placeholder="Leave empty and the writer finds six"></label>
+            <button class="btn primary" type="submit">Create</button>
           </form>
         </details>
       </div>`;
@@ -879,7 +838,7 @@
       channels: (state.channels || []).filter(matchNiche),
       radarChannels: ((state.radar && state.radar.channels) || []).filter(matchNiche),
       radarIdeas: ((state.radar && state.radar.ideas) || []).filter(matchNiche),
-      pipelineRuns: (state.pipeline_runs || []).filter(matchNiche),
+      pipelineRuns: (state.pipeline_runs || []),
       metrics: state.metrics || { total_logged: 0, platforms: {} },
       dailyOverview: state.daily_overview || {},
       brief: state.latest_brief,
@@ -895,11 +854,11 @@
     const runningCount = ctx.harnesses.filter(h => h.status === 'running').length;
     const tabs = [
       ['overview', 'Sources & Loop', ctx.channels.length],
-      ['testlab', 'Test Lab', ctx.pipelineRuns.length],
+      ['testlab', 'Pipeline', ctx.pipelineRuns.length],
       ['radar', 'Viral Radar', ctx.radarChannels.length + ctx.radarIdeas.length],
       ['agents', 'Agents', runningCount],
     ];
-    const body = subtab === 'testlab' ? viewTestLab(ctx)
+    const body = subtab === 'testlab' ? viewPipeline(ctx)
       : subtab === 'radar' ? viewRadar(ctx)
       : subtab === 'agents' ? viewAgents(ctx)
       : viewOverview(ctx);
@@ -1096,6 +1055,15 @@
       if (sum) sum.textContent = presetSummary(presets);
     };
     on('#st-voice-custom', 'oninput', e => { ompPresets.voice = e.target.value.trim(); });
+    container.querySelectorAll('[data-lane]').forEach(b => b.onclick = async () => {
+      const k = b.dataset.lane, lane = (state.lanes || {})[k];
+      const next = { ...ompPresets, lane: k, ...(lane ? { genre_primary: lane.genre, genre_blend: lane.blend } : {}) };
+      try {
+        const res = await call('auto_presets', { presets: next });
+        state = res.state; ompPresets = { ...next, ...(res.presets || {}) }; scheduleInfo = state.schedule;
+        paint(container);
+      } catch (ex) { err(ex); }
+    });
     on('#st-presets-form', 'onchange', e => {
       const t = e.target;
       if (t && (t.id === 'st-voice-source' || t.id === 'st-voice-select')) return;
@@ -1269,28 +1237,19 @@
 
     on('#st-pipe-form', 'onsubmit', async e => {
       e.preventDefault();
-      try { state = await call('pipeline_create', Object.fromEntries(new FormData(e.target))); toast('8-variant run created'); paint(container); }
-      catch (ex) { err(ex); }
-    });
-    on('#st-score-form', 'onsubmit', async e => {
-      e.preventDefault();
-      const body = Object.fromEntries(new FormData(e.target));
-      for (const k of ['scroll_stop', 'hook_punch', 'pacing_resets', 'phone_clarity', 'payoff_rewatch']) body[k] = Number(body[k]);
-      try { state = await call('pipeline_score', body); toast('Brain Rotter score saved'); paint(container); }
+      try { state = await call('pipeline_start', Object.fromEntries(new FormData(e.target))); toast('Video created. Copy its brief to begin.'); paint(container); }
       catch (ex) { err(ex); }
     });
     container.querySelectorAll('[data-pipe-prompt]').forEach(b => b.onclick = async () => {
       try {
-        const res = await call('pipeline_prompt', { slug: b.dataset.pipeSlug, kind: b.dataset.pipePrompt });
-        promptOut = res.text; promptMeta = `${res.stage} -> ${res.harness} (${res.tier})`;
-        await copy(promptOut, `Copied ${b.dataset.pipePrompt} prompt`); paint(container);
+        const res = await call('pipeline_prompt', { slug: b.dataset.pipePrompt });
+        promptOut = res.text; promptMeta = `${b.dataset.pipePrompt}: ${res.stage}`;
+        await copy(promptOut, `Copied the ${res.stage} brief`); paint(container);
       } catch (ex) { err(ex); }
     });
-    container.querySelectorAll('[data-pipe-promote]').forEach(b => b.onclick = async () => {
-      try {
-        const res = await call('pipeline_promote', { slug: b.dataset.pipePromote });
-        state = res.state; toast(`Promoted Variant ${res.winner?.variant?.id || ''}`); paint(container);
-      } catch (ex) { err(ex); }
+    container.querySelectorAll('[data-pipe-reopen]').forEach(b => b.onclick = async () => {
+      try { state = await call('pipeline_reopen', { slug: b.dataset.pipeReopen }); toast('Ready to try again'); paint(container); }
+      catch (ex) { err(ex); }
     });
 
     on('#st-rc-form', 'onsubmit', async e => {

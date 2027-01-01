@@ -11,11 +11,11 @@ tags: []
 ---
 # Working title
 
-## One-sentence rule and opening
+## One-sentence premise and opening
 
 - Concept seed (inspiration only):
-- Spoken policy: default, exact or free
-- Style and required prefix, if any:
+- Spoken policy: free or exact
+- Style and exact prefix, if any:
 - First spoken line at zero:
 
 ## Goal, choice and consequence

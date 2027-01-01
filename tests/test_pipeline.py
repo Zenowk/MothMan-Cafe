@@ -1,0 +1,340 @@
+"""The story file, its checks, its sound plan and the seven-stage line. Blender is never started here."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+import numpy as np
+
+import daily_loop
+import light_kit
+import pipeline
+import review_studio
+import scene_gate
+import stage
+import stories
+import story
+import story_sound
+
+
+def good_story(slug='lift-test'):
+    """Fourteen lines, each with its own words, something new most of the time, and three turns."""
+    topics = ['penguin auditor wearing badge', 'elevator charging rent monthly', 'basement full of managers', 'moon landed on parking garage',
+              'grandmother leading resistance choir', 'volcano wants refund receipt', 'invisible horse failed inspection', 'lighthouse swallowed our accountant',
+              'thunder apologised through speakers', 'seventeen clones demand lunch', 'mayor became small trumpet', 'ocean signed employment contract',
+              'gravity resigned this morning', 'penguin owned everything already']
+    lines = []
+    for i, text in enumerate(topics):
+        lines.append({'who': 'Nora' if i % 2 else 'Finn', 'say': f'{text} so nobody breathe near number {i} button please thanks okay listen',
+                      'see': text, 'new': text, 'face': 'shock', 'do': 'talk', 'shot': 'close' if i % 2 else 'two',
+                      'turn': i in (4, 8, 13), 'laugh': i % 3 == 0, 'react': {'Finn' if i % 2 else 'Nora': 'shock'}})
+    return {'id': slug, 'title': 'Lift-Test', 'lane': 'containment', 'premise': 'A lift charges rent and someone has to pay it.', 'want': 'Get home.',
+            'runner_up': 'A vampire runs a blood drive.', 'ladder': topics[:7], 'place': {'kind': 'office', 'time': 'night', 'seed': 1}, 'mood': 'sitcom',
+            'cast': {'Nora': [0, 0, 0], 'Finn': [1, 0, 0]}, 'lines': lines}
+
+
+class Bench(unittest.TestCase):
+    """Every path points at a temporary folder, so no private story is read or written."""
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        for target, name, value in ((story, 'ROOT', root), (story, 'KIT', root / 'kit'), (story, 'READS', root / 'reads'),
+                                    (pipeline, 'ROOT', root), (pipeline, 'RUNS', root / 'runs'), (stage, 'ROOT', root), (stage, 'OUT', root / 'stage')):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.root = root
+
+    def write(self, data):
+        story.KIT.mkdir(parents=True, exist_ok=True)
+        story.path(data['id']).write_text(json.dumps(data), encoding='utf-8')
+        return data
+
+
+class StoryTests(Bench):
+    def test_a_full_minute_passes(self):
+        got = story.check(good_story())
+        self.assertEqual(got['problems'], [])
+
+    def test_a_script_that_runs_out_of_ideas_fails(self):
+        data = good_story()
+        for line in data['lines'][7:]:
+            line['new'], line['say'] = '', data['lines'][2]['say']
+        problems = ' '.join(story.check(data)['problems'])
+        self.assertIn('Nothing new between', problems)
+
+    def test_readers_never_see_ahead(self):
+        data = self.write(good_story())
+        first = story.slices(data)[0]
+        self.assertNotIn('gravity', json.dumps(first))
+
+    def test_names_cannot_leave_the_folder(self):
+        for bad in ('../x', 'A b', '', 'x/y'):
+            with self.assertRaises(ValueError):
+                story.path(bad)
+
+
+class SoundTests(Bench):
+    def test_turns_silence_the_music_and_sounds_land_on_their_line(self):
+        data = good_story()
+        data['lines'][3]['sound'] = [{'name': 'boom', 'at': .5}]
+        data['lines'][5]['mood'] = 'alarm'
+        data['lines'][6]['move'] = {'Nora': [2, 0, 0]}
+        rows = story.timed(data)
+        plan = story_sound.cues(data, rows)
+        self.assertIn((rows[3][0] + .5, 'boom', 0.), plan)
+        self.assertTrue(any(n == 'alarm' for _, n, _ in plan))
+        steps = [t for t, n, _ in plan if n == 'step']
+        self.assertGreater(len(steps), 4)
+        self.assertGreaterEqual(min(steps), rows[6][0])
+        self.assertEqual(len(story_sound.rests(rows)), 3)
+
+    def test_every_sound_is_finite_and_audible(self):
+        rng = np.random.default_rng(1)
+        for name, (make, _) in story_sound.SOUNDS.items():
+            x = np.asarray(make(rng))
+            self.assertTrue(np.isfinite(x).all() and np.abs(x).max() > .05, name)
+
+    def test_unknown_directions_are_named(self):
+        data = good_story()
+        data['lines'][0].update(sound='kazoo', do='levitate')
+        problems = ' '.join(stage.validate(data))
+        self.assertIn('kazoo', problems)
+        self.assertIn('levitate', problems)
+        self.assertEqual(stage.validate(good_story()), [])
+
+    def test_a_night_mood_under_a_day_sky_is_named(self):
+        data = good_story()
+        data['place'], data['mood'] = {'kind': 'suburb', 'time': 'day', 'seed': 1}, 'day'
+        for line in data['lines']:
+            line.pop('mood', None)
+        self.assertEqual(stage.validate(data), [])
+        data['lines'][1]['mood'] = 'night'
+        self.assertIn('line 1: mood night under a day sky', ' '.join(stage.validate(data)))
+
+
+class StageTests(unittest.TestCase):
+    def test_people_walk_the_way_they_face(self):
+        path = stage.Player._curve((3, 0), (0, 1), -80, -30)
+        self.assertAlmostEqual(path[-1][1], 0)
+        self.assertAlmostEqual(path[-1][2], 1)
+        for a, b in zip(path, path[1:]):
+            moved = np.array([b[1] - a[1], b[2] - a[2]])
+            faced = np.array([np.sin(np.radians(b[3])), -np.cos(np.radians(b[3]))])
+            self.assertGreater(moved @ faced / np.linalg.norm(moved), .98)
+
+    def test_walks_never_outrun_a_jog(self):
+        for far in (.5, 2, 6):
+            self.assertLessEqual(far / stage.walk_time(.3, far), 2.11)
+
+    def test_face_light_is_judged_against_the_wall_and_not_the_shirt(self):
+        from PIL import Image, ImageDraw
+        im = Image.new('RGB', (200, 300), (70, 74, 80))
+        d = ImageDraw.Draw(im)
+        d.rectangle((0, 170, 200, 300), fill=(240, 205, 165))
+        d.ellipse((60, 80, 140, 170), fill=(240, 205, 165))
+        box = (.3, .27, .7, .57)
+        self.assertEqual(light_kit.problems(light_kit.measure(im, box)), [])
+        d.rectangle((0, 0, 200, 300), fill=(240, 205, 165))
+        self.assertIn('melts', ' '.join(light_kit.problems(light_kit.measure(im, box))))
+
+
+class Scale:
+    """Stands in for Blender's vector."""
+    x = y = z = 1.
+
+    def __mul__(self, k):
+        return Scale()
+
+
+class LineTests(Bench):
+    def start(self, **settings):
+        return pipeline.start('lift-test', 'Lift Test', 'containment', settings=settings)
+
+    def test_an_agent_sees_one_stage_at_a_time(self):
+        run = self.start()
+        text = pipeline.brief(run)
+        self.assertIn('six premises', text)
+        for later in ('proof', 'scene_gate', 'render.py', 'thumbnail'):
+            self.assertNotIn(later, text)
+        for name in pipeline.NAMES:
+            self.assertLess(len(pipeline.brief({**run, 'stage': name}).split()), 640, name)
+
+    def test_empty_work_cannot_move_on_and_too_many_fails_stops_for_the_creator(self):
+        self.start()
+        run = pipeline.finish('lift-test')
+        self.assertEqual((run['stage'], run['state']), ('premise', 'ready'))
+        self.assertIn('Fill in `premise`', ' '.join(run['log']['premise']['problems']))
+        self.assertIn('Last test said', pipeline.brief(run))
+        run = pipeline.finish('lift-test')
+        self.assertEqual(run['state'], 'stuck')
+        self.assertEqual(pipeline.finish('lift-test')['state'], 'stuck')
+        self.assertEqual(pipeline.reopen('lift-test')['state'], 'ready')
+
+    def test_each_stage_reads_the_real_files(self):
+        self.start()
+        data = self.write(good_story())
+        self.assertEqual(pipeline.finish('lift-test')['stage'], 'script')
+        run = pipeline.finish('lift-test')
+        self.assertEqual((run['stage'], run['log']['script']['tries']), ('script', 0))     # no reader yet is not a failed try
+        for reader in ('R1', 'R2'):
+            for _ in story.slices(data):
+                story.read('lift-test', reader, stay=5, learned='a thing', expect='more')
+        run = pipeline.finish('lift-test')
+        self.assertEqual(run['stage'], 'voice', run['log'].get('script'))
+        self.assertIn('No recording matches', pipeline.finish('lift-test')['log']['voice']['problems'][0])
+
+    def test_a_proof_belongs_to_one_version(self):
+        self.write(good_story())
+        home = stage.OUT / 'lift-test'
+        home.mkdir(parents=True)
+        (home / 'proof.json').write_text(json.dumps({'source': 'old', 'problems': []}), encoding='utf-8')
+        with self.assertRaisesRegex(pipeline.NotYet, 'No proof for this version'):
+            pipeline._test_film('lift-test', good_story())
+        (home / 'proof.json').write_text(json.dumps({'source': stage.source_hash('lift-test'), 'problems': []}), encoding='utf-8')
+        self.assertEqual(pipeline._test_film('lift-test', good_story()), [])
+
+    def test_lanes_take_turns_and_obey_a_lock(self):
+        self.assertEqual(pipeline.pick_lane({'lane': 'icon'}), 'icon')
+        first = pipeline.pick_lane({'genre_primary': 'comedy'})
+        pipeline.start('one', 'One', first)
+        self.assertNotEqual(pipeline.pick_lane({'genre_primary': 'comedy'}), first)
+        self.assertEqual(pipeline.pick_lane({'genre_primary': 'horror', 'genre_blend': 'none'}) in story.LANES, True)
+
+    def test_the_app_starts_a_video_and_hands_out_its_brief(self):
+        kw = {k: self.root / v for k, v in dict(channels_path='c.json', profile_path='p.json', history_path='h.jsonl', loop_dir='loop',
+              radar_path='r.json', activity_path='a.json', routing_path='rt.json', handoff_path='hd.json').items()}
+        state = review_studio.dispatch('pipeline_start', {'title': 'Night Shift!', 'lane': 'icon', 'idea': 'A vampire dentist.'}, **kw)
+        self.assertEqual(state['pipeline_runs'][0]['slug'], 'night-shift')
+        self.assertEqual(len(state['pipeline_runs'][0]['stages']), 7)
+        self.assertIn('A vampire dentist.', review_studio.dispatch('pipeline_prompt', {'slug': 'night-shift'}, **kw)['text'])
+        self.assertIn('six premises', review_studio.build_stage_prompt('research_radar', episode_id='night-shift', routing_path=kw['routing_path'], loop_dir=kw['loop_dir'])['text'])
+        with self.assertRaises(ValueError):
+            review_studio.dispatch('pipeline_start', {'title': 'Night Shift!'}, **kw)
+
+    def test_new_directions_are_checked(self):
+        import stage
+        base = {'id': 'x', 'title': 'X', 'mood': 'sitcom', 'place': {'kind': 'office'}, 'cast': {'Nora': [0, 0, 0], 'Finn': [1, 0, 0]}}
+        good = [{'who': 'Nora', 'say': "I can expl-", 'speak': "I can explain everything!", 'snatch': ['Nora'], 'hold': .75, 'beats': [{'at': .4, 'look': 'door'}], 'wear': {'Finn': 'mask'}, 'to': 'door'},
+                {'who': '', 'say': '', 'see': 'Door', 'on': 'door'}, {'who': 'Nora', 'say': 'Hi.', 'appear': {'Nora': [0, 1, 0]}}]
+        self.assertEqual(stage.validate({**base, 'lines': good}), [])
+        bad = [{'who': 'Nora', 'say': 'Hello', 'speak': 'Goodbye', 'wear': {'Finn': 'hat'}, 'snatch': ['Nora']}, {'who': 'Nora', 'say': 'Still here?'}]
+        text = ' '.join(stage.validate({**base, 'lines': bad}))
+        for part in ('speak', 'wear Finn', 'snatch', 'has vanished'):
+            self.assertIn(part, text)
+
+    def test_no_frozen_picture_after_the_last_joke(self):
+        import stage
+        self.assertEqual([stage.run_time(x) for x in (59.2, 82.1, 82.26, 82.5, 82.9)], [60, 82, 82.5, 82.5, 83])
+        for x in (70.01, 71.3, 72.77):
+            self.assertLess(stage.run_time(x) - x, .36)
+            self.assertEqual(stage.run_time(x) * 24 % 1, 0)
+        import numpy as np
+        import soundtrack
+        scored = soundtrack._score(soundtrack.standard_score(), 60.5, np.random.default_rng(1))
+        self.assertEqual(len(scored), 60.5 * soundtrack.RATE)
+
+    def test_a_new_direction_does_not_whip_the_head(self):
+        import stage
+        seen = []
+        player = stage.Player.__new__(stage.Player)
+        bones = SimpleNamespace(pose=lambda t, at, yaw, **k: seen.append(k['look'][0]), height=1.8,
+                                arm=SimpleNamespace(scale=Scale(), rotation_euler=SimpleNamespace(x=0.)))
+        player.actor, player.scale, player.offset, player.voice = bones, Scale(), 0., []
+        player.events = [(-9., {}, 'neutral', ('door',)), (1., {'lean': 5}, 'shock', ('door',))]
+        player.walks = [(-9., -8., (0, 0), (0, 0), 0, 0, [(0., 0, 0, 0)])]
+        player.sizes, player.gone, player.stress, player.snatches, player.tucks = [(-9., 1.)], [], [], [], []
+        for i in range(30):
+            player.pose(.8 + i / 24, {'door': (3., -1., 1.6)})
+        self.assertGreater(min(map(abs, seen)), 50)
+        self.assertLess(max(abs(a - b) for a, b in zip(seen, seen[1:])), 4)
+
+    def test_a_cut_line_stops_inside_the_word(self):
+        import json
+        import numpy as np
+        import stage
+        with TemporaryDirectory() as tmp:
+            times = Path(tmp) / 't.json'
+            text = '[panicking] Do not eat'
+            times.write_text(json.dumps({'text': text, 'ends': [i / 10 for i in range(1, len(text) + 1)]}), encoding='utf-8')
+            wave = stage.cut_off(np.ones(4000, 'float32'), 1000, 'Do not eat', 'Do not ea-', times)
+        self.assertEqual(len(wave), 2100)
+        self.assertAlmostEqual(float(wave[-1]), 0)
+
+    def test_timing_follows_tone_and_hold_but_not_picture_notes(self):
+        import story
+        line = {'who': 'Nora', 'say': 'Hi.', 'see': 'a', 'hold': .2}
+        now = story.voice_hash({'lines': [line]})
+        self.assertEqual(now, story.voice_hash({'lines': [{**line, 'see': 'b', 'shot': 'close'}]}))
+        for change in ({'hold': .5}, {'tone': 'whispering'}, {'say': 'Hey.'}):
+            self.assertNotEqual(now, story.voice_hash({'lines': [{**line, **change}]}))
+
+    def test_music_can_rest_right_at_the_end(self):
+        from dataclasses import replace
+        import numpy as np
+        import soundtrack
+        spec = replace(soundtrack.standard_score(), cuts=((3.9, 3.95, .1), (.02, 1., .1)))
+        self.assertEqual(soundtrack._score(spec, 4, np.random.default_rng(1)).shape, (4 * soundtrack.RATE, 2))
+
+    def test_a_spoken_acting_note_is_caught(self):
+        import stage
+        self.assertEqual(stage.misheard('Fine! It is very polite!', '[angry] Exasperated, raised voice. Fine, it is very polite.'), 'extra words')
+        self.assertEqual(stage.misheard("I'm six foot five!", "I'm 6.5!"), '')
+        self.assertEqual(stage.misheard('Nothing is behind that door', 'Banana'), 'wrong words')
+        self.assertEqual(stage.misheard('Yep.', 'Yep yep'), 'repeated words')
+        self.assertEqual(stage.misheard("Say it's not in here! Say it's not in here!", "Say it's not in here, say it's not in here!"), '')
+
+    def test_quiet_turns_are_named_by_their_words(self):
+        import stage
+        data = {'cast': {'Nora': [], 'Finn': []}, 'lines': [{'say': 'Boo.', 'laugh': True}, {'say': 'Mug.', 'laugh': True, 'shot': 'insert'}]}
+        self.assertIn('Boo.', stage.quiet(data)[0])
+        self.assertNotIn('Mug.', stage.quiet(data)[0])
+
+
+class RetimeTests(unittest.TestCase):
+    def test_recordings_made_by_hand_still_reach_the_mix(self):
+        """Recording alone once left old captions behind, and the next render refused to start."""
+        import os
+        from tempfile import TemporaryDirectory
+        import stories
+        import story as words
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+            source, captions = home / 'x.json', home / 'captions.json'
+            clock = source.with_suffix('.clock.json')
+            clock.write_text('{"script": "same"}', encoding='utf-8')
+            captions.write_text('[]', encoding='utf-8')
+            with mock.patch.object(stage, '_paths', return_value=(source, home)), mock.patch.object(stories, 'audio_dir', return_value=home), \
+                    mock.patch.object(words, 'load', return_value={}), mock.patch.object(words, 'voice_hash', return_value='same'), \
+                    mock.patch.object(stage, 'voice') as record, mock.patch('subprocess.run', return_value=mock.Mock(returncode=0)) as mixed:
+                os.utime(clock, (1000, 1000))
+                stage.retime('x')
+                mixed.assert_not_called()
+                os.utime(clock, (captions.stat().st_mtime + 60,) * 2)
+                stage.retime('x')
+                mixed.assert_called_once()
+                record.assert_not_called()
+
+
+
+class ShowTests(unittest.TestCase):
+    def test_the_creators_show_note_reaches_the_writer(self):
+        with TemporaryDirectory() as temp:
+            page = Path(temp) / 'Welcome.md'
+            page.write_text('## Creative direction\n\n### The show (set today)\n\n- **Lead:** Robin. In every video.\n- Loses well.\n\n### People\n\n- Others.\n', encoding='utf-8')
+            note = story.series(page)
+            self.assertEqual(note['lead'], 'Robin')
+            self.assertIn('Loses well', note['words'])
+            self.assertNotIn('Others', note['words'])
+            self.assertEqual(story.series(Path(temp) / 'missing.md'), {'words': '', 'lead': ''})
+        with mock.patch.object(story, 'series', return_value=note):
+            run = {'slug': 'x', 'title': 'X', 'lane': 'worlds', 'stage': 'premise', 'log': {}}
+            self.assertIn('Loses well', pipeline.brief(run))
+            self.assertIn('Robin', pipeline._test_script('x', {'lines': [{'who': 'Sam', 'say': 'Hi.'}]})[0])
+
+
+if __name__ == '__main__':
+    unittest.main()

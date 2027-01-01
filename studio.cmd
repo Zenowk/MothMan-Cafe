@@ -29,7 +29,7 @@ if /i "%~1"=="bootstrap" goto bootstrap
 if /i "%~1"=="install" goto install
 if /i "%~1"=="test" goto test
 .venv\Scripts\python.exe %*
-exit /b
+exit /b %errorlevel%
 
 :bootstrap
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\bootstrap.ps1" || exit /b 1
@@ -43,7 +43,7 @@ set "RUNTIME=--managed-python --python 3.12.16"
 if exist .tools\python\python.exe set "RUNTIME=--python .tools\python\python.exe"
 .tools\uv.exe venv --clear %RUNTIME% .venv || exit /b 1
 .tools\uv.exe pip install --python .venv\Scripts\python.exe -r requirements.txt
-exit /b
+exit /b %errorlevel%
 
 :test
 set "PYTHONPATH=%ROOT%\src;%ROOT%\tests"
@@ -53,4 +53,4 @@ if "%~2"=="" (
   shift
   .venv\Scripts\python.exe -m unittest -v %1 %2 %3 %4 %5 %6 %7 %8 %9
 )
-exit /b
+exit /b %errorlevel%

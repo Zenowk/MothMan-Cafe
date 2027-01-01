@@ -31,9 +31,9 @@ YT_RSS = """<?xml version="1.0" encoding="UTF-8"?>
 </feed>
 """
 
-YT_HTML = """<html><script>var ytInitialData = {"contents":{"videoRenderer":{"videoId":"abc999","title":{"simpleText":"Foghorn Shift"},"viewCountText":{"simpleText":"1.2K views"},"lengthText":{"simpleText":"1:12"}}}};</script>"externalId":"UC1234567890123456789012"</html>"""
+YT_HTML = """<html><script>var ytInitialData = {"contents":{"videoRenderer":{"videoId":"abc999","title":{"simpleText":"Sample One"},"viewCountText":{"simpleText":"1.2K views"},"lengthText":{"simpleText":"1:12"}}}};</script>"externalId":"UC1234567890123456789012"</html>"""
 
-TT_HTML = """<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{"__DEFAULT_SCOPE__":{"webapp.user-detail":{"itemList":[{"id":"777","desc":"Last Ferry Bell","createTime":1766880000,"stats":{"playCount":8500},"video":{"duration":68}}]}}}</script></html>"""
+TT_HTML = """<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{"__DEFAULT_SCOPE__":{"webapp.user-detail":{"itemList":[{"id":"777","desc":"Sample Two","createTime":1766880000,"stats":{"playCount":8500},"video":{"duration":68}}]}}}</script></html>"""
 
 IG_HTML = '<html><script>window._sharedData = ' + json.dumps({
     'entry_data': {
@@ -48,7 +48,7 @@ IG_HTML = '<html><script>window._sharedData = ' + json.dumps({
                                 'video_view_count': 5400,
                                 'video_duration': 64,
                                 'taken_at_timestamp': 1766880000,
-                                'edge_media_to_caption': {'edges': [{'node': {'text': 'Storm Drain Tape\n#horror'}}]},
+                                'edge_media_to_caption': {'edges': [{'node': {'text': 'Sample Three\n#horror'}}]},
                             }
                         }]
                     }
@@ -61,14 +61,14 @@ IG_HTML = '<html><script>window._sharedData = ' + json.dumps({
 
 class ChannelSyncTests(unittest.TestCase):
     def test_normalize_handles_and_urls(self):
-        yt = channel_sync.normalize_channel('youtube', '@SampleChannel', 'analog-kaiju')
+        yt = channel_sync.normalize_channel('youtube', '@SampleChannel', 'horror-comedy')
         self.assertEqual(yt['url'], 'https://www.youtube.com/@SampleChannel')
         self.assertEqual(yt['handle'], '@SampleChannel')
 
         yt_cid = channel_sync.normalize_channel('youtube', 'https://www.youtube.com/channel/UC1234567890123456789012')
         self.assertEqual(yt_cid['channel_id'], 'UC1234567890123456789012')
 
-        tt = channel_sync.normalize_channel('tiktok', 'demo_creator', 'town-rule')
+        tt = channel_sync.normalize_channel('tiktok', 'demo_creator', 'skit')
         self.assertEqual(tt['url'], 'https://www.tiktok.com/@demo_creator')
 
         ig = channel_sync.normalize_channel('instagram', 'https://www.instagram.com/demo.reels/')
@@ -83,7 +83,7 @@ class ChannelSyncTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             ch_path = root / 'channels.json'
-            answers = iter(['horror', 'analog-kaiju', '@TestYT', '', '@TestTT', 'town-rule', ''])
+            answers = iter(['horror', 'horror-comedy', '@TestYT', '', '@TestTT', 'skit', ''])
             printed = []
             data = channel_sync.setup_channels_interactive(
                 channels_path=ch_path,
@@ -153,7 +153,7 @@ class ChannelSyncTests(unittest.TestCase):
         ig_posts, ig_status = channel_sync.parse_instagram_profile_html(IG_HTML)
         self.assertEqual(ig_status, 'ok')
         self.assertEqual(ig_posts[0]['views'], 5400)
-        self.assertEqual(ig_posts[0]['title'], 'Storm Drain Tape')
+        self.assertEqual(ig_posts[0]['title'], 'Sample Three')
 
         gated_tt, g_status = channel_sync.parse_tiktok_profile_html('<html>Verify you are human captcha</html>')
         self.assertEqual(gated_tt, [])
@@ -178,9 +178,9 @@ class ChannelSyncTests(unittest.TestCase):
             )
             self.assertTrue(empty['needs_setup'])
 
-            channel_sync.upsert_channel('youtube', '@TestYT', 'analog-kaiju', channels_path=ch_path)
-            channel_sync.upsert_channel('tiktok', '@TestTT', 'analog-kaiju', channels_path=ch_path)
-            channel_sync.upsert_channel('instagram', '@TestIG', 'analog-kaiju', channels_path=ch_path)
+            channel_sync.upsert_channel('youtube', '@TestYT', 'horror-comedy', channels_path=ch_path)
+            channel_sync.upsert_channel('tiktok', '@TestTT', 'horror-comedy', channels_path=ch_path)
+            channel_sync.upsert_channel('instagram', '@TestIG', 'horror-comedy', channels_path=ch_path)
 
             def fake_fetch(url: str) -> str:
                 if 'feeds/videos.xml' in url:
@@ -207,17 +207,17 @@ class ChannelSyncTests(unittest.TestCase):
 
             csv_path = root / 'tt.csv'
             csv_path.write_text('title,views,date,duration\nExported Reel,9100,2026-12-27,65\n', encoding='utf-8')
-            self.assertEqual(channel_sync.import_posts('tiktok', csv_path, 'analog-kaiju', profile_path=prof_path), 1)
+            self.assertEqual(channel_sync.import_posts('tiktok', csv_path, 'horror-comedy', profile_path=prof_path), 1)
 
             json_path = root / 'ig.json'
             json_path.write_text(json.dumps([{'title': 'Exported IG', 'views': 4400, 'duration': 62}]), encoding='utf-8')
-            self.assertEqual(channel_sync.import_posts('instagram', json_path, 'analog-kaiju', profile_path=prof_path), 1)
+            self.assertEqual(channel_sync.import_posts('instagram', json_path, 'horror-comedy', profile_path=prof_path), 1)
             self.assertEqual(len(channel_metrics.load_profile(prof_path)['posts']), 3)
 
             # TikTok Studio Content CSV with header aliases
             tt_content = root / 'content.csv'
             tt_content.write_text('"Video title","Total views","Date posted"\n"Night Train","18.5K","2026-12-28"\n', encoding='utf-8')
-            self.assertEqual(channel_sync.import_posts('tiktok', tt_content, 'analog-kaiju', profile_path=prof_path), 1)
+            self.assertEqual(channel_sync.import_posts('tiktok', tt_content, 'horror-comedy', profile_path=prof_path), 1)
             self.assertEqual(len(channel_metrics.load_profile(prof_path)['posts']), 4)
 
             # TikTok Studio Overview ZIP
@@ -225,7 +225,7 @@ class ChannelSyncTests(unittest.TestCase):
             zip_path = root / 'Overview_demo.zip'
             with zipfile.ZipFile(zip_path, 'w') as zf:
                 zf.writestr('Overview.csv', '"Date","Video Views","Profile Views","Likes","Comments","Shares"\n"December 1","0","0","0","0","0"\n"December 2","1000","50","100","5","10"\n')
-            self.assertEqual(channel_sync.import_posts('tiktok', zip_path, 'analog-kaiju', profile_path=prof_path), 2)
+            self.assertEqual(channel_sync.import_posts('tiktok', zip_path, 'horror-comedy', profile_path=prof_path), 2)
             ov = channel_metrics.load_profile(prof_path)['daily_overview']['tiktok']
             self.assertEqual(ov['total_views'], 1000)
             self.assertEqual(ov['active_days'], 1)
@@ -275,7 +275,7 @@ class ChannelSyncTests(unittest.TestCase):
             return 200, {}, json.dumps({
                 'data': [{
                     'id': 'ig_m1',
-                    'caption': 'Bridge Tape 01\n#horror',
+                    'caption': 'Sample Four\n#horror',
                     'timestamp': '2026-12-29T12:00:00+0000',
                     'like_count': 950,
                     'comments_count': 44,
@@ -289,7 +289,7 @@ class ChannelSyncTests(unittest.TestCase):
         self.assertEqual(len(ig_posts), 1)
         self.assertEqual(ig_posts[0]['views'], 15800)
         self.assertEqual(ig_posts[0]['shares'], 120)
-        self.assertEqual(ig_posts[0]['title'], 'Bridge Tape 01')
+        self.assertEqual(ig_posts[0]['title'], 'Sample Four')
         self.assertEqual(ig_posts[0]['date'], '2026-12-29')
 
 
@@ -333,29 +333,17 @@ class DailyLoopTests(unittest.TestCase):
             self.assertEqual(len(b1['approved_monsters']), 1)
             self.assertTrue(Path(b1['files']['markdown']).is_file())
             prompt_text = Path(b1['files']['agent_prompt']).read_text(encoding='utf-8')
-            self.assertIn('10k+', prompt_text)
-            self.assertIn('add-radar-channel', prompt_text)
-            self.assertIn('add-radar-idea', prompt_text)
-            self.assertIn('TikTok sounds', prompt_text)
-            self.assertIn('tiktok.sound_search_hint', prompt_text)
-            self.assertIn('tiktok-upload.txt', prompt_text)
-            self.assertIn('viral-benchmarks.md', prompt_text)
-            self.assertIn('<= 14', prompt_text)
+            # One page: everything else arrives stage by stage.
+            self.assertLess(len(prompt_text.split()), 400)
+            self.assertIn('src/pipeline.py start', prompt_text)
+            self.assertIn('Never approve or publish', prompt_text)
             self.assertEqual(daily_loop.DEFAULT_AUTO_PRESETS['monster_mode'], 'auto')
             self.assertEqual(daily_loop.DEFAULT_AUTO_PRESETS['opening_policy'], 'free')
-            self.assertIn("opening_policy='free'", prompt_text)
-            self.assertIn('--require-release', prompt_text)
-            self.assertIn('Skip all creature work for creature-free stories', prompt_text)
-            self.assertIn('at least six of eight pitches', prompt_text)
-            self.assertNotIn('Make a new rigged creature for each new episode', prompt_text)
             self.assertIn('## Approved Monster Vault (reuse ONLY if it genuinely fits the story)', Path(b1['files']['markdown']).read_text(encoding='utf-8'))
-            self.assertIn('--voice-plan', prompt_text)
-            self.assertIn('Experimentation level: `50% (Balanced)`', prompt_text)
-            self.assertNotIn('deadpan/dark-comedy', prompt_text)
+            self.assertIn('Risk: 50% (Balanced)', prompt_text)
 
             self.assertEqual(daily_loop.experiment_profile(-10)['level'], 0)
             self.assertEqual(daily_loop.experiment_profile(15)['band'], 'Safe / Proven')
-            self.assertNotIn('comedy', daily_loop.experiment_profile(75, niche='horror')['blend_hint'])
             comedy_exp = daily_loop.experiment_profile(75, niche='comedy')
             self.assertEqual(comedy_exp['band'], 'Bold')
             self.assertEqual(comedy_exp['niche'], 'comedy')
@@ -382,8 +370,6 @@ class DailyLoopTests(unittest.TestCase):
             self.assertEqual(b_wild['experiment']['band'], 'Wild Lab')
             self.assertEqual(b_wild['experiment']['niche'], 'sci-fi')
             self.assertIn('95% (Wild Lab)', Path(b_wild['files']['agent_prompt']).read_text(encoding='utf-8'))
-            self.assertIn('for `sci-fi`', Path(b_wild['files']['agent_prompt']).read_text(encoding='utf-8'))
-            self.assertIn('Blender EEVEE vs. Three.js', Path(b_wild['files']['agent_prompt']).read_text(encoding='utf-8'))
             self.assertIn('95% (Wild Lab)', Path(b_wild['files']['markdown']).read_text(encoding='utf-8'))
 
             norm = daily_loop.normalize_presets({
@@ -432,8 +418,6 @@ class DailyLoopTests(unittest.TestCase):
                 )
                 on_prompt = Path(b_on['files']['agent_prompt']).read_text(encoding='utf-8')
                 on_md = Path(b_on['files']['markdown']).read_text(encoding='utf-8')
-                self.assertIn('Recurring Stylized R6 Cast', on_prompt)
-                self.assertIn('Alpha (Lead)', on_prompt)
                 self.assertIn('NPC_One', on_md)
                 b_auto = daily_loop.prepare_daily_brief(
                     channels_path=ch_path, profile_path=prof_path, history_path=hist_path,
@@ -441,10 +425,7 @@ class DailyLoopTests(unittest.TestCase):
                     skip_pull=True, today='2027-01-04', presets={'recurring_cast': 'auto'},
                 )
                 for key in ('agent_prompt', 'markdown'):
-                    auto = Path(b_auto['files'][key]).read_text(encoding='utf-8')
-                    self.assertIn('Prefer fitting recurring rigs', auto)
-                    self.assertNotIn('Alpha', auto)
-                    self.assertIn('only when the creator requests it', auto)
+                    self.assertNotIn('Alpha', Path(b_auto['files'][key]).read_text(encoding='utf-8'))
                 b_off = daily_loop.prepare_daily_brief(
                     channels_path=ch_path, profile_path=prof_path, history_path=hist_path,
                     monsters_path=vault_path, review_root=rev_dir, loop_dir=loop_dir,
@@ -452,7 +433,6 @@ class DailyLoopTests(unittest.TestCase):
                 )
                 off_prompt = Path(b_off['files']['agent_prompt']).read_text(encoding='utf-8')
                 self.assertNotIn('recurring_cast.py', off_prompt)
-                self.assertIn('Recurring R6 Cast (`off`)', off_prompt)
 
             b_pre = daily_loop.prepare_daily_brief(
                 channels_path=ch_path,
@@ -470,24 +450,21 @@ class DailyLoopTests(unittest.TestCase):
             self.assertEqual(b_pre['presets']['renderer'], 'three')
             pre_prompt = Path(b_pre['files']['agent_prompt']).read_text(encoding='utf-8')
             pre_md = Path(b_pre['files']['markdown']).read_text(encoding='utf-8')
-            self.assertIn('voice_source=`elevenlabs`', pre_prompt)
             self.assertIn('Creator Idea & Notes', pre_md)
             self.assertIn('Laundromat dryer #4 returns warm keys.', pre_md)
-            self.assertIn('Creator Idea & Notes (PRIORITY SEED)', pre_prompt)
             self.assertIn('Laundromat dryer #4 returns warm keys.', pre_prompt)
             self.assertIn('Twist: the keys open your childhood room.', pre_prompt)
-            self.assertIn('style=`analog`', pre_prompt)
-            self.assertIn('renderer=`three`', pre_prompt)
-            self.assertNotIn('Blender EEVEE vs. Three.js', pre_prompt)
-            self.assertIn('crisp deadpan', pre_prompt)
+            self.assertIn('locked style `analog`', pre_prompt)
+            self.assertIn('renderer `three`', pre_prompt)
+            self.assertIn('crisp deadpan', pre_md)
             self.assertIn('## Automation Presets', Path(b_pre['files']['markdown']).read_text(encoding='utf-8'))
 
-            for idx, v in enumerate((1000, 1100, 900, 6200)):
+            for idx, v in enumerate((1000, 1100, 900, 1000, 1050, 950, 1000, 1100, 900, 6200)):      # no streak before ten posts
                 channel_metrics.log_post(
                     platform='youtube',
                     title=f'Ep {idx}',
                     views=v,
-                    series_format='analog-kaiju',
+                    series_format='horror-comedy',
                     duration=68,
                     post_date=f'2026-12-2{idx}',
                     profile_path=prof_path,
@@ -510,7 +487,7 @@ class DailyLoopTests(unittest.TestCase):
             self.assertTrue(pb_path.is_file())
             pb_text = pb_path.read_text(encoding='utf-8')
             self.assertIn('REAL HITS (>=3x median)', pb_text)
-            self.assertIn('Ep 3', pb_text)
+            self.assertIn('Ep 9', pb_text)
 
             # A custom profile without a review override must never replace live outcomes.
             daily_loop.save_schedule({'presets': {'idea_seed': 'One episode only', 'recurring_cast': 'off'}}, loop_dir)
@@ -533,7 +510,7 @@ class DailyLoopTests(unittest.TestCase):
                 platform='youtube',
                 title='Flop Cut',
                 views=200,
-                series_format='analog-kaiju',
+                series_format='horror-comedy',
                 duration=68,
                 post_date='2026-12-31',
                 profile_path=prof_path,
@@ -553,27 +530,8 @@ class DailyLoopTests(unittest.TestCase):
             self.assertIn('Flop Cut', pb_after)
             self.assertIn('REAL FLOPS (<0.5x median)', pb_after)
             p3_text = Path(b3['files']['agent_prompt']).read_text(encoding='utf-8')
-            self.assertIn('5-second drop-off risk map', p3_text)
-            self.assertIn('--audition', p3_text)
-            self.assertIn('prompt-script-judge', p3_text)
-            self.assertIn('approve-scripts', p3_text)
-            self.assertIn('>= 10', p3_text)
             self.assertIn('Flop Cut', b3['recent_titles'])
-            self.assertIn('TikTok FYP Distribution Guard', p3_text)
-            self.assertIn('3-4 core niche hashtags', p3_text)
-            self.assertIn('src/render.py', p3_text)
-            self.assertIn('--resume', p3_text)
-            self.assertIn('BLUE_ELITE', p3_text)
-            self.assertIn('GREEN_STRONG', p3_text)
-            self.assertIn('AMBER_FLOOR', p3_text)
-            self.assertIn('prompt-idea-test', p3_text)
-            self.assertIn('scrap-idea', p3_text)
-            self.assertIn('NEVER ask the creator for permission', p3_text)
-            self.assertIn('--creative-bet', p3_text)
-            self.assertIn('--status approved', p3_text)
-            self.assertIn('Toy vs. Terror', p3_text)
-            self.assertNotIn('--status draft', p3_text)
-            self.assertIn('in-world recording or first-person POV', p3_text)
+            self.assertIn('Flop Cut', p3_text)
 
             blend_pre = daily_loop.normalize_presets({
                 'genre_primary': 'horror',
@@ -593,7 +551,7 @@ class DailyLoopTests(unittest.TestCase):
                 presets=blend_pre,
             )
             self.assertIn('horror + comedy (70/30)', Path(b_blend['files']['markdown']).read_text(encoding='utf-8'))
-            self.assertIn('Genre Blend (manual lock):', Path(b_blend['files']['agent_prompt']).read_text(encoding='utf-8'))
+            self.assertIn('Genre: horror + comedy', Path(b_blend['files']['agent_prompt']).read_text(encoding='utf-8'))
             self.assertIn('horror + comedy (70/30)', Path(b_blend['files']['agent_prompt']).read_text(encoding='utf-8'))
 
             auto_tiers = daily_loop.resolve_tier_models('auto')
@@ -657,7 +615,6 @@ class DailyLoopTests(unittest.TestCase):
                 scene_module='scene.py',
                 sound_key='loop-test',
                 style='analog',
-                require_town_hook=False,
             )
 
             with (
@@ -744,7 +701,6 @@ class DailyLoopTests(unittest.TestCase):
                 style='analog',
                 voice='auto',
                 opening_policy='free',
-                require_town_hook=False,
             )
             with (
                 mock.patch.object(daily_loop, 'ROOT', root),
@@ -752,6 +708,13 @@ class DailyLoopTests(unittest.TestCase):
                 mock.patch.object(stories, 'review_dir', return_value=rev_dir),
                 mock.patch('check.check_script', return_value=(['A HORN'], 22)),
             ):
+                for _ in range(3):
+                    preview = daily_loop.run_quality_gate(
+                        episode_id='release-test', loop_dir=root / 'loop',
+                        metrics_path=root / 'metrics.jsonl',
+                    )
+                    self.assertNotIn('release', preview['retake_counts'])
+                    self.assertFalse(preview['circuit_breaker'])
                 missing_res = daily_loop.run_quality_gate(
                     episode_id='release-test',
                     require_release=True,
@@ -759,6 +722,8 @@ class DailyLoopTests(unittest.TestCase):
                     metrics_path=root / 'metrics.jsonl',
                 )
                 self.assertFalse(missing_res['ok'])
+                # A cover nobody has made yet is the next job, not a failed attempt.
+                self.assertEqual(missing_res["retake_counts"]["release"], 0)
                 self.assertTrue(any('release:' in b for b in missing_res['blockers']))
 
                 (rev_dir / 'thumbnail.png').write_bytes(b'png')
@@ -797,7 +762,6 @@ class DailyLoopTests(unittest.TestCase):
                     id='bad-voice', title='Bad', part=None, duration=65,
                     script=[(0, 'Hello there.')], scene_module='scene.py',
                     sound_key='bad', voice='not-a-real-voice', opening_policy='free',
-                    require_town_hook=False,
                 )
                 with self.assertRaisesRegex(ValueError, 'Choose a voice'):
                     check_mod.check_script(bad_ep)
@@ -806,11 +770,18 @@ class DailyLoopTests(unittest.TestCase):
                     id='rec-voice', title='Rec', part=None, duration=65,
                     script=[(0, 'Hello there.')], scene_module='scene.py',
                     sound_key='rec', voice='elevenlabs-custom',
-                    recordings={0: 'take0.wav'}, opening_policy='free',
-                    require_town_hook=False,
+                    recordings={0: 'take0.wav', 1: 'take1.wav'}, opening_policy='free',
                 )
+                rec_ep.script.append((13.5, 'Wait.'))
                 rec_labels, rec_count = check_mod.check_script(rec_ep)
-                self.assertEqual(rec_count, 2)
+                self.assertEqual(rec_count, 3)
+                import audio
+                with mock.patch.object(audio, 'Narrator') as local:
+                    self.assertEqual(audio._local_voices(rec_ep, {}, True), {})
+                    rec_ep.recordings.pop(1)
+                    with self.assertRaisesRegex(ValueError, 'cue indices'):
+                        audio._local_voices(rec_ep, {}, True)
+                    local.assert_not_called()
                 self.assertTrue(rec_labels)
 
     def test_circuit_breaker_and_resumable_state(self):
@@ -822,7 +793,7 @@ class DailyLoopTests(unittest.TestCase):
                 id='cb-test', title='CB-Test', part=None, duration=65,
                 script=[(0, 'Line one.'), (20, 'Line two.'), (40, 'Line three.')],
                 scene_module='missing_scene.py', sound_key='cb-test', style='analog',
-                opening_policy='free', require_town_hook=False,
+                opening_policy='free',
             )
             with (
                 mock.patch.object(daily_loop, 'ROOT', root),
@@ -963,7 +934,7 @@ class DailyLoopTests(unittest.TestCase):
                 id='still-test', title='Still-Test', part=None, duration=65,
                 script=[(0, 'Line one.'), (20, 'Line two.'), (40, 'Line three.')],
                 scene_module='scene.py', sound_key='still-test', style='analog',
-                opening_policy='free', require_town_hook=False,
+                opening_policy='free',
             )
             with (
                 mock.patch.object(daily_loop, 'ROOT', root),

@@ -14,8 +14,8 @@ tags: []
 # <Monster Display Name>
 
 ## Concept & Silhouette
-- **Archetype / role:** `<e.g., Hulking guardian / ceiling crawler / hallway stalker>`
-- **Color & contrast:** `<Dark charcoal base with pale horn/eye accents so silhouette reads in low light>`
+- **Archetype / role:** `<what it does in the story>`
+- **Color & contrast:** `<base color, accent color, what reads in low light>`
 - **Generation source:** `<Monster Vault clone / Roblox Studio generate_avatar / generate_mesh / Blender MCP / Creator Store>`
 
 ## Rig Contract & Joints

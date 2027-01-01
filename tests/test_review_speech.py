@@ -29,7 +29,7 @@ class SpeechTests(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        self.line = 'In this town, the sign says stop.'
+        self.line = 'Look up, the sign says stop.'
         self.ep = Episode('fixture', 'Speech test', None, 61, [(0, self.line), (2, 'We stop.')], '', '',
                           voice_directions={0: 'Read quietly.'})
         self.profile = dict(provider='custom', destination='https://example.invalid/voice', model='fixture-tts',
@@ -63,7 +63,7 @@ class SpeechTests(unittest.TestCase):
 
     def test_confirmation_bound_to_exact_request_and_source(self):
         view, params = self.preview()
-        self.assertEqual(view['request']['text'], 'In this town, the sine says stop.')
+        self.assertEqual(view['request']['text'], 'Look up, the sine says stop.')
         self.assertEqual(view['request']['instructions'], 'Only the transcript. Read quietly.\nEmotion: calm')
         self.assertTrue(view['remote'])
         self.assertFalse(speech.revision_path(self.ep).exists())
@@ -222,7 +222,7 @@ class SpeechTests(unittest.TestCase):
         path.write_text(text, encoding='utf8')
         self.ep = replace(self.ep, opening_policy='exact', opening_prefix=prefix, script=[(0, text)])
         with self.assertRaises(ValueError):
-            audio.audition(path, ['classic'])
+            audio.audition(path, ['classic'], opening='exact', prefix='Another phrase')
         with self.assertRaises(ValueError):
             audio.audition(path, ['classic'], opening='exact', prefix='')
         x = np.full(4800, .1, 'f4')

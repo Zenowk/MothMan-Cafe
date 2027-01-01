@@ -12,7 +12,6 @@ from PIL import Image
 
 import eevee_render
 import render
-import test_pipeline
 
 
 class _FakeSession:
@@ -98,66 +97,6 @@ class PipelineUpgradeTests(unittest.TestCase):
             count3 = render.render_frame_sequence(s3, frames_dir, 6, resume=True, frame_range=(1, 3))
             self.assertEqual(count3, 2)
             self.assertEqual(s3.calls, [round(1 / render.FPS, 4), round(2 / render.FPS, 4)])
-
-    def test_test_pipeline_standout_band_and_creative_bet(self):
-        with TemporaryDirectory() as tmp:
-            pdir = Path(tmp)
-            test_pipeline.create_run('bet-test', niche='horror', count=3, pipeline_dir=pdir)
-            test_pipeline.update_variant(
-                'bet-test', 'A', hook='Hook A', creative_bet='One unbroken mirror reflection pull-back', pipeline_dir=pdir
-            )
-            test_pipeline.update_variant(
-                'bet-test', 'B', hook='Hook B', creative_bet='Single sodium lamp reveals silhouette', pipeline_dir=pdir
-            )
-            test_pipeline.update_variant(
-                'bet-test', 'C', hook='Hook C', creative_bet='Split-diopter frame reveals smiling twin', pipeline_dir=pdir
-            )
-            run = test_pipeline.score_variant(
-                'bet-test', 'A', scroll_stop=17, hook_punch=16, pacing_resets=16, phone_clarity=17, payoff_rewatch=16, pipeline_dir=pdir
-            )
-            rev_a = test_pipeline._find_variant(run, 'A')['review']
-            self.assertEqual(rev_a['total_score'], 82)
-            self.assertEqual(rev_a['band'], 'AMBER_FLOOR')
-            self.assertEqual(rev_a['tier_color'], 'amber')
-
-            res_a = test_pipeline.promote_winner('bet-test', 'A', pipeline_dir=pdir)
-            self.assertFalse(res_a['winner']['standout_target'])
-            self.assertFalse(res_a['winner']['blue_elite'])
-            self.assertEqual(res_a['winner']['band'], 'AMBER_FLOOR')
-            self.assertEqual(res_a['winner']['tier_color'], 'amber')
-            self.assertEqual(res_a['winner']['creative_bet'], 'One unbroken mirror reflection pull-back')
-
-            run = test_pipeline.score_variant(
-                'bet-test', 'B', scroll_stop=19, hook_punch=18, pacing_resets=18, phone_clarity=19, payoff_rewatch=18, pipeline_dir=pdir
-            )
-            rev_b = test_pipeline._find_variant(run, 'B')['review']
-            self.assertEqual(rev_b['total_score'], 92)
-            self.assertEqual(rev_b['band'], 'GREEN_STRONG')
-            self.assertEqual(rev_b['tier_color'], 'green')
-
-            res_b = test_pipeline.promote_winner('bet-test', 'B', pipeline_dir=pdir)
-            self.assertTrue(res_b['winner']['standout_target'])
-            self.assertFalse(res_b['winner']['blue_elite'])
-            self.assertEqual(res_b['winner']['band'], 'GREEN_STRONG')
-            self.assertEqual(res_b['winner']['tier_color'], 'green')
-
-            run = test_pipeline.score_variant(
-                'bet-test', 'C', scroll_stop=20, hook_punch=19, pacing_resets=19, phone_clarity=19, payoff_rewatch=19, pipeline_dir=pdir
-            )
-            rev_c = test_pipeline._find_variant(run, 'C')['review']
-            self.assertEqual(rev_c['total_score'], 96)
-            self.assertEqual(rev_c['band'], 'BLUE_ELITE')
-            self.assertEqual(rev_c['tier_color'], 'blue')
-
-            res_c = test_pipeline.promote_winner('bet-test', 'C', pipeline_dir=pdir)
-            self.assertTrue(res_c['winner']['standout_target'])
-            self.assertTrue(res_c['winner']['blue_elite'])
-            self.assertEqual(res_c['winner']['band'], 'BLUE_ELITE')
-            self.assertEqual(res_c['winner']['tier_color'], 'blue')
-            saved = json.loads((pdir / 'bet-test' / 'winner.json').read_text(encoding='utf-8'))
-            self.assertEqual(saved['creative_bet'], 'Split-diopter frame reveals smiling twin')
-            self.assertTrue(saved['blue_elite'])
-            self.assertEqual(saved['tier_color'], 'blue')
 
     def test_blender_popen_kwargs_uses_below_normal_on_windows(self):
         import os

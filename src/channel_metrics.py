@@ -29,8 +29,9 @@ def load_profile(path: Path = DEFAULT_PROFILE) -> dict:
     if not isinstance(data, dict):
         raise ValueError(f'Corrupt channel profile JSON at {path}')
     posts = data.get('posts')
-    if not isinstance(posts, list):
-        data['posts'] = []
+    # `since` restarts the channel's story on a date. A sync downloads older posts again, and they stay out.
+    since = str(data.get('since') or '')
+    data['posts'] = [p for p in posts if str(p.get('date') or '9') >= since] if isinstance(posts, list) else []
     return data
 
 
@@ -118,14 +119,15 @@ def analyze_platform(posts: list[dict], platform: str, *, window: int = 20) -> d
 
     recent_classified = classified[-window:] if window > 0 else classified
     last3 = classified[-3:]
-    streak_hits = [p for p in last3 if p['tier'] in ('HIT', 'BREAKOUT')]
+    # Three times the median of a handful of posts is luck, so nothing is called a streak before ten.
+    streak_hits = [p for p in last3 if p['tier'] in ('HIT', 'BREAKOUT')] if len(scoped) >= 10 else []
     streak_signal = None
     if streak_hits:
         top_hit = max(streak_hits, key=lambda p: p['ratio'])
         fmt = top_hit.get('series_format') or 'default'
         streak_signal = (
             f"STREAK ACTIVE: '{fmt}' hit {top_hit['ratio']:.2f}x median ({top_hit['views']} vs {median_views:.0f}). "
-            'Make your next 5 videos in this exact format family with fresh twists.'
+            'Try a follow-up with the same kind of joke and a new cast, place, cause and payoff.'
         )
 
     # Check format switch signal across all logged posts on this platform
@@ -305,7 +307,7 @@ def _print_report(report: dict) -> None:
         print('No posts logged yet in channel profile.')
         print(
             'Log one with: studio.cmd src/channel_metrics.py log --platform tiktok '
-            '--title "Example" --views 4500 --series-format "town-rule" --duration 68'
+            '--title "Example" --views 4500 --series-format "skit" --duration 68'
         )
         return
 
@@ -348,7 +350,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_log.add_argument('--platform', required=True, choices=VALID_PLATFORMS, help='Platform name')
     p_log.add_argument('--title', required=True, help='Post title or hook summary')
     p_log.add_argument('--views', required=True, type=int, help='Current view count')
-    p_log.add_argument('--series-format', required=True, help='Format lane key (e.g., town-rule, analog-tape)')
+    p_log.add_argument('--series-format', required=True, help='Format lane key (e.g., skit, horror-comedy)')
     p_log.add_argument('--duration', type=float, default=0.0, help='Duration in seconds')
     p_log.add_argument('--kind', choices=VALID_KINDS, default='short', help='short or longform')
     p_log.add_argument('--date', default='', help='Publish date YYYY-MM-DD (default today)')

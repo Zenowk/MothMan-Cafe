@@ -14,5 +14,5 @@ Reusable general-purpose climb template implemented in `src/motion.py` (`creatur
 | **8. Bring second arm up** | `30-38f` (overlaps 7) | Right shoulder sweeps out cleanly over edge and plants opposite paw on mattress | **Both front paws LOCKED** on mattress | Torso levels out onto bed plane |
 | **9. Drag hindquarters up** | `38-46f` | Alternating hip pulls clear legs cleanly over footboard/side rail; spine curves | Front paws bear 85% weight; hind feet step up | Root slides onto mattress center |
 | **10. Settle into crouch** | `46-50f` | Minor `5%` downward dip (`ease_out_back`) into wide-based crouch (`hip_y` settled) | All 4 contacts planted on top surface | Stops cleanly on bed |
-| **11. Track threat** | `48-54f` (overlaps 10) | `Neck` rotates smoothly toward narrator/victim while body holds locked crouched stillness (zero torso drift) | Contacts locked steady | Zero float |
-| **12. Transition** | `>= 54f` | Blend cleanly (`0.16s` `smoothstep`) into `shock_freeze`, cover-mouth reach, or `creature_stalk` | Re-weight before lifting either paw | Ready for next beat |
+| **11. Track threat** | `48-54f` (overlaps 10) | `Neck` rotates smoothly toward the target while body holds locked crouched stillness (zero torso drift) | Contacts locked steady | Zero float |
+| **12. Transition** | `>= 54f` | Blend cleanly (`0.16s` `smoothstep`) into `shock_freeze`, a reach, or `creature_stalk` | Re-weight before lifting either paw | Ready for next beat |

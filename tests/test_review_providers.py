@@ -612,6 +612,16 @@ class Providers(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p.speak(tts1['id'], tts1['version'], 'Hi', voice='fable', instructions='not allowed')
 
+    def test_eleven_v4_controls_and_payload(self):
+        for model in ('eleven_v4', 'eleven_v4_turbo'):
+            cfg = p._resolve(dict(purpose='speech', provider='elevenlabs', model=model))
+            self.assertNotIn('speed', cfg['controls'])
+            payload = p._speech_request(cfg, 'Wait.', cfg['probe_voice'], '', 1)
+            self.assertEqual(payload['model_id'], model)
+            self.assertEqual(set(payload['voice_settings']), {'stability', 'similarity_boost'})
+            with self.assertRaises(ValueError):
+                p._speech_request(cfg, 'Wait.', cfg['probe_voice'], '', 1.1)
+
     def test_elevenlabs_pcm_to_wav_and_template_binding(self):
         raw_pcm = b'\0\0\x01\0\x02\0\x03\0'
         expected_wav = p._pcm_to_wav(raw_pcm, 24000)

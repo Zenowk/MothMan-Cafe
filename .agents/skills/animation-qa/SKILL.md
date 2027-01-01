@@ -5,6 +5,24 @@ description: Automated and visual motion verification skill for Roblox Studio an
 
 # Animation Quality Assurance
 
+## Ten-second scene gate before full capture
+
+`render.py` refuses a full render until one finished scene passes. Ranges up to 15 seconds in total stay free for motion tests.
+
+1. Pick the hardest 10 seconds: a reply that changes someone's mind, plus the outdoor set if the story has one. The easiest shot proves nothing.
+2. `studio.cmd src/scene_gate.py render ID --at SECONDS` renders it with final voice, captions, faces and set.
+3. Give the output of `scene_gate.py prompt ID` to a fresh critic who can hear audio. The maker never records the verdict. If that critic fails it, a second fresh critic decides.
+4. Every score needs 4 or 5. Fix the named cause and render the same scene again. After 3 failed takes, stop and show the creator.
+5. `approve` and `reopen` are the creator's commands. Run them only on the creator's explicit words.
+
+A pass goes stale when the clip or the voice inside it changes.
+
+## Exchange test
+
+Use the same render for the short motion windows inside this exchange. Inspect separate motion tests only for uncovered actions or changes. Group disjoint fixes from the same pass in one `render.py ID --resume --range START END --range START END` command. Use frame indices with exclusive ends. Recheck the boundaries against the neighboring unchanged frames.
+
+Alongside short motion tests, play a representative 10-15 second exchange or solo turn with intended voice and sound. Watch muted, listen without picture, then combine. Record timestamps for stimulus, gaze, pose, vocal stress and consequence. If the body stays in the old emotion through the reply, test the listener reaction and vocal take before changing global speed. Repair unexplained conflicts and replay the same window.
+
 A still-frame collision test or storyboard check **never** proves an animation moves well. Run `src/motion_qa.py` on sampled telemetry and short preview strips **before** committing to full renders.
 
 ## 1. Defect classes audited
