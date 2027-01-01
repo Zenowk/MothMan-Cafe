@@ -134,7 +134,7 @@ Open the project in T3 Code with the `t3` command available. In **Automated Hub 
 
 ## Improvement loop
 
-`studio.cmd src/loop.py run` (or `Run-Improvement-Loop.cmd`) has fresh agent sessions work through `work/loop/roadmap.md`, one task each. The script runs the tests, asks a fresh reviewer and commits locally. It never pushes or publishes. `src/loop.py status` shows progress.
+`studio.cmd src/loop.py run` (or `Run-Improvement-Loop.cmd`) has fresh agent sessions work through `work/loop/roadmap.md`, one task each, at medium effort unless the task has an `- effort:` line. The script runs the tests, asks a fresh reviewer and commits locally. It never pushes or publishes. `src/loop.py status` shows progress.
 
 ## Optional script handoff (split writer mode)
 

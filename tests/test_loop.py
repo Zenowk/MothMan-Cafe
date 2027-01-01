@@ -10,6 +10,7 @@ from unittest import mock
 
 import loop
 
+REAL_SESSION = loop.session
 GOOD = {'finished': True, 'did': 'Fixed it.', 'checked': 'The tests.', 'next': ''}
 
 
@@ -59,6 +60,29 @@ class LoopTests(unittest.TestCase):
         self.assertEqual([k for k, *_ in self.asked], ['first', 'first-review'])
         self.assertNotIn('Edit', self.asked[1][2])
         self.assertEqual(loop.changed(), [])
+
+    def test_effort_is_medium_unless_the_task_asks(self):
+        loop.add('second', 'Hard job', 'x', 'y', effort='high')
+        loop.run(sessions=1)
+        self.work = lambda: None
+        loop.run(sessions=1)
+        asked = {k: how.get('effort') for k, _, how in self.asked}
+        self.assertEqual((asked['first'], asked['second'], asked['second-review']), ('medium', 'high', None))
+        self.assertNotIn('effort', loop.tasks()[1]['body'])
+        with self.assertRaises(ValueError):
+            loop.add('third', 'Typo', 'x', 'y', effort='hihg')
+        loop.mark('second', effort='hihg')
+        with self.assertRaisesRegex(loop.Halt, 'hihg'):
+            loop.tasks()
+
+    def test_every_agent_is_started_with_its_effort(self):
+        job = mock.Mock(returncode=0)
+        job.communicate.return_value = (json.dumps({'structured_output': GOOD}), '')
+        with mock.patch.object(loop, 'claude', return_value='claude'), mock.patch.object(loop.subprocess, 'Popen', return_value=job) as start:
+            for how, level in (({}, 'medium'), ({'effort': 'high'}, 'high')):
+                REAL_SESSION('hello', loop.MADE, model='m', number=1, kind='x', **how)
+                args = start.call_args[0][0]
+                self.assertEqual(args[args.index('--effort') + 1], level)
 
     def test_the_maker_cannot_pass_its_own_work(self):
         self.seen = {'passed': False, 'why': 'a is still wrong'}

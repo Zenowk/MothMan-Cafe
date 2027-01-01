@@ -3,7 +3,7 @@
     studio.cmd src/loop.py status                    what is done, next, stuck or waiting for the creator
     studio.cmd src/loop.py run [--sessions 6] [--hours 6] [--renders]
     studio.cmd src/loop.py stop                      finish the current session, then stop
-    studio.cmd src/loop.py add ID "Title" --what "..." --done "..." [--needs a,b] [--picture] [--model NAME]
+    studio.cmd src/loop.py add ID "Title" --what "..." --done "..." [--needs a,b] [--picture] [--model NAME] [--effort LEVEL]
     studio.cmd src/loop.py retry ID                  give a stuck task three new tries
     studio.cmd src/loop.py prompt                    print what the next session would be told
 
@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOME = ROOT / 'work' / 'loop'
 TRIES, RECENT, MINUTES = 3, 10, 60
 MAKER, READER = 'claude-opus-5-6', 'claude-sonnet-5-6'
+EFFORTS, EFFORT = ('low', 'medium', 'high', 'xhigh', 'max'), 'medium'      # a task may ask for another level
 GUARDED = ('src/loop.py', 'tests/test_loop.py', '.gitignore')      # a session cannot change what judges it
 SEALED = ('ready-to-publish', 'studio/Roblox Studio/.obsidian')
 AWAY = ('usage limit', 'rate limit', 'limit reached', 'overloaded', 'log in', 'login', 'authentication', 'credit', 'hit your limit')
@@ -71,11 +72,14 @@ def tasks():
         head = re.match(r'### ([a-z0-9-]+): (.+)', block)
         if not head:
             raise Halt(f'roadmap.md has a heading I cannot read: {block.splitlines()[0]}')
-        keys = dict(re.findall(r'(?m)^- (status|tries|needs|picture|model): *(.*)$', block))
-        body = re.sub(r'(?m)^(### .*|- (status|tries|needs|picture|model):.*)\n?', '', block).strip()
+        keys = dict(re.findall(r'(?m)^- (status|tries|needs|picture|model|effort): *(.*)$', block))
+        effort = keys.get('effort', '').strip() or EFFORT
+        if effort not in EFFORTS:
+            raise Halt(f'{head[1]} asks for effort {effort!r}. Use one of: {", ".join(EFFORTS)}')
+        body = re.sub(r'(?m)^(### .*|- (status|tries|needs|picture|model|effort):.*)\n?', '', block).strip()
         out.append({'id': head[1], 'title': head[2].strip(), 'status': keys.get('status', 'todo').strip(), 'tries': int(keys.get('tries') or 0),
                     'needs': [n.strip() for n in keys.get('needs', '').split(',') if n.strip()], 'picture': keys.get('picture', '').strip() == 'yes',
-                    'model': keys.get('model', '').strip(), 'body': body})
+                    'model': keys.get('model', '').strip(), 'effort': effort, 'body': body})
     names = [t['id'] for t in out]
     if len(set(names)) < len(names):
         raise Halt('roadmap.md uses one id twice')
@@ -99,13 +103,15 @@ def mark(name, **keys):
     raise ValueError(f'no task called {name}')
 
 
-def add(name, title, what, done, needs=(), picture=False, model=''):
+def add(name, title, what, done, needs=(), picture=False, model='', effort=''):
     """Put a task at the end of the roadmap."""
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{2,40}', name) or name in [t['id'] for t in tasks()]:
         raise ValueError(f'{name!r} is already used or is not small letters, numbers and dashes')
+    if effort and effort not in EFFORTS:
+        raise ValueError(f'effort is one of: {", ".join(EFFORTS)}')
     flat = lambda s: ' '.join(str(s).split())
     lines = [f'### {name}: {flat(title)}', '- status: todo', '- tries: 0', *([f'- needs: {", ".join(needs)}'] if needs else []),
-             *(['- picture: yes'] if picture else []), *([f'- model: {model}'] if model else []), '', flat(what), '', f'Done when: {flat(done)}', '']
+             *(['- picture: yes'] if picture else []), *([f'- model: {model}'] if model else []), *([f'- effort: {effort}'] if effort else []), '', flat(what), '', f'Done when: {flat(done)}', '']
     path = HOME / 'roadmap.md'
     HOME.mkdir(parents=True, exist_ok=True)
     was = path.read_text(encoding='utf-8').rstrip() + '\n\n' if path.is_file() else '# Roadmap\n\n'
@@ -246,14 +252,14 @@ def agent_env(renders):
     return env
 
 
-def session(text, shape, *, model, number, kind, write=False, renders=False, minutes=MINUTES):
+def session(text, shape, *, model, number, kind, write=False, renders=False, minutes=MINUTES, effort=EFFORT):
     """One fresh agent. Returns its report. Raises Halt when the account or the program is the problem."""
     look = ['Read', 'Grep', 'Glob', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)', 'Bash(git grep *)', 'Bash(git status *)', 'Bash(ls *)']
     tools = [*look, 'Edit', 'Write', 'Bash(./studio.sh *)'] if write else look
     never = [f'Bash(./studio.sh src/{f} *)' for f in ('publish.py', 'data_sync.py', 'loop.py', 'social_upload.py', 'pipeline.py start', 'pipeline.py done')] + ['Bash(git push *)', 'Bash(git commit *)', 'Bash(git reset *)', 'Bash(git checkout *)', 'Bash(git clean *)', 'Agent']
     if not write:
         never += ['Edit', 'Write', 'NotebookEdit']
-    args = [claude(), '-p', '--model', model, '--output-format', 'json', '--json-schema', json.dumps(shape), '--permission-mode', 'acceptEdits' if write else 'manual',
+    args = [claude(), '-p', '--model', model, '--effort', effort, '--output-format', 'json', '--json-schema', json.dumps(shape), '--permission-mode', 'acceptEdits' if write else 'manual',
             '--strict-mcp-config', '--setting-sources', 'project', '--disable-slash-commands', '--allowedTools', *tools, '--disallowedTools', *never]
     flags = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {'start_new_session': True}
     job = subprocess.Popen(args, cwd=ROOT, env=agent_env(renders), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', **flags)
@@ -409,7 +415,7 @@ def turn(task, number, renders):
     mark(task['id'], status='doing')
     keep(open=task['id'])
     say(f'{number}. {task["id"]}: {task["title"]} (try {task["tries"] + 1})')
-    made, trouble, cost = session(prompt(task, renders), MADE, model=task['model'] or MAKER, number=number, kind=task['id'], write=True, renders=renders and task['picture'])
+    made, trouble, cost = session(prompt(task, renders), MADE, model=task['model'] or MAKER, effort=task['effort'], number=number, kind=task['id'], write=True, renders=renders and task['picture'])
     faults, verdict = [trouble] if trouble else [], ''
     if made and not made['finished']:
         faults.append('The maker says it is not finished.')
@@ -531,7 +537,7 @@ def main(argv=None):
     s.add_parser('retry').add_argument('id')
     one = s.add_parser('add')
     one.add_argument('id'), one.add_argument('title'), one.add_argument('--what', required=True), one.add_argument('--done', required=True)
-    one.add_argument('--needs', default=''), one.add_argument('--picture', action='store_true'), one.add_argument('--model', default='')
+    one.add_argument('--needs', default=''), one.add_argument('--picture', action='store_true'), one.add_argument('--model', default=''), one.add_argument('--effort', default='', choices=EFFORTS)
     a = p.parse_args(argv)
     try:
         if a.do == 'status':
@@ -543,7 +549,7 @@ def main(argv=None):
         elif a.do == 'retry':
             mark(a.id, status='todo', tries=0)
         elif a.do == 'add':
-            add(a.id, a.title, a.what, a.done, [n.strip() for n in a.needs.split(',') if n.strip()], a.picture, a.model)
+            add(a.id, a.title, a.what, a.done, [n.strip() for n in a.needs.split(',') if n.strip()], a.picture, a.model, a.effort)
         elif a.do == 'prompt':
             task = ready(a.renders)
             print(prompt(task, a.renders) if task else planning())
