@@ -1,7 +1,7 @@
 """How to read other people's videos. What to write lives in story.py, and who does what next lives in pipeline.py."""
 
 REFERENCES = (
-    "Read the private studio/Roblox Studio/research/performance-study.md when present. "
+    "Read the private studio/Roblox Studio/research/Reference-scripts.md when present. "
     "Respect each source's permitted uses. Apply one observed technique to an original situation. "
     "Name the expected viewer response and the moment that would disprove it in the production note."
 )

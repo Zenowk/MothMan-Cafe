@@ -243,7 +243,7 @@ def brief(run):
         lane_name=lane['name'], engine=lane['engine'], grow=lane['grow'], seeds=lane['seeds'], rights=lane['rights'],
         premise_rule=story.PREMISE, shape=story.SHAPE, comedy=story.COMEDY if story.funny(run['lane']) else '',
         clear=story.CLEAR, action=story.ACTION if 'action' in (lane['genre'], lane['blend']) else '',
-        examples='Real examples with timestamps are in studio/Roblox Studio/research/Comedy-horror-playbook.md, if you want them. ' if 'horror' in (lane['genre'], lane['blend']) else '',
+        examples='Real examples with timestamps are in studio/Roblox Studio/research/Reference-scripts.md, if you want them. ',
         recent=_recent(run), cast=_cast(), slug=run['slug'], file=story.path(run['slug']).relative_to(ROOT).as_posix(), review=where,
         fps=_fps(settings),
         engine_note='' if settings.get('voice_source', 'auto') in ('auto', 'elevenlabs') else ' (add --draft for the free local voices)')

@@ -10,6 +10,7 @@ from unittest.mock import patch
 import imageio_ffmpeg
 import numpy as np
 
+import creative_guidance
 import reference_study as ref
 import pipeline
 import review_studio
@@ -49,7 +50,11 @@ class ReferenceTests(unittest.TestCase):
                 return review_studio.build_stage_prompt(stage, idea={"source_url": self.url},
                     routing_path=Path(tmp)/"routing.json", loop_dir=Path(tmp))["text"]
             self.assertIn("reference_study.py", prompt("radar_research"))
-            self.assertIn("Comedy-horror-playbook.md", pipeline.brief({"slug": "x", "title": "X", "lane": "containment", "stage": "premise", "log": {}}))
+            for lane in ("containment", "brawl"):
+                self.assertIn("research/Reference-scripts.md", pipeline.brief({"slug": "x", "title": "X", "lane": lane, "stage": "premise", "log": {}}))
+            self.assertIn("research/Reference-scripts.md", creative_guidance.REFERENCES)
+            skill = Path(__file__).resolve().parents[1] / ".agents/skills/media-researcher/SKILL.md"
+            self.assertIn("research/Reference-scripts.md", skill.read_text(encoding="utf-8"))
             self.assertIn(self.url, prompt("script"))
             self.assertIn("scene_gate.py prompt", prompt("animation_qa"))
             self.assertNotIn(self.url, prompt("render_critic"))
