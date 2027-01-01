@@ -185,7 +185,7 @@ class LoopTests(unittest.TestCase):
                 self.assertEqual(args[0], 'agy')
                 self.assertEqual(args[args.index('--model') + 1], expected)
                 perms = json.loads(args[args.index('--settings') + 1])['permissions']
-                self.assertEqual(perms['allow'], ['command(*)'])
+                self.assertEqual(perms['allow'], ['command(*)', 'read_file(*)', 'write_file(*)'] if how['write'] else ['command(*)', 'read_file(*)'])
                 self.assertTrue(any('publish' in d for d in perms['deny']))
                 self.assertEqual('write_file(*)' in perms['deny'], not how['write'])
         with mock.patch.dict(loop.os.environ, {'SSH_CONNECTION': '1 2 3 4', 'GEMINI_HOME': 'x', 'ANTIGRAVITY_AGENT': '1'}):

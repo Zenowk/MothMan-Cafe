@@ -244,6 +244,7 @@ def agy_model(model, effort):
 
 
 def agy_settings(write):
+    allow = ['command(*)', 'read_file(*)'] + (['write_file(*)'] if write else [])
     deny = [f'command(regex:.*{p}.*)' for p in (
         r'publish\.py', r'data_sync\.py', r'loop\.py', r'social_upload\.py',
         r'pipeline\.py\s+start', r'pipeline\.py\s+done',
@@ -251,7 +252,7 @@ def agy_settings(write):
     )] + ['mcp(*)']
     if not write:
         deny.append('write_file(*)')
-    return {'permissions': {'allow': ['command(*)'], 'deny': deny}}
+    return {'permissions': {'allow': allow, 'deny': deny}}
 
 
 def claude():
