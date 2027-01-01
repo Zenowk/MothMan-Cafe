@@ -122,7 +122,7 @@ class BrowserReview(unittest.TestCase):
         self.tab(page, 'studio')
         runner = page.locator('#st-omp-runner')
         runner.select_option('t3')
-        expect(page.locator('[data-t3-stage]')).to_have_count(13)
+        expect(page.locator('[data-t3-stage]')).to_have_count(17)
         expect(page.locator('#st-omp-model')).to_have_count(0)
         expect(page.locator('#st-omp-start')).to_have_text('Start T3 Code')
         page.locator('[data-t3-stage=lead]').select_option('codex/gpt-6.3-astra')

@@ -1,4 +1,4 @@
-"""The story file, its checks, its sound plan and the seven-stage line. Blender is never started here."""
+"""The story file, its checks, its sound plan and the nine-stage line. Blender is never started here."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -228,7 +228,8 @@ class LineTests(Bench):
         for reader in ('R1', 'R2'):
             self.read_all('lift-test', data, reader)
         run = pipeline.finish('lift-test')
-        self.assertEqual(run['stage'], 'voice', run['log'].get('script'))
+        self.assertEqual(run['stage'], 'concept', run['log'].get('script'))
+        self.assertEqual([pipeline.finish('lift-test')['stage'] for _ in range(2)], ['model', 'voice'])      # nobody to draw or build
         self.assertIn('No recording matches', pipeline.finish('lift-test')['log']['voice']['problems'][0])
 
     def test_a_proof_belongs_to_one_version(self):
@@ -253,7 +254,7 @@ class LineTests(Bench):
               radar_path='r.json', activity_path='a.json', routing_path='rt.json', handoff_path='hd.json').items()}
         state = review_studio.dispatch('pipeline_start', {'title': 'Night Shift!', 'lane': 'icon', 'idea': 'A vampire dentist.'}, **kw)
         self.assertEqual(state['pipeline_runs'][0]['slug'], 'night-shift')
-        self.assertEqual(len(state['pipeline_runs'][0]['stages']), 7)
+        self.assertEqual(len(state['pipeline_runs'][0]['stages']), len(pipeline.NAMES))
         self.assertIn('A vampire dentist.', review_studio.dispatch('pipeline_prompt', {'slug': 'night-shift'}, **kw)['text'])
         self.assertIn('six premises', review_studio.build_stage_prompt('research_radar', episode_id='night-shift', routing_path=kw['routing_path'], loop_dir=kw['loop_dir'])['text'])
         with self.assertRaises(ValueError):

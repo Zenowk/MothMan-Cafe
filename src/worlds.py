@@ -117,7 +117,7 @@ class Realm(World):
             # Game skies are bluer than real ones.
             self.look.update(stops=((.55, .84, 1.), (.22, .58, 1.), (.06, .34, .95), (.03, .18, .74)), haze=700,
                              key=((-.5, -.25, .8), (1., .90, .74), 3.9))
-        self.paint = place.get('look')
+        self.paint, self.crowd = place.get('look'), place.get('crowd')
         if self.paint:
             sky, light = LOOKS[self.paint][3:]
             if self.kind != 'dungeon':
@@ -233,6 +233,9 @@ class Realm(World):
 
     def _folk(self, spots, groups=6, size=1.):
         """Blocky spectators in a few merged groups. Each group jumps on its own beat."""
+        if self.crowd:
+            self.seats = spots      # the film fills these with designed characters
+            return
         tones = [(.85, .16, .12), (.95, .62, .08), (.12, .40, .85), (.15, .6, .3), (.9, .9, .88), (.5, .2, .7), (.95, .45, .6)]
         skins = [(.86, .62, .44), (.95, .76, .58), (.45, .27, .17), (.66, .44, .30)]
         sets = [Mesh('Realm folk') for _ in range(groups)]

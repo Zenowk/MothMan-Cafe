@@ -86,6 +86,8 @@ def _blender_popen_kwargs() -> dict:
 
 
 def blender_binary():
+    if os.environ.get('STUDIO_RENDER') == 'off':
+        raise RuntimeError('Renders are off for this session. Check the work by reading and with the code tests.')
     configured = os.environ.get('BLENDER_BIN') or shutil.which('blender')
     if configured:
         return configured

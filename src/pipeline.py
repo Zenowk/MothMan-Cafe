@@ -1,4 +1,4 @@
-"""The whole production line: seven stages, one at a time, each with a time budget and a real finish test.
+"""The whole production line: nine stages, one at a time, each with a time budget and a real finish test.
 
     studio.cmd src/pipeline.py start SLUG --title "Title" [--lane brawl] [--idea "..."]
     studio.cmd src/pipeline.py next SLUG        prints this stage's brief and starts its clock
@@ -12,16 +12,20 @@ An agent sees only the brief for the stage it is on. Nothing here approves or pu
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path
+import re
 
 from review_store import read_json, write_json
 import story
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / 'work' / 'pipeline'
+REFERENCES = ROOT / 'work' / 'references'
 # name, label, minutes, tries, who should do it
 STAGES = (
     ('premise', 'Pick the premise', 10, 2, 'writer'),
     ('script', 'Write the minute', 25, 4, 'writer'),
+    ('concept', 'Draw the characters', 15, 3, 'artist'),
+    ('model', 'Build the characters', 45, 5, 'modeller'),
     ('voice', 'Record the voices', 10, 3, 'producer'),
     ('film', 'Direct every shot', 40, 5, 'director'),
     ('scene', 'Prove ten seconds', 20, 3, 'director'),
@@ -45,12 +49,29 @@ BRIEFS = {
         'Turn the ladder into `lines` in {file}. Each line is one person speaking, or one silent action.\n\n{clear}\n\n{action}\n\n{shape}\n\n{comedy}\n'
         'Fill in who, say, see, new, face, do and shot as you write, so every line is already a picture. '
         'Leave `new` empty when a line brings nothing new. Add "turn": true to the three turns and "laugh": true where people should laugh. '
-        'Cast from: {cast}. Use two or three. Villains, monsters and sidekicks who are not in the cast go in `creatures`, by name, and speak like anyone else.\n\n'
+        'Cast from: {cast}. Use two or three. Everyone else goes in `creatures` and speaks like anyone else: {{"Name": {{"design": "short-name", "at": [x, y, yaw]}}}}. Pick who this world would really hold. An artist designs them next.\n\n'
         '1. `studio.cmd src/story.py check {slug}` until it passes.\n'
         '2. Give two fresh readers only this command: `studio.cmd src/story.py read {slug} --reader R1` (then R2). '
         'They get ten seconds at a time and never see the ending coming. Ask each for the lines that made them laugh, the lines no real person would say, '
         'whether it was ever confusing, and whether the ending obeys the story\'s own rule.\n'
         '3. `studio.cmd src/story.py verdict {slug}` names the weakest ten seconds. Rewrite that part only. Fix any hole both readers found, even when the scores pass.'),
+    'concept': (
+        'Everyone outside the main cast gets a reference sheet before anyone models them. The story decides who they are: aliens in space, that game\'s own people in a game.\n'
+        'You need an image tool. Astra (codex/gpt-6.3-astra) has one. Without it, `studio.cmd src/designs.py concept NAME --run` sends the work to Astra through Codex.\n\n'
+        '1. Read {file}. `studio.cmd src/designs.py cast {slug}` lists who is missing. `studio.cmd src/designs.py list` shows finished ones. Reuse one only if it is the same character.\n'
+        '2. Decide who lives in this world. For an anime or game place, set `place.kind` and add two or three locals as `"crowd": ["design-name", ...]` inside `place`. Use an empty list only if the joke is that nobody is there.\n'
+        '3. For each new one: `studio.cmd src/designs.py new NAME --who "who they are and what is funny about them" [--based-on "..."] [--base person]`. '
+        'Put the creator\'s pictures for it in `references`. `studio.cmd src/designs.py concept NAME` prints the artist\'s brief. Follow it.\n'
+        '4. Look at all the sheets together with the lead. Everyone needs a different outline, size and colour. Redraw the weakest one.'),
+    'model': (
+        'Build every character from its drawing. `studio.cmd src/designs.py help` explains the file. `studio.cmd src/designs.py cast {slug}` says what is left. Start with the villain.\n\n'
+        'For each one:\n'
+        '1. Open src/productions/kit/designs/NAME/sheet.png, face.png and notes.md. List every piece from head to foot before you write anything.\n'
+        '2. Fill in src/productions/kit/designs/NAME.json. Big shapes first, then clothes and gear, then small details. Use the painted torso art.\n'
+        '3. `studio.cmd src/designs.py sheet NAME` films it in about 15 seconds and puts it above the drawing. Look at it, list the five biggest differences, fix them. Go round at least three times.\n'
+        '4. Show work/designs/NAME/sheet.jpg to one fresh pair of eyes that has not seen the file or the script. Ask: who or what is this, does the model match the drawing, and would it pass in a top Roblox game? '
+        'They record it: `studio.cmd src/designs.py look NAME --reader D1 --sees "..." --score 1-5 --fix "..."`. 5 matches the drawing, 4 is ready to film, 3 or less goes back to you.\n'
+        'People in the crowd need the same care with fewer small details.'),
     'voice': (
         'Run `studio.cmd src/stage.py voice {slug}`. It records each line with the locked cast voices{engine_note}, trims dead air and times the film to the takes. '
         'It also writes down what each take says. On a CHECK line, listen, then change the `tone` if the voice skipped a word or read the note aloud.\n'
@@ -65,7 +86,7 @@ BRIEFS = {
         '- Change shot size on a new thought. Keep close-ups for faces that change. Use one wide shot every fifteen seconds.\n'
         '- Give each stretch of twenty seconds something physical: an arrival, a prop, a mood change, someone growing, snatched through the door or coming back, the door banging or opening.\n'
         '- Put the fight in the picture. Hits, chases (`move` with "run": true), throws and landings get `two` or `wide` shots, lit by day unless the story needs night. At least four lines need something physical, and the first comes before 15 s.\n'
-        '- Monsters and villains live in `creatures`: body, size, color, mouth, eyes, parts and hold. Give each one a shape you could recognise from its shadow, and a size that is a joke or a threat. They hit, get hit, grow, talk and react like people.\n'
+        '- Everyone in `creatures` already has a finished model. Show it off: a full-body shot when it arrives, and a close one for its best line. They hit, get hit, grow, talk and react like people.\n'
         '- Anime and game places are ready made: arena, academy, blocks, village, dungeon and obby, or `open` for bare ground. To make one read as a particular place, add a `look` (colours of everything) and two to five `landmarks` behind the actors. Let their rules show: `bar` for health, `pop` for damage or LEVEL UP, `aura` for a power-up, `lines` for speed.\n'
         '- Losing should look funny. `hit` knocks someone flat, trips, flings, launches, squashes or spins them, thrown by a person or a prop. '
         'Hit in a `two` or `wide` shot so we see who did it, then go `close` on the face on the floor. Hold a beat of silence before anyone speaks.\n'
@@ -89,6 +110,11 @@ BRIEFS = {
         'Make thumbnail.png and thumbnail-grid-check.png with src/thumbnail.py, then tiktok-upload.txt and upload-package.json in {review}. '
         'The cover is one face and one impossible thing. The caption is one line someone would say out loud, plus 3 or 4 hashtags. '
         'Name one fitting TikTok sound and a backup in tiktok.sound_search_hint. Finish with `studio.cmd src/publish.py sync`.'),
+}
+
+IMPACT = {
+    'big': 'IMPACT FRAMES are on. Mark the two to four biggest hits with "impact": true. The film stops there on three bold black, white and colour drawings. Shoot them `two` or `wide` with both fighters clear of each other, at least three seconds apart, and never waste one on a small hit.',
+    'all': 'IMPACT FRAMES are on for every hit. Keep hits at least three seconds apart, in `two` or `wide` shots with both fighters clear of each other.',
 }
 
 
@@ -145,6 +171,8 @@ def start(slug, title, lane='worlds', idea='', settings=None):
         story.create(slug, title, lane)
     if (settings or {}).get('audio_mix') == 'scored_tiktok':
         write_json(target, {**read_json(target, {}), 'music_in_tiktok': True})
+    if (settings or {}).get('impact_frames', 'off') != 'off':
+        write_json(target, {**read_json(target, {}), 'impact_frames': settings['impact_frames']})
     return _save({'slug': slug, 'title': title, 'lane': lane, 'idea': ' '.join(idea.split())[:1200], 'settings': settings or {},
                   'stage': NAMES[0], 'state': 'ready', 'started_at': _now().isoformat(), 'log': {}})
 
@@ -174,12 +202,18 @@ def _notes(stage, settings):
         out += ['', 'THE WORLD. The creator wants it based on this:', world, {
             'premise': 'Write `world` into the story file: {"based_on": "...", "signs": ["...", "...", "..."]}. Signs are three to six things anyone who knows it would spot in one second: a colour, a building, a rule, an enemy, an item, a sound. The premise must use one of its rules.',
             'script': 'Use at least two of the `signs` as things that happen, not as references people mention. Someone who does not know it must still follow.',
+            'concept': 'The crowd and every stranger belong to this world. Use its signs in their clothes.', 'model': 'A fan should name the world from its people.',
             'film': 'Pick the nearest `place`, then bring the `signs` in with `look`, `landmarks`, `sign`, colours, `pop`, `bar` and sounds. Look at the proof: would a fan name it with the sound off?'}[stage]]
     if monsters:
         out += ['', 'CREATURES, MONSTERS AND VILLAINS. The creator asked for these:', monsters, {
             'premise': 'At least one of them drives the trouble. Give it a small human problem.',
-            'script': 'Add each one to `creatures` with a name, body, size, color and place, so it can speak and act. `studio.cmd src/stage.py options` lists the parts.',
+            'script': 'Add each one to `creatures` with a name and a `design` name, so it can speak and act.',
+            'concept': 'Draw exactly these. Keep every detail the creator named.', 'model': 'Check each finished model against these words.',
             'film': 'Every one of them must be on screen as a `creature` and match the description: shape, colour, size, face and weapon. Compare the proof with the words above.'}[stage]]
+    shown = [r for r in settings.get('references') or [] if stage in ('concept', 'model') or r['kind'] in (('world', 'style') if stage == 'film' else ('world', 'character'))]
+    if shown:
+        out += ['', "THE CREATOR'S PICTURES. Open and look at every one before you start. Match what they show:"]
+        out += [f"- {(REFERENCES / r['file']).as_posix()} ({r['kind']}){': ' + r['note'] if r.get('note') else ''}" for r in shown]
     return out + ['', story.GRANTED] if out else []
 
 
@@ -202,8 +236,10 @@ def brief(run):
         lines += ['', "The show, in the creator's words. It outranks the lane:", story.series()['words']]
     if run.get('idea') and stage in ('premise', 'script'):
         lines += ['', "The creator's idea comes first. Keep its premise, turn and limits:", run['idea']]
-    if stage in ('premise', 'script', 'film'):
+    if stage in ('premise', 'script', 'concept', 'model', 'film'):
         lines += _notes(stage, settings)
+    if stage == 'film' and settings.get('impact_frames', 'off') != 'off':
+        lines += ['', IMPACT[settings['impact_frames']]]
     if settings.get('direction_note'):
         lines += ['', f"Creator's direction: {settings['direction_note']}"]
     if stage == 'render' and settings.get('aspect') == 'both':
@@ -255,10 +291,44 @@ def _test_script(slug, data):
         return [f'{lead} leads every video and has no line in this one. Put {lead} in the middle of the trouble.']
     if _asked(slug).get('creature_note') and not data.get('creatures'):
         return ['The creator asked for creatures or villains and the story has none. Add them to `creatures`.']
+    plain = [n for n, c in (data.get('creatures') or {}).items() if not isinstance(c, dict) or not c.get('design')]
+    if plain:
+        return [f'Give {", ".join(plain)} a `design` name, such as "{re.sub(r"[^a-z0-9]+", "-", plain[0].lower()).strip("-")}". An artist draws it next.']
     result = story.verdict(slug)
     if result['state'] == 'unread':
         raise NotYet(result['problems'][0])
     return [] if result['ok'] else result['problems'] + [n for n in [story.repair_note(result)] if n]
+
+
+def _test_concept(slug, data):
+    import designs
+    import stage
+    out, missing = [], []
+    place = data.get('place') or {}
+    if place.get('kind') in stage.WORLDS and 'crowd' not in place:
+        out.append('Say who lives in this world: add "crowd": ["design-name", ...] to `place`, or an empty list if nobody does.')
+    for who, name in designs.needed(data):
+        try:
+            if not name:
+                out.append(f'{who} has no design.')
+            elif designs.load(name) and not designs.concept(name):
+                missing.append(name)
+        except ValueError as error:
+            missing.append(f'{name} ({error})')
+    if missing:
+        raise NotYet(f'No reference sheet yet for: {"; ".join(missing)}. Each needs sheet.png in src/productions/kit/designs/NAME/.')
+    return out
+
+
+def _test_model(slug, data):
+    import designs
+    bad, waiting = [], []
+    for _, name in designs.needed(data):
+        b, w = designs.state(name)
+        bad, waiting = bad + b, waiting + w
+    if waiting and not bad:
+        raise NotYet(' '.join(waiting[:4]))
+    return bad
 
 
 def _clock(slug, data):
@@ -304,7 +374,11 @@ def _test_film(slug, data):
     report = read_json(stage.OUT / slug / 'proof.json', None)
     if not report or report.get('source') != stage.source_hash(slug):
         raise NotYet(f'No proof for this version. Run: studio.cmd src/stage.py proof {slug}')
-    return report['problems'] + _unseen(data) + _still(data)
+    import slapstick
+    plain = []
+    if data.get('impact_frames') in ('big', 'all') and len(slapstick.impacts(data, story.timed(data, _clock(slug, data)))) < 2:
+        plain = ['The creator turned impact frames on and fewer than two hits have one. Add "impact": true to the biggest hits.']
+    return report['problems'] + _unseen(data) + _still(data) + _test_model(slug, data) + plain
 
 
 def _test_scene(slug, data):
@@ -338,7 +412,7 @@ def _test_package(slug, data):
     return bad
 
 
-TESTS = {'premise': _test_premise, 'script': _test_script, 'voice': _test_voice, 'film': _test_film,
+TESTS = {'premise': _test_premise, 'script': _test_script, 'concept': _test_concept, 'model': _test_model, 'voice': _test_voice, 'film': _test_film,
          'scene': _test_scene, 'render': _test_render, 'package': _test_package}
 
 

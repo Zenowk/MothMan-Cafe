@@ -5,6 +5,7 @@ A line can carry:
            how   flat (onto his back), trip (onto his face), fly (tumbles through the air to "to"), launch (up into the sky, gone),
                  squash (flat as paper) or spin (round and round, stays standing)
            by    a person, who winds up and punches, or a prop, which flies in and bounces off. "from" is where the prop starts
+           impact  true holds this blow on bold black, white and colour impact frames, when the story has "impact_frames". Keep it for the biggest hits
            at    seconds into the line. Left out, it lands as the words stop, so give the line a "hold" of about 1
     up     ["Nora"]   gets back on his feet. Anyone down stays down until this, and can still talk
     pop    {"Nora": "-99"}   words that jump up over a head. "red", "gold", "blue" or "green" with {"text": "LEVEL UP", "color": "gold"}
@@ -82,6 +83,35 @@ def sounds(line, start, end):
         yield start + .12, 'levelup' if gold else 'pop'
     if any((line.get('aura') or {}).values()):
         yield start, 'charge'
+
+
+INKED = .375             # seconds an impact frame is held: three drawings of three frames each, long enough to read
+CATCH = .45              # seconds the action then takes to catch up with the clock
+APART = 2.5              # seconds between two of them. More often is a strobe, not an accent
+
+
+def impacts(story, rows):
+    """When the film stops on impact frames. "big" keeps them for hits marked "impact", "all" gives one to every hit that has room."""
+    mode, out = story.get('impact_frames') or 'off', []
+    if mode == 'off':
+        return out
+    for start, end, line in rows:
+        for what in (line.get('hit') or {}).values():
+            h = spec(what)
+            at = moment(line, start, end, h)
+            if (mode == 'all' or h.get('impact')) and (not out or at - out[-1] >= APART):
+                out.append(at)
+    return out
+
+
+def held(t, at):
+    """Film time at clock time t, with the blow frozen while the impact frames show. Also which drawing is up, or None."""
+    for a in at:
+        if a <= t < a + INKED:
+            return a + .03, min(2, int((t - a) / INKED * 3 + 1e-6))
+        if a + INKED <= t < a + INKED + CATCH:
+            return a + .03 + (t - a - INKED) / CATCH * (INKED + CATCH - .03), None
+    return t, None
 
 
 def _ease(u):
@@ -405,6 +435,121 @@ class Effects:
                     ob.location = inner * .72 * cos(a), inner * 1.25 * sin(a) + .05, 0
                     ob.rotation_euler.z = a + .05 * (jump - .5)
                     ob.scale = .6, .25 + .5 * jump, 1
+
+
+class Ink:
+    """Impact frames: the fighters as hard black and white drawings in front of a burst of rays. Three drawings, each unlike the last."""
+
+    # background, rays, lit side of a body, dark side, how much of a body is lit
+    DRAWN = (((0, 0, 0), (1, 1, 1), (1, 1, 1), (0, 0, 0), .05), ((1, 1, 1), (.02, .02, .02), (.90, .02, .02), (0, 0, 0), .62), ((1., .62, .0), (1., .98, .86), (1, 1, 1), (.02, .0, .05), -.05))
+
+    def __init__(self, film):
+        import bpy
+        self.film, self.up, self.was = film, None, []
+        self.coll = bpy.data.collections.new('Ink')
+        film.scene.collection.children.link(self.coll)
+        me = bpy.data.meshes.new('Burst')
+        me.from_pydata([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [], [(0, 1, 2, 3)])
+        self.back = bpy.data.objects.new('Burst', me)
+        self.coll.objects.link(self.back)
+        self.coll.hide_render = True
+        self.burst, self.body = self._burst(), self._body()
+        me.materials.append(self.burst[0])
+
+    @staticmethod
+    def _tree(name):
+        import bpy
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        nt = m.node_tree
+        nt.nodes.clear()
+        shine, out = nt.nodes.new('ShaderNodeEmission'), nt.nodes.new('ShaderNodeOutputMaterial')
+        nt.links.new(shine.outputs[0], out.inputs[0])
+        pick = nt.nodes.new('ShaderNodeMix')
+        pick.data_type = 'RGBA'
+        nt.links.new(pick.outputs[2], shine.inputs[0])
+
+        def maths(op, a, b=0.):
+            n = nt.nodes.new('ShaderNodeMath')
+            n.operation = op
+            for i, v in enumerate((a, b)):
+                if hasattr(v, 'is_output'):
+                    nt.links.new(v, n.inputs[i])
+                else:
+                    n.inputs[i].default_value = v
+            return n.outputs[0]
+        return m, nt, pick, maths
+
+    def _burst(self):
+        m, nt, pick, maths = self._tree('Ink burst')
+        window, apart = nt.nodes.new('ShaderNodeTexCoord'), nt.nodes.new('ShaderNodeSeparateXYZ')
+        nt.links.new(window.outputs['Window'], apart.inputs[0])
+        x, y = maths('SUBTRACT', apart.outputs[0], .5), maths('MULTIPLY', maths('SUBTRACT', apart.outputs[1], .5), 16 / 9)
+        angle, far = maths('ARCTAN2', y, x), maths('SQRT', maths('ADD', maths('MULTIPLY', x, x), maths('MULTIPLY', y, y)))
+        # Noise read around a circle, so the rays have no seam.
+        ring = nt.nodes.new('ShaderNodeCombineXYZ')
+        nt.links.new(maths('COSINE', angle), ring.inputs[0]), nt.links.new(maths('SINE', angle), ring.inputs[1])
+        noise = nt.nodes.new('ShaderNodeTexNoise')
+        noise.inputs['Scale'].default_value, noise.inputs['Detail'].default_value = 7.5, 2.
+        nt.links.new(ring.outputs[0], noise.inputs['Vector'])
+        wide = maths('SUBTRACT', maths('MULTIPLY', far, .55), .02)      # rays start thin near the blow and widen outward
+        nt.links.new(maths('GREATER_THAN', maths('ADD', noise.outputs[0], wide), .66), pick.inputs[0])
+        return m, pick, [n for n in nt.nodes if n.type == 'MATH' and n.operation == 'SUBTRACT'][:2], ring
+
+    def _body(self):
+        m, nt, pick, maths = self._tree('Ink body')
+        shape, way, edge = nt.nodes.new('ShaderNodeNewGeometry'), nt.nodes.new('ShaderNodeVectorMath'), nt.nodes.new('ShaderNodeLayerWeight')
+        way.operation = 'DOT_PRODUCT'
+        way.inputs[1].default_value = -.55, -.55, .63
+        edge.inputs[0].default_value = .5
+        nt.links.new(shape.outputs['Normal'], way.inputs[0])
+        lit = maths('GREATER_THAN', way.outputs['Value'], .05)
+        nt.links.new(maths('MULTIPLY', lit, maths('LESS_THAN', edge.outputs['Facing'], .80)), pick.inputs[0])
+        return m, pick, lit.node
+
+    def show(self, drawing, where):
+        """Put up drawing 0, 1 or 2 around a point in the picture, or None to go back to the film."""
+        film, view = self.film, self.film.scene.view_settings
+        if drawing is None:
+            if self.up is not None:
+                for slot, was in self.was:
+                    slot.material = was
+                view.view_transform, view.look, view.exposure, view.use_curve_mapping = self.view
+                self._sets(False)
+                self.up = None
+            return
+        if self.up is None:
+            self.view = view.view_transform, view.look, view.exposure, view.use_curve_mapping
+            self.was = []
+            for name, p in film.players.items():
+                keep = {ob.name for ob in getattr(p.actor, 'loose', ())}
+                for ob in film.bodies[name]:
+                    face = getattr(p.actor, '_face', None)
+                    if ob.type == 'MESH' and ob.name not in keep and not (face and ob.data is face.mesh) and not (ob.parent and ob.parent.name.startswith(('eye', 'pupil'))):
+                        self.was += [(slot, slot.material) for slot in ob.material_slots]
+            for slot, _ in self.was:
+                slot.material = self.body[0]
+            view.look, view.view_transform, view.exposure, view.use_curve_mapping = 'None', 'Standard', 0., False
+            self._sets(True)
+        self.up = drawing
+        back, rays, light, dark, share = self.DRAWN[drawing]
+        self.burst[1].inputs[6].default_value, self.burst[1].inputs[7].default_value = (*back, 1), (*rays, 1)
+        for n, v in zip(self.burst[2], where):
+            n.inputs[1].default_value = v
+        self.burst[3].inputs[2].default_value = drawing * 3.7
+        self.body[1].inputs[6].default_value, self.body[1].inputs[7].default_value = (*dark, 1), (*light, 1)
+        self.body[2].inputs[1].default_value = share
+        cam = film.scene.camera
+        self.back.matrix_basis = cam.matrix_basis.copy()
+        from mathutils import Vector
+        self.back.location = cam.matrix_basis @ Vector((0, 0, -40))
+        self.back.scale = (40,) * 3
+
+    def _sets(self, away):
+        for coll in (self.film.world.coll if self.film.world else None, self.film.b.coll):
+            if coll:
+                coll.hide_render = away
+        self.coll.hide_render = not away
 
 
 def hold_still(t, falls):

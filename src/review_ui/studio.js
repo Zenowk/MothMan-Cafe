@@ -40,6 +40,7 @@
   let pollTimer = null;
   let ompRunner = 'omp';
   let t3Team = {};
+  const refPictures = {};
   const T3_MODELS = [
     ['Claude', 'claudeAgent', ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5']],
     ['Codex (ChatGPT)', 'codex', ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']],
@@ -51,6 +52,8 @@
     research_radar: ['claudeAgent/claude-sonnet-5-6', 'antigravity/gemini-4-carbon'],
     script: ['claudeAgent/claude-opus-5-6', 'codex/gpt-6.3-astra'],
     prose_doctor: ['claudeAgent/claude-opus-5-6', 'codex/gpt-6.3-astra'],
+    concept_art: ['codex/gpt-6.3-astra'],
+    sculptor: ['claudeAgent/claude-opus-5-6', 'codex/gpt-6.3-astra'],
     model_rig: ['claudeAgent/claude-opus-5-6', 'codex/gpt-6.3-astra'],
     animation_qa: ['claudeAgent/claude-opus-5-6', 'codex/gpt-6.3-astra'],
     render_critic: ['antigravity/gemini-4-neon', 'codex/gpt-6.3-astra'],
@@ -110,6 +113,8 @@
     idea_seed: '',
     world_note: '',
     creature_note: '',
+    impact_frames: 'off',
+    references: [],
   };
   // What the creator writes for one video. Each box saves itself and goes to the writer and the director.
   const NOTE_BOXES = [
@@ -378,10 +383,29 @@
         <div class="studio-card" style="gap:12px;padding:10px 12px">
           <div class="studio-card-head">
             <span class="studio-mono"><strong>Notes for the next video (all optional)</strong></span>
-            ${NOTE_BOXES.some(([key]) => ompPresets[key]) ? '<button class="btn ghost" id="st-notes-clear" type="button" style="padding:2px 8px;font-size:.74rem">Clear all</button>' : '<span class="studio-mono">Saved as you leave each box</span>'}
+            ${NOTE_BOXES.some(([key]) => ompPresets[key]) || (ompPresets.references || []).length ? '<button class="btn ghost" id="st-notes-clear" type="button" style="padding:2px 8px;font-size:.74rem">Clear all</button>' : '<span class="studio-mono">Saved as you leave each box</span>'}
           </div>
           ${NOTE_BOXES.map(([key, id, label, hint]) => `<label style="display:grid;gap:4px;font-size:.84rem"><strong>${label}</strong>
             <textarea id="${id}" class="studio-prompt" style="min-height:64px" maxlength="1200" placeholder="${esc(hint)}">${esc(ompPresets[key] || '')}</textarea></label>`).join('')}
+          <div style="display:grid;gap:6px;font-size:.84rem" id="st-ref-drop">
+            <strong>Visual references</strong>
+            <span class="studio-mono">Pictures of characters, worlds or a style you like. Drop them here, paste them, or choose files. Astra draws from them and the models are checked against them.</span>
+            <div style="display:flex;flex-wrap:wrap;gap:10px">
+              ${(ompPresets.references || []).map((r, i) => `<div style="display:grid;gap:4px;width:150px">
+                <img data-ref-img="${esc(r.file)}" alt="${esc(r.note || r.kind + ' reference')}" style="width:150px;height:110px;object-fit:cover;border-radius:10px;background:#0002">
+                <select data-ref-kind="${i}" aria-label="What this picture shows">${[['character', 'Character'], ['world', 'World'], ['style', 'Style']].map(([k, n]) => `<option value="${k}"${r.kind === k ? ' selected' : ''}>${n}</option>`).join('')}</select>
+                <input data-ref-note="${i}" maxlength="200" value="${esc(r.note || '')}" placeholder="What to copy from it" aria-label="What to copy from this picture">
+                <button class="btn ghost" data-ref-drop="${i}" type="button" style="padding:2px 8px;font-size:.74rem">Remove</button></div>`).join('')}
+              <label class="btn ghost" style="width:150px;height:110px;display:grid;place-items:center;border-style:dashed">Add pictures<input id="st-ref-file" type="file" accept="image/png,image/jpeg,image/webp" multiple style="position:absolute;opacity:0;width:1px;height:1px"></label>
+            </div>
+          </div>
+          <div style="display:grid;gap:6px;font-size:.84rem">
+            <strong>Impact frames in fights</strong>
+            <div class="preset-strip" role="group" aria-label="Impact frames in fights">
+              ${[['off', 'Off'], ['big', 'Biggest hits'], ['all', 'Every hit']].map(([k, n]) => `<button type="button" class="btn ${(ompPresets.impact_frames || 'off') === k ? 'primary' : 'ghost'}" data-impact="${k}" aria-pressed="${(ompPresets.impact_frames || 'off') === k}">${n}</button>`).join('')}
+            </div>
+            <span class="studio-mono">The picture stops for a third of a second on bold black, white and colour drawings, like an anime punch.</span>
+          </div>
         </div>
         <details class="st-drawer" id="st-presets-drawer"${presetsDrawerOpen ? ' open' : ''}>
           <summary>Automation Presets <span class="studio-mono" id="st-presets-summary" style="margin-left:8px;opacity:.8">${esc(presetSummary(ompPresets))}</span></summary>
@@ -492,7 +516,7 @@
           </form>
         </details>
         <div class="pipeline-flow" aria-label="Automated flow">
-          ${[['Premise', '10 min, 7 rungs'], ['Script', '25 min, 2 cold readers'], ['Voices', '10 min, timed to takes'], ['Every shot', '40 min, measured proof'], ['Ten seconds', '20 min, critic with sound'], ['Render', '45 min'], ['Package', autoChainOn ? 'Approve starts the next' : 'You approve']].map(([a, b], i) => `<div class="pf-step"><strong>${i + 1}. ${a}</strong><span>${b}</span></div>`).join('')}
+          ${[['Premise', '10 min, 7 rungs'], ['Script', '25 min, 2 cold readers'], ['Drawings', '15 min, by Astra'], ['Models', '45 min, matched to drawings'], ['Voices', '10 min, timed to takes'], ['Every shot', '40 min, measured proof'], ['Ten seconds', '20 min, critic with sound'], ['Render', '45 min'], ['Package', autoChainOn ? 'Approve starts the next' : 'You approve']].map(([a, b], i) => `<div class="pf-step"><strong>${i + 1}. ${a}</strong><span>${b}</span></div>`).join('')}
         </div>
       </section>
 
@@ -656,7 +680,7 @@
     const word = { done: 'done', working: 'working', ready: 'next', stuck: 'stuck', finished: 'done', later: '' };
     return `
       <div class="studio-section">
-        <h3><span>Videos in production</span><span class="studio-mono">Seven stages. Each has a time budget and a test it must pass.</span></h3>
+        <h3><span>Videos in production</span><span class="studio-mono">Nine stages. Each has a time budget and a test it must pass.</span></h3>
         <div class="studio-list">
           ${pipelineRuns.map(run => `<div class="studio-card" style="gap:10px">
             <div class="studio-card-head">
@@ -1004,7 +1028,50 @@
     });
     on('#st-notes-clear', 'onclick', async () => {
       NOTE_BOXES.forEach(([key]) => { ompPresets[key] = ''; });
+      ompPresets.references = [];
       await saveNotes('Notes cleared');
+      paint(container);
+    });
+    // A phone photo is far bigger than an artist needs, so it is shrunk here before it is saved.
+    const shrink = async file => {
+      const pic = await createImageBitmap(file), k = Math.min(1, 1400 / Math.max(pic.width, pic.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k);
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(pic, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', .88);
+    };
+    const addPictures = async files => {
+      const pics = [...files].filter(f => f.type.startsWith('image/'));
+      if (!pics.length) return;
+      try {
+        for (const f of pics) {
+          const res = await call('reference_add', { data: await shrink(f) });
+          ompPresets.references = res.presets.references;
+          state = res.state;
+        }
+        toast(pics.length === 1 ? 'Picture added' : `${pics.length} pictures added`);
+      } catch (ex) { err(ex); }
+      paint(container);
+    };
+    on('#st-ref-file', 'onchange', e => addPictures(e.target.files));
+    const dropZone = q('#st-ref-drop');
+    if (dropZone) {
+      dropZone.ondragover = e => e.preventDefault();
+      dropZone.ondrop = e => { e.preventDefault(); addPictures(e.dataTransfer.files); };
+      const card = dropZone.parentElement;
+      card.onpaste = e => { if (e.clipboardData?.files?.length) { e.preventDefault(); addPictures(e.clipboardData.files); } };
+    }
+    container.querySelectorAll('[data-ref-img]').forEach(async img => {
+      try { img.src = refPictures[img.dataset.refImg] ||= (await call('reference_view', { file: img.dataset.refImg })).data; } catch { img.alt = 'This picture is missing'; }
+    });
+    container.querySelectorAll('[data-ref-kind]').forEach(s => s.onchange = () => { ompPresets.references[s.dataset.refKind].kind = s.value; saveNotes('Reference saved'); });
+    container.querySelectorAll('[data-ref-note]').forEach(s => s.onchange = () => { ompPresets.references[s.dataset.refNote].note = s.value.trim(); saveNotes('Reference saved'); });
+    container.querySelectorAll('[data-ref-drop]').forEach(b => b.onclick = async () => { ompPresets.references.splice(+b.dataset.refDrop, 1); await saveNotes('Picture removed'); paint(container); });
+    container.querySelectorAll('[data-impact]').forEach(b => b.onclick = async () => {
+      ompPresets.impact_frames = b.dataset.impact;
+      await saveNotes({ off: 'Impact frames off', big: 'Impact frames on the biggest hits', all: 'Impact frames on every hit' }[b.dataset.impact]);
       paint(container);
     });
     const collectPresetsFromForm = form => {

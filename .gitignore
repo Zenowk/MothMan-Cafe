@@ -8,6 +8,7 @@
 !/studio.cmd
 !/studio.sh
 !/Open-Review-App.cmd
+!/Run-Improvement-Loop.cmd
 !/docs/
 !/docs/index.html
 !/docs/privacy.html
@@ -154,6 +155,8 @@
 !/tests/test_thumbnail.py
 !/tests/test_impact.py
 !/tests/test_scene_gate.py
+!/tests/test_designs.py
+!/tests/test_loop.py
 !/tests/test_slapstick.py
 !/tests/test_creatures.py
 !/tests/test_world_gen.py
@@ -177,6 +180,9 @@
 !/src/story_sound.py
 !/src/stage.py
 !/src/worlds.py
+!/src/designs.py
+!/src/loop.py
+!/src/sculpt.py
 !/src/slapstick.py
 !/src/creatures.py
 !/src/light_kit.py

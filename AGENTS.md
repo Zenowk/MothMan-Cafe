@@ -11,7 +11,7 @@ studio.cmd src/pipeline.py next SLUG
 studio.cmd src/pipeline.py done SLUG
 ```
 
-- `next` prints one brief. Do that stage, then `done` tests it and moves on or names the fix. Seven stages: premise, script, voice, film, scene, render, package.
+- `next` prints one brief. Do that stage, then `done` tests it and moves on or names the fix. Nine stages: premise, script, concept, model, voice, film, scene, render, package.
 - The brief is complete. Load a skill only when the brief or the creator asks for it.
 - Work straight through to `review/<title>/` unless the creator asks to approve steps. Fix your own flaws without asking. When a run is out of tries, run `stuck` and say why in one sentence.
 - The maker of a script, scene or cut does not judge it. Use a fresh reader or critic.
@@ -46,6 +46,7 @@ studio.cmd src/pipeline.py done SLUG
 
 | Request | Use |
 | --- | --- |
+| Make the pipeline itself better | `studio.cmd src/loop.py status`, then `run`. Tasks are in `work/loop/roadmap.md` |
 | A fix at a marked moment | `targeted-retake` |
 | Channel numbers, upload text | `channel-growth` |
 | Study a reference video | `studio.cmd src/reference_study.py URL` and `media-researcher` |

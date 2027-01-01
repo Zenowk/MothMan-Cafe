@@ -1,24 +1,23 @@
-"""Monsters, villains and sidekicks for story films, built from a few words in the story file.
+"""Everyone in a story who is not in the main cast: aliens, game characters, monsters, villains and sidekicks.
 
-    "creatures": {"Grub": {"body": "brute", "size": 2.6, "at": [1.6, 1, -30], "color": [.2, .6, .25], "mouth": "fangs", "parts": ["horns"], "hold": "club"}}
+    "creatures": {"Zib": {"design": "ticket-alien", "at": [1.6, 1, -30]}}
 
-    body    humanoid (blocky villain or hero), brute (ogre, golem, robot), beast (wolf, dragon, dinosaur), serpent, floater (ghost, giant eye),
-            crawler (spider, crab) or blob (slime)
-    at      [x, y, yaw], like a person in `cast`          size    height in metres, 0.5 to 6. People are 1.8
-    color   main colour      belly   second colour        accent  horns, claws, cape and trim      glow   true for eyes that shine
-    eyes    1 to 8           mouth   plain, fangs, tusks or beak
-    parts   any of horns, antlers, spikes, wings, tail, crown, cape, helmet, hair, ears, antennae, armor
-    hold    club, sword, axe, hammer or staff (humanoid and brute)
+    design  a model made for this story with `studio.cmd src/designs.py`. `designs.py help` explains how to make one. Every creature needs one
+    at      [x, y, yaw], like a person in `cast`          size    height in metres, 0.5 to 6. People are 1.8. Left out, the design decides
     voice   a name from the cast voices, or NPC_Male, NPC_Female      pitch   semitones, -8 (huge) to 8 (tiny). Left out, size decides
     hidden  true keeps it off stage until a line says "appear"
 
 A creature is directed like a person: who, do, face, react, move, hit, pop, bar, aura, grow, vanish, appear and snatch all work on it.
 Bodies without arms lunge instead of punching.
+
+A design stands on one of these bodies: person (the main cast's own rig, hands and walk), brute, beast (four legs), serpent,
+floater, crawler (eight legs) or blob.
 """
 from bisect import bisect_right
 from math import cos, pi, radians, sin, tau
 
 BODIES = {
+    'person': dict(head=.88, fore=.0, girth=.31, stride=1.05, frame=1.),
     # head height and reach as a share of 1.8 m, half width on the floor, metres per two steps, all at person size
     'humanoid': dict(head=.83, fore=.0, girth=.31, stride=1.05, frame=1.),
     'brute': dict(head=.755, fore=.30, girth=.62, stride=.85, frame=1.15),
@@ -39,6 +38,20 @@ LOOKS = {
 }
 
 
+def full(c):
+    """A creature with everything its design says, so nobody has to open two files."""
+    if not isinstance(c, dict) or not c.get('design'):
+        return c
+    import designs
+    try:
+        d = designs.load(c['design'])
+    except ValueError:
+        return c
+    look = d.get('body') or {}
+    tone = {key: look[part]['color'] for key, part in (('color', 'head'), ('color', 'torso'), ('belly', 'belly'), ('accent', 'trim')) if (look.get(part) or {}).get('color')}
+    return {**{k: d[k] for k in ('size', 'voice', 'pitch') if k in d}, **tone, 'body': d.get('base', 'person'), **(d.get('face') or {}), **c}
+
+
 def check(story, rooms):
     """Name every creature the kit cannot build."""
     bad, cast = [], story.get('cast') or {}
@@ -53,6 +66,14 @@ def check(story, rooms):
         if not isinstance(c, dict):
             want(False, 'use {"body": ..., "size": ..., "at": [x, y, yaw]}')
             continue
+        if c.get('design'):
+            import designs
+            try:
+                designs.load(c['design'])
+            except ValueError as error:
+                want(False, str(error))
+                continue
+            c = full(c)
         want(name not in cast, 'the same name is already in the cast')
         want(c.get('body') in BODIES, f'body is {", ".join(BODIES)}')
         size = c.get('size', 1.8)
@@ -89,6 +110,7 @@ def shifted(wave, semitones):
 def voice_of(story, name):
     """(voice name, semitones) for a creature, or None for a person."""
     c = (story.get('creatures') or {}).get(name)
+    c = full(c)
     return None if c is None else (c.get('voice') or 'NPC_Male', pitch(c))
 
 
@@ -97,32 +119,17 @@ def _shade(rgb, k):
 
 
 # ------------------------------------------------------------ inside Blender
-class Body:
-    """The parts and their joints. It stands in for the cast's rig, so the film treats both the same way."""
+class Face:
+    """Small parts, and a face made of them that can look, blink, frown and talk."""
 
-    def __init__(self, name, spec, scene):
-        import bpy
-        from stage import Builder, weld
-        self.spec, self.kind = spec, spec['body']
-        self.coll = bpy.data.collections.new('Creature ' + name)
-        scene.collection.children.link(self.coll)
-        self.b = Builder.__new__(Builder)
-        self.b.coll = self.coll
-        deep = lambda rgb: tuple(c ** 1.6 for c in rgb)      # film lights lift every colour, so start deeper and stay vivid
-        self.skin = deep(spec.get('color') or (.18, .55, .24))
+    def prepare(self, spec, rgb, trim=None):
+        self.spec = spec
+        deep = lambda c: tuple(v ** 1.6 for v in c)      # film lights lift every colour, so start deeper and stay vivid
+        self.skin = deep(rgb)
         self.belly = deep(spec['belly']) if spec.get('belly') else _shade(self.skin, 1.5)
-        self.accent = deep(spec.get('accent') or (.93, .86, .70))
+        self.accent = deep(trim or spec.get('accent') or (.93, .86, .70))
         self.dark = _shade(self.skin, .55)
-        self.parts = set(spec.get('parts') or [])
-        self.height, self.stride, self.shoes = 1.8, BODIES[self.kind]['stride'], {'.L': [], '.R': []}
-        self.arm = self.joint('root')
-        self.body = self.joint('body', self.arm)
-        self.arms, self.legs, self.sway, self.wings, self.segments = [], [], [], [], []
-        self.brows, self.lids, self.pupils, self.mouth, self.loose = [], [], [], None, []
-        self.grip = None
-        getattr(self, '_' + self.kind)()
-        self._extras()
-        weld([ob for ob in self.coll.objects if ob.type == 'MESH' and ob not in self.loose])
+        self.brows, self.lids, self.pupils, self.mouth, self.loose, self.jaws, self.caps = [], [], [], None, [], [], []
 
     # ---- building blocks
     def joint(self, name, parent=None, at=(0, 0, 0)):
@@ -170,24 +177,47 @@ class Body:
         """Eyes, brows and a mouth on a front at y = `front`. `wide` is the width the face may use."""
         n, tall = int(self.spec.get('eyes', 2)), tall or wide
         r = wide * (.23 if n == 1 else .17 if n == 2 else .145 if n < 5 else .085)
-        rows = {1: [(0, .18)], 2: [(-.24, .14), (.24, .14)], 3: [(-.26, .08), (.26, .08), (0, .36)], 4: [(-.17, .06), (.17, .06), (-.38, .22), (.38, .22)]}.get(n)
+        self.round = -front if round_ and z == 0. else 0.      # a mouth follows the curve of a round head
+        rows = {1: [(0, .18)], 2: [(-.24, .14), (.24, .14)], 3: [(-.335, .10), (.335, .10), (0, .10)] if self.spec.get('row') else [(-.26, .08), (.26, .08), (0, .36)], 4: [(-.17, .06), (.17, .06), (-.38, .22), (.38, .22)]}.get(n)
         if rows is None:
             rows = [((i - (n // 2 - 1) / 2) * .8 / (n // 2), .06) for i in range(n // 2)] + [((i - (n - n // 2 - 1) / 2) * .76 / (n - n // 2), .36) for i in range(n - n // 2)]
         glow = bool(self.spec.get('glow'))
         for i, (u, w) in enumerate(rows):
             x, up = u * wide, z + w * tall
-            back = .38 * abs(u) ** 2 * wide * 2 if round_ else 0.
+            back = (self.round - max(0., self.round ** 2 - x * x) ** .5) if self.round else .38 * abs(u) ** 2 * wide * 2 if round_ else 0.
             lid = self.joint('eye', parent, (x, front + back, up))
-            self.ball((0, 0, 0), (r, r * .45, r * 1.12), (1., .80, .16) if glow else (.96, .95, .92), lid, 2.2 if glow else 0.)
-            pupil = self.ball((0, -r * .36, 0), (r * .52, r * .2, r * .62), (.25, .02, .01) if glow else (.012, .012, .016), lid)
-            self.loose.append(pupil)
+            look, deep = self.spec.get('eye') or {}, lambda key, rgb: tuple(c ** 2.1 for c in look.get(key) or rgb)
+            shape, side = look.get('shape', 'round'), (u > 0) - (u < 0)
+            w, h = {'round': (1., 1.12), 'almond': (1.45, 1.05), 'tall': (.85, 1.5), 'narrow': (1.25, .62)}[shape]
+            k = float(look.get('size', 1.))
+            lid.rotation_euler.y = radians({'almond': -24, 'narrow': 12}.get(shape, 0) * side)
+            white = deep('white', (1., .80, .16) if glow else (.97, .96, .94))
+            self.ball((0, 0, 0), (r * w * k, r * .40 * k, r * h * k), white, lid, 2.2 if glow else 0., 26)
+            self.ball((0, r * .05, 0), (r * w * k * 1.10, r * .36 * k, r * h * k * 1.10), (.012, .012, .016), lid, 0., 26)      # an inked outline
+            pupil = self.joint('pupil', lid, (0, -r * .36 * k, 0))
+            pupil.rotation_euler.y = -lid.rotation_euler.y
+            dot = look.get('pupil', 'round')
+            if look.get('iris') and dot != 'none':
+                self.ball((0, 0, 0), (r * .66 * k, r * .14, r * .74 * k), deep('iris', (.2, .5, .9)), pupil, .25, 22)
+            if dot != 'none':
+                wide_, tall_ = {'round': (.42, .50), 'slit': (.15, .68), 'big': (.74, .86)}[dot]
+                self.ball((0, -r * .07, 0), (r * wide_ * k, r * .13, r * tall_ * k), (.25, .02, .01) if glow else (.012, .012, .016), pupil, 0., 22)
+            if not glow:
+                self.ball((-r * .24 * k, -r * .18, r * .30 * k), (r * .15 * k, r * .06, r * .18 * k), (1., 1., 1.), pupil, 1.2, 12)
             self.pupils.append(pupil)
             self.lids.append(lid)
-            if i < 2 and n > 1:      # one giant eye says it all with its lid
+            if look.get('lid') is not None:      # a heavy upper lid, the quickest way to bored, smug or tired
+                cap = self.joint('eye lid', lid)
+                dome = self.ball((0, 0, 0), (r * w * k * 1.13, r * .66 * k, r * h * k * 1.13), self.skin, cap, 0., 26, .02)
+                dome.name = 'Lid'
+                self.ball((0, 0, -r * .03), (r * w * k * 1.17, r * .71 * k, r * .065), (.012, .012, .016), cap, 0., 26)      # the lash line follows the eye
+                self.caps.append((cap, r * h * k, float(look['lid'])))
+            if i < (3 if n == 3 else 2) and n > 1 and not (n == 3 and i == 2):      # one giant eye says it all with its lid
                 brow = self.joint('brow', parent, (x, front + back - r * .42, up + r * (1.28 if n > 1 else .98)))
-                self.box((-r * 1.1, -r * .22, -r * .17), (r * 1.1, r * .22, r * .17), self.dark, brow, .01)
+                b_ = float(self.spec.get('brow_size', 1.))
+                self.box((-r * 1.1 * b_, -r * .22, -r * .17 * b_), (r * 1.1 * b_, r * .22, r * .17 * b_), tuple(c ** 2.1 for c in self.spec['brow']) if self.spec.get('brow') else self.dark, brow, .01)
                 self.brows.append((brow, -1 if u > 0 else 1 if u < 0 else 0, up + r * (1.28 if n > 1 else .98), r))
-        self._mouth(parent, wide * (.62 if n != 1 else .5), z - .26 * tall, front - .012 - lip)
+        self._mouth(parent, wide * (.54 if n != 1 else .46), z - (.20 if self.round else .26) * tall, front - .012 - lip)
 
     def _mouth(self, parent, wide, z, front):
         """One small mesh that is redrawn on every frame, so it can smile, sneer, gape and talk."""
@@ -210,11 +240,17 @@ class Body:
         self.fang = [(i, s) for i, s in teeth]
         base = 2 * (n + 1)
         faces += [(base + 3 * k, base + 3 * k + 1, base + 3 * k + 2) for k in range(len(self.fang))]
-        me.from_pydata([(0, 0, 0)] * (base + 3 * len(self.fang)), [], faces)
+        self.grin = not self.fang      # a row of teeth, and a tongue
+        more = base + 3 * len(self.fang)
+        for k in range(1 + self.grin):
+            at = more + k * 2 * (n + 1)
+            faces += [(at + i, at + i + 1, at + n + 2 + i, at + n + 1 + i) for i in range(n)]
+        me.from_pydata([(0, 0, 0)] * (more + (1 + self.grin) * 2 * (n + 1)), [], faces)
         me.materials.append(material('Mouth inside', (.045, .006, .012), .6))
         me.materials.append(material('Teeth', (.97, .95, .88), .35))
+        me.materials.append(material('Tongue', (.72, .12, .16), .45))
         for p in me.polygons:
-            p.material_index = int(p.index >= n)
+            p.material_index = 0 if p.index < n else 1 if p.index < n + len(self.fang) or self.grin and p.index >= 2 * n + len(self.fang) else 2
         self.mouth = self.b.add('Mouth', me, (0, front, z), parent)
         self.loose.append(self.mouth)
         self.wide = wide
@@ -237,8 +273,58 @@ class Body:
             edge = top if s > 0 else low
             z0, z1 = edge(us[i]), edge(us[i + 1])
             out += [(a, -.006, z0), (b, -.006, z1), ((a + b) / 2, -.012, (z0 + z1) / 2 - s * w * (.24 if s > 0 else .15))]
+        room = [max(0., top(u) - low(u)) for u in us]
+        show = min(1., max(0., gape * 3.2 - .25))
+        out += [(u * w / 2 * .8, -.003, low(u * .8) + .004) for u in us] + [(u * w / 2 * .8, -.003, low(u * .8) + .42 * show * r * (1 - u * u)) for u, r in zip(us, room)]
+        if self.grin:
+            out += [(u * w / 2 * .94, -.005, top(u * .94)) for u in us] + [(u * w / 2 * .94, -.005, top(u * .94) - show * min(.15 * w, .40 * r)) for u, r in zip(us, room)]
+        if self.round:
+            out = [(x, y + self.round - max(0., self.round ** 2 - x * x) ** .5, z) for x, y, z in out]
         self.mouth.data.vertices.foreach_set('co', [v for p in out for v in p])
         self.mouth.data.update()
+
+    def emote(self, t, offset, was, face, q, level):
+        """Eyes, brows and mouth on their way from one look to the next."""
+        tilt, lift, wide, pupil, curve, gape = (p + (r - p) * q for p, r in zip(LOOKS[was], LOOKS[face]))
+        shut = max(0., 1 - abs((t + offset) % 3.4 - .12) / .07)
+        for lid, one in zip(self.lids, self.pupils):
+            lid.scale = 1, 1, max(.08, wide * (1 - .92 * shut))
+            one.scale = pupil, 1, pupil / max(.3, wide)
+        for cap, high, cover in self.caps:
+            cap.location.z = high * (1 - 2 * min(.9, max(0., cover + .5 * (1 - wide))))
+        for brow, side, z, r in self.brows:
+            brow.rotation_euler.y = radians(tilt * side)
+            brow.location.z = z + r * (lift + .55 * (wide - 1) - .5 * max(0., 1 - wide))
+        talk = min(1., max(gape, level * .85) + .15 * gape * level)
+        curve *= 1 - .45 * level
+        self.speak(curve, talk)
+        return round(curve, 3), round(talk, 3)
+
+
+class Body(Face):
+    """The parts and their joints. It stands in for the cast's rig, so the film treats both the same way."""
+
+    def __init__(self, name, spec, scene, design=None):
+        import bpy
+        from stage import Builder, weld
+        self.spec, self.kind = spec, spec['body']
+        self.coll = bpy.data.collections.new('Creature ' + name)
+        scene.collection.children.link(self.coll)
+        self.b = Builder.__new__(Builder)
+        self.b.coll = self.coll
+        self.prepare(spec, spec.get('color') or (.18, .55, .24))
+        self.parts = set(spec.get('parts') or [])
+        self.height, self.stride, self.shoes = 1.8, BODIES[self.kind]['stride'], {'.L': [], '.R': []}
+        self.arm = self.joint('root')
+        self.body = self.joint('body', self.arm)
+        self.arms, self.legs, self.sway, self.wings, self.segments = [], [], [], [], []
+        self.grip = None
+        getattr(self, '_' + self.kind)()
+        self._extras()
+        if design:
+            import sculpt
+            sculpt.cover(self, design)
+        weld([ob for ob in self.coll.objects if ob.type == 'MESH' and ob not in self.loose])
 
     # ---- bodies, all 1.8 tall and facing -Y
     def _limb(self, x, z, thick, upper, fore, parent, hand=None):
@@ -317,6 +403,8 @@ class Body:
         # The mouth belongs on the end of the snout.
         if self.mouth:
             self.mouth.location.y, self.mouth.location.z, self.wide = -.632, .065, .34
+        for jaw in self.jaws:
+            jaw.location.y, jaw.location.z, jaw.scale = -.60, .08, (1.3, 1.3, 1.3)
         self.top, self.headwide, self.headback = .48, .27, .2
         if 'tail' not in self.parts:
             self._tail((0, .70, 1.0), 4, .14)
@@ -502,9 +590,14 @@ def make(name, spec, scene):
     import slapstick
     from stage import POSES, SNATCH, Player, smooth, spring
 
+    import designs
+    design, spec = designs.load(spec['design']) if spec.get('design') else None, full(spec)
+    if spec.get('body') == 'person':
+        return _person(name, spec, design)
+
     class Creature(Player):
         def __init__(self):
-            self.name, self.actor, self.spec = name, Body(name, spec, scene), spec
+            self.name, self.actor, self.spec = name, Body(name, spec, scene, design), spec
             kind, self.base = BODIES[spec['body']], float(spec.get('size', 1.8)) / 1.8
             x, y, yaw = (*spec['at'], 0)[:3]
             self.events, self.walks, self.voice = [(-9., {}, 'neutral', None)], [(-9., -8., (x, y), (x, y), yaw, yaw, [(0., x, y, yaw)])], []
@@ -615,18 +708,38 @@ def make(name, spec, scene):
                 wing.rotation_euler.y = radians(-side * (22 * sin(t * (15 if airborne else 2.6)) + 6))
             a.head.rotation_euler = (Matrix.Rotation(radians(turn), 3, 'Z') @ Matrix.Rotation(radians(-nod + 2 * level), 3, 'X') @ Matrix.Rotation(radians(value('tilt') + shake), 3, 'Y')).to_euler()
             # ---- face
-            f0, f1, q = LOOKS[was_face], LOOKS[face], smooth((t - at) / .14)
-            tilt, lift, wide_, pupil, curve, gape = (p + (r - p) * q for p, r in zip(f0, f1))
-            shut = max(0., 1 - abs((t + self.offset) % 3.4 - .12) / .07)
-            for lid, one in zip(a.lids, a.pupils):
-                lid.scale = 1, 1, max(.08, wide_ * (1 - .92 * shut))
-                one.scale = pupil, 1, pupil / max(.3, wide_)
-            for brow, side, z, r in a.brows:
-                brow.rotation_euler.y = radians(tilt * side)
-                brow.location.z = z + r * (lift + .55 * (wide_ - 1) - .5 * max(0., 1 - wide_))
-            talk = min(1., max(gape, level * .85) + .15 * gape * level)
-            a.speak(curve * (1 - .45 * level), talk)
+            drawn = a.emote(t, self.offset, was_face, face, smooth((t - at) / .14), level)
             self.facing = yaw + turn
-            self.drawn = face, round(level, 3), round(curve, 3), round(talk, 3)
+            self.drawn = face, round(level, 3), *drawn
 
     return Creature()
+
+
+def _person(name, spec, design):
+    """Someone new on the cast's own rig, so they walk, act, fall and talk as well as the lead does."""
+    from mathutils import Vector
+    import sculpt
+    from stage import Player, smooth
+
+    class Person(Player):
+        def __init__(self):
+            self.name, self.actor, self.spec = name, sculpt.figure(name, design), spec
+            self.start(spec['at'], float(spec.get('size', 1.8)) / 1.8)
+            self.head_high = BODIES['person']['head']
+            self.girth, self.wide = max(.31, float(design.get('girth', .31))), max(.74, 2.4 * float(design.get('girth', .31)))
+            self.sight, self.close = 1.58 * self.base, max(.55, self.base)
+            if spec.get('hidden'):
+                self.leave(-9.)
+
+        def pose(self, t, heads):
+            super().pose(t, heads)
+            a, i = self.actor, max(0, bisect_right([e[0] for e in self.events], t) - 1)
+            if a.mask:
+                at, face = self.events[i][0], self.events[i][2]
+                down = any(x <= t < x + 1 for x, _ in self.snatches)
+                self.drawn = *self.drawn[:3], *a.mask.emote(t, self.offset, self.events[i - 1][2] if i else face, 'terrified' if down else face, smooth((t - at) / .14), self.level(t))
+            move = smooth(abs(self.place(t)[3]) * 4)
+            for root, much, late, home in a.sway:
+                root.rotation_euler = radians(much * (.25 * sin(t * 1.9 + late) + 1.1 * move + .25 * move * sin(t * 9 + late))), 0, radians(.45 * much * sin(t * 1.5 + late))
+
+    return Person()

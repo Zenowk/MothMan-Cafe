@@ -161,6 +161,14 @@ def validate(story):
     for name, what in (story.get('wear') or {}).items():
         if name not in people or not set(_list(what)) <= set(WEAR):
             bad.append(f'wear {name}: use {", ".join(WEAR)}')
+    import designs
+    for name in designs.crowd(story)['designs']:
+        try:
+            bad += [f'crowd design {name}: {b}' for b in designs.check(designs.load(name))]
+        except ValueError as error:
+            bad.append(f'crowd: {error}')
+    if (story.get('impact_frames') or 'off') not in ('off', 'big', 'all'):
+        bad.append('impact_frames is off, big or all')
     gone = {n for n, c in (story.get('creatures') or {}).items() if isinstance(c, dict) and c.get('hidden')}
     if (story.get('place') or {}).get('behind', 'dark') not in ('dark', 'eyes', 'stairs'):
         bad.append('place.behind is dark, eyes or stairs')
@@ -682,10 +690,15 @@ class Player:
     def __init__(self, name, mark, height=1.):
         from productions.wall_cast import Actor
         self.name, self.actor = name, Actor(name)
+        self.start(mark)
+
+    def start(self, mark, base=1.):
+        """Standing at a mark with nothing to do yet."""
+        self.base = base
         x, y, yaw = (*mark, 0)[:3]
         self.events, self.walks, self.voice = [(-9., {}, 'neutral', None)], [(-9., -8., (x, y), (x, y), yaw, yaw, [(0., x, y, yaw)])], []
-        self.offset = sum(map(ord, name)) * .37
-        self.sizes, self.scale, self.gone = [(-9., 1.)], self.actor.arm.scale.copy(), []
+        self.offset = sum(map(ord, self.name)) * .37
+        self.sizes, self.scale, self.gone = [(-9., base)], self.actor.arm.scale.copy(), []
         self.stress, self.snatches, self.tucks, self.falls, self.dashes = [], [], [], [], []
 
     def here(self, t):
@@ -977,11 +990,13 @@ class Film:
         self.players = {n: Player(n, mark) for n, mark in data['cast'].items()}
         self.beasts = {n: creatures.make(n, c, scene) for n, c in (data.get('creatures') or {}).items()}
         self.players.update(self.beasts)
+        self._crowd(data['place'])
         self.worn = {n: [(-9., tuple(_list((data.get('wear') or {}).get(n))))] for n in self.players}
         for start, _, line in self.rows:
             for n, what in (line.get('wear') or {}).items():
                 self.worn[n].append((start, tuple(_list(what))))
         self.fx, self.flying, self.high = slapstick.Effects(self), {}, 2.
+        self.blows, self.ink = slapstick.impacts(data, self.rows), None
         self.costume = {n: {k: wear(self.b, self.players[n].actor, k) for k in {k for _, ks in w for k in ks}} for n, w in self.worn.items()}
         self.skins = {}
         self._extras(data.get('extras') or [])
@@ -1045,6 +1060,55 @@ class Film:
             self.world = World(self.scene, seed=seed, place=place['kind'], time=time, light=True, surface=(0, 0, 0, 0), keep=tuple(place.get('keep', (-3, -4, 3, 6))))
             # The sun already lights the face. Full film lights on top bleach skin to cream.
             self.rig.gain = {'day': .5, 'golden': .6, 'dawn': .7}.get(time, 1.)
+
+    def _crowd(self, place):
+        """Background people made from designs, so a space port is full of its own travellers."""
+        import random
+        import designs
+        import sculpt
+        want = designs.crowd({'place': place})
+        if not want['designs']:
+            return
+        pick, made = random.Random(int(place.get('seed', 1))), []
+        spots = getattr(self.world, 'seats', None)
+        cheering = bool(spots)
+        for i, name in enumerate(want['designs']):
+            p = creatures.make(f'Crowd {i}', {'design': name, 'at': [0, 0, 0]}, self.scene)
+            p.events = [(-9., POSES['cheer' if cheering else 'idle'], 'happy' if cheering else 'neutral', None)]
+            p.pose(1. + i, {})
+            made.append((sculpt.statue(p.actor), p.size(0)))
+        if want['at']:
+            spots = [(*q, 0)[:3] for q in want['at']]
+            spots = [(x, y, 0., yaw) for x, y, yaw in spots]
+        elif spots:
+            spots = [(x, y, z, 0.) for x, y, z in sorted(spots, key=lambda q: abs(q[0]) + .4 * q[1])[:90]]
+        else:
+            # Behind the action, wherever the ground is clear.
+            from mathutils import Vector
+            bpy.context.view_layer.update()
+            graph, spots = bpy.context.evaluated_depsgraph_get(), []
+            for _ in range(160):
+                x, y = pick.uniform(-7, 7), pick.uniform(4.5, 13)
+                clear = all(self.scene.ray_cast(graph, Vector((x + dx, y + dy, 3.5)), Vector((0, 0, -1)))[1].z < .16 for dx, dy in ((0, 0), (.5, 0), (-.5, 0), (0, .5), (0, -.5)))
+                if clear and all(hypot(x - q[0], y - q[1]) > 1.5 for q in spots):
+                    spots.append((x, y, 0., pick.uniform(-50, 50)))
+                if len(spots) == 14:
+                    break
+        folk = []
+        for i, (x, y, z, yaw) in enumerate(spots):
+            me, size = made[i % len(made)]
+            ob = bpy.data.objects.new('Crowd', me)
+            self.world.coll.objects.link(ob)
+            ob.location, ob.rotation_euler.z = (x, y, z), radians(yaw)
+            ob.scale = (pick.uniform(.94, 1.05) * (.66 / size if cheering else 1.),) * 3
+            folk.append((ob, z, pick.uniform(0, 6)))
+
+        def live(t):
+            for ob, z, late in folk:
+                ob.location.z = z + (.2 * abs(sin(t * 4.6 + late)) ** 1.5 if cheering else 0.)
+                ob.rotation_euler.y = .02 * sin(t * 1.7 + late)
+        if getattr(self.world, 'live', None) is not None:
+            self.world.live.append(live)
 
     def _door(self, t):
         if not self.inside:
@@ -1221,12 +1285,13 @@ class Film:
         weld([ob for ob in self.b.coll.objects if not ob.parent and ob not in (self.b.eyes if self.inside else [])])
         weld([ob for root in (*self.props.values(), *([self.b.door] if self.inside else [])) for ob in root.children_recursive])
         for p in self.players.values():
-            if p.name in self.beasts:
+            if isinstance(p.actor, creatures.Body):
                 continue      # its joints were joined when it was built
             a = p.actor
             worn = {ob.name for obs in self.costume[p.name].values() for ob in obs}
             feet = {ob.name: side for side, obs in a.shoes.items() for ob in obs}
-            body = [ob for ob in a.arm.users_collection[0].objects if ob.name not in worn and ob.name not in feet and ob.data is not a._face.mesh]
+            loose = {ob.name for ob in getattr(a, 'loose', ())}
+            body = [ob for ob in a.arm.users_collection[0].objects if ob.name not in worn and ob.name not in feet and ob.name not in loose and ob.data is not a._face.mesh]
             weld(body)
             for side, obs in a.shoes.items():
                 lost = weld(obs)
@@ -1309,13 +1374,13 @@ class Film:
         import numpy as np
         if not hasattr(self, 'base'):
             self.base = picture_hash(self.story)
-        h = hashlib.sha1(f'{self.base} {t:.4f} {self.rig.mood} {self.scene.view_settings.exposure:.4f} {sorted(self.skins)}'.encode())
+        h = hashlib.sha1(f'{self.base} {t:.4f} {self.rig.mood} {self.scene.view_settings.exposure:.4f} {sorted(self.skins)} {self.ink and self.ink.up}'.encode())
         obs = self.scene.objects
         spots, hidden = np.empty(len(obs) * 16, np.float32), np.empty(len(obs), bool)
         obs.foreach_get('matrix_basis', spots), obs.foreach_get('hide_render', hidden)
         h.update((np.round(spots, 4) + 0.).tobytes()), h.update(hidden.tobytes())
         for p in self.players.values():
-            if p.name in self.beasts:
+            if isinstance(p.actor, creatures.Body):
                 h.update(repr(p.drawn).encode())
                 continue
             bones = p.actor.arm.pose.bones
@@ -1491,6 +1556,9 @@ class Film:
 
     def frame(self, t, extra=None):
         from mathutils import Vector
+        if self.ink:
+            self.ink.show(None, None)
+        t, drawing = slapstick.held(t, self.blows)
         shot = self.shot_at(t)
         if shot['on'] in self.players and 'facing' not in shot:
             self.lens(shot, t)      # measures the middle of the shot by posing it, so it must happen before this moment is posed
@@ -1546,6 +1614,13 @@ class Film:
         self.rig.gain = full
         if self.extra:
             self.extra(t)
+        if drawing is not None:
+            from bpy_extras.object_utils import world_to_camera_view
+            self.ink = self.ink or slapstick.Ink(self)
+            bpy.context.view_layer.update()
+            hurt = next((p for p in self.players.values() if any(abs(f.at - t) < .05 for f in p.falls)), None)
+            spot = world_to_camera_view(self.scene, cam, Vector(hurt.head(t))) if hurt else (.5, .5)
+            self.ink.show(drawing, (min(.8, max(.2, spot[0])), min(.8, max(.2, spot[1]))))
 
     # ------------------------------------------------------------- measuring
     def faces(self, t):
@@ -1590,7 +1665,7 @@ class Film:
             for n, p in self.players.items():
                 if not p.here(t) or p.fallen(t) or walking[n] == 0 and i % 6:
                     continue
-                for side in () if n in self.beasts else ('.L', '.R'):
+                for side in () if isinstance(p.actor, creatures.Body) else ('.L', '.R'):
                     low, mid = 9., Vector((0, 0, 0))
                     for ob in p.actor.shoes[side]:
                         pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
@@ -1647,7 +1722,7 @@ def picture_hash(story):
     import hashlib
     h = hashlib.sha1()
     here = Path(__file__).parent
-    files = [here / (n + '.py') for n in ('stage', 'light_kit', 'slapstick', 'creatures', 'worlds', 'world_gen', 'eevee_worker', 'productions/recurring_cast', 'productions/wall_cast')]
+    files = [here / (n + '.py') for n in ('stage', 'light_kit', 'slapstick', 'creatures', 'sculpt', 'worlds', 'world_gen', 'eevee_worker', 'productions/recurring_cast', 'productions/wall_cast')]
     if story.get('module'):
         files.append(here / (story['module'].replace('.', '/') + '.py'))
     for f in files:
@@ -1659,7 +1734,13 @@ def picture_hash(story):
                 if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef)) and ast.get_docstring(node, clean=False) is not None:
                     node.body = node.body[1:]
             h.update(ast.dump(tree).encode())
-    h.update(json.dumps({k: story.get(k) for k in ('place', 'cast', 'creatures', 'wear', 'props', 'extras', 'module')}, sort_keys=True).encode())
+    h.update(json.dumps({k: story.get(k) for k in ('place', 'cast', 'creatures', 'wear', 'props', 'extras', 'module', 'impact_frames')}, sort_keys=True).encode())
+    import designs
+    for _, name in designs.needed(story):
+        try:
+            h.update(designs.fingerprint(designs.load(name)).encode() if name else b'-')
+        except ValueError:
+            h.update(b'?')
     return h.hexdigest()
 
 

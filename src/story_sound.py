@@ -206,13 +206,16 @@ def asked(line):
 def cues(story, rows):
     """Every effect in the film as (seconds, name, pan)."""
     from math import hypot
+    import creatures
     import slapstick
     import stage
     out, mood = [], story.get('mood')
     where = {n: tuple((*m, 0)[:3]) for n, m in (story.get('cast') or {}).items()}
     where.update({n: tuple((*c['at'], 0)[:3]) for n, c in (story.get('creatures') or {}).items()})
-    heavy = {n for n, c in (story.get('creatures') or {}).items() if float(c.get('size', 1.8)) >= 2.3}
+    heavy = {n for n, c in (story.get('creatures') or {}).items() if float(creatures.full(c).get('size', 1.8)) >= 2.3}
     sizes = {p.get('name'): float(p.get('size', 1)) for p in story.get('props') or []}
+    for at in slapstick.impacts(story, rows):
+        out.append((at, 'boom', 0.))
     for start, end, line in rows:
         for name, to in (line.get('move') or {}).items():
             if name not in where:

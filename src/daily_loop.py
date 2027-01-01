@@ -146,6 +146,7 @@ PRESET_CHOICES = {
     'recurring_cast': ('auto', 'on', 'off'),
     'gpu_yield_ms': ('0', '60', '120', '200'),
     'render_fps': ('24', '30'),
+    'impact_frames': ('off', 'big', 'all'),
 }
 DEFAULT_AUTO_PRESETS = {
     'lane': 'auto',
@@ -170,6 +171,8 @@ DEFAULT_AUTO_PRESETS = {
     'idea_seed': '',
     'world_note': '',
     'creature_note': '',
+    'impact_frames': 'off',
+    'references': [],
 }
 
 
@@ -250,6 +253,8 @@ def normalize_presets(raw: dict | None) -> dict:
     out['direction_note'] = ' '.join(str(raw.get('direction_note', '') or '').split())[:240]
     for key in ('idea_seed', 'world_note', 'creature_note'):
         out[key] = '\n'.join(' '.join(ln.split()) for ln in str(raw.get(key, '') or '').splitlines()).strip()[:1200]
+    out['references'] = [{'file': r['file'], 'kind': r.get('kind') if r.get('kind') in ('character', 'world', 'style') else 'character', 'note': ' '.join(str(r.get('note') or '').split())[:200]}
+                         for r in raw.get('references') or [] if isinstance(r, dict) and re.fullmatch(r'[a-f0-9]{16}\.(jpg|png|webp)', str(r.get('file')))][:12]
     return out
 
 
@@ -620,7 +625,7 @@ def prepare_daily_brief(
         active_niche = ', '.join(sorted({str(c.get('niche') or '').strip().lower() for c in configured if str(c.get('niche') or '').strip()}))
     active_presets = normalize_presets(sched_cfg.get('presets') if presets is None else presets)
     if previous_approved and presets is None:
-        active_presets.update(idea_seed='', world_note='', creature_note='')      # notes belong to one video
+        active_presets.update(idea_seed='', world_note='', creature_note='', references=[])      # notes belong to one video
     if active_presets['genre_primary'] != 'auto' or active_presets['genre_blend'] != 'none':
         parts = []
         if active_presets['genre_primary'] != 'auto':
@@ -806,7 +811,9 @@ def _render_agent_prompt(brief: dict, md_path: Path) -> str:
         lines += ['', '## The world it is based on', p['world_note'], '']
     if p['creature_note']:
         lines += ['', '## Creatures, monsters and villains to use', p['creature_note'], '']
-    if p['world_note'] or p['creature_note']:
+    if p['references']:
+        lines += ['', f"The creator sent {len(p['references'])} picture(s). The stage briefs say which to open.", '']
+    if p['world_note'] or p['creature_note'] or p['references']:
         lines += [pipeline.story.GRANTED, '']
     lines += [
         f"Channel facts: {hits or 'no results logged yet'}.",

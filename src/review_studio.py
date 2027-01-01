@@ -70,6 +70,16 @@ DEFAULT_ROUTING = {
         'tier': 'heavy',
         'goal': 'Read ten seconds at a time and say when you would leave.',
     },
+    'concept_art': {
+        'harness': 'OMP',
+        'tier': 'balanced',
+        'goal': 'Draw a reference sheet for everyone outside the cast. Needs an image tool.',
+    },
+    'sculptor': {
+        'harness': 'OMP',
+        'tier': 'heavy',
+        'goal': 'Build each drawing as a model and compare until they match.',
+    },
     'model_rig': {
         'harness': 'OMP',
         'tier': 'balanced',
@@ -252,6 +262,7 @@ def _t3_prompt(prompt: str, team: dict, env: dict) -> str:
         'continuing from any files already written, and say in your reply which model ran it. '
         'If it has no backup or the backup also fails, report the blocked stage. Never pick any other model. '
         'Each role covers these pipeline.py stages: ' + '; '.join(f'{r} = {", ".join(s)}' for r, s in _ROLE_STAGES.items()) + '. '
+        'concept_art must run on a model with an image tool. If it has no target, use codex/gpt-6.3-astra for it. '
         'Give a role only its own brief. Use fresh readers and critics, separate from the makers. Wait for results before advancing. '
         'Report each stage via studio.cmd src/review_studio.py heartbeat --harness "T3 Code" '
         '--stage STAGE --status running|done|blocked --episode ID.\n'
@@ -544,18 +555,20 @@ def maybe_auto_start_next(
     daily_loop.save_schedule(sched, loop_dir)
     return {'triggered': True, 'approved_slug': approved_slug, 'omp': omp_info, 'brief': brief}
 
-_STAGE_ORDER = ('research_radar', 'script', 'prose_doctor', 'model_rig', 'animation_qa', 'render_critic')
+_STAGE_ORDER = ('research_radar', 'script', 'prose_doctor', 'concept_art', 'sculptor', 'model_rig', 'animation_qa', 'render_critic')
 _STAGE_LABELS = {
     'research_radar': 'Premise',
     'script': 'Script',
     'prose_doctor': 'Cold readers',
+    'concept_art': 'Character drawings',
+    'sculptor': 'Character models',
     'model_rig': 'Voices and shots',
     'animation_qa': 'Ten-second critic',
     'render_critic': 'Render and package',
 }
 # Saved teams use these role keys. Each role covers these pipeline stages.
 _ROLE_STAGES = {'research_radar': ('premise',), 'script': ('script',), 'prose_doctor': ('script',),
-                'model_rig': ('voice', 'film'), 'animation_qa': ('scene',), 'render_critic': ('render', 'package')}
+                'concept_art': ('concept',), 'sculptor': ('model',), 'model_rig': ('voice', 'film'), 'animation_qa': ('scene',), 'render_critic': ('render', 'package')}
 _ROLE_NOTES = {
     'prose_doctor': 'You are the cold reader, not the writer. Run `studio.cmd src/story.py read <ID> --reader R1` and answer part by part. Never open the story file.',
     'animation_qa': 'You judge the ten-second scene. Run `studio.cmd src/scene_gate.py prompt <ID>`, watch and listen to the clip, and record your verdict. Do not judge a scene you made.',
@@ -1479,6 +1492,28 @@ def dispatch(
             routing_path=routing_path,
             loop_dir=loop_dir,
         )
+
+    if action == 'reference_add':
+        import hashlib
+        raw = base64.b64decode(str(body['data']).split(',', 1)[-1], validate=True)
+        kind = 'jpg' if raw[:3] == b'\xff\xd8\xff' else 'png' if raw[:8] == b'\x89PNG\r\n\x1a\n' else 'webp' if raw[:4] == b'RIFF' and raw[8:12] == b'WEBP' else ''
+        if not kind:
+            raise ValueError('Use a PNG, JPG or WebP picture.')
+        presets = daily_loop.normalize_presets(daily_loop.load_schedule(loop_dir).get('presets'))
+        if len(presets['references']) >= 12:
+            raise ValueError('Twelve pictures is the limit. Remove one first.')
+        name = f'{hashlib.sha256(raw).hexdigest()[:16]}.{kind}'
+        if all(r['file'] != name for r in presets['references']):
+            pipeline.REFERENCES.mkdir(parents=True, exist_ok=True)
+            (pipeline.REFERENCES / name).write_bytes(raw)
+            presets['references'].append({'file': name, 'kind': str(body.get('kind', 'character')), 'note': ''})
+        return {'presets': set_auto_presets(presets, loop_dir=loop_dir), 'state': _state()}
+
+    if action == 'reference_view':
+        name = str(body['file'])
+        if not re.fullmatch(r'[a-f0-9]{16}\.(jpg|png|webp)', name) or not (pipeline.REFERENCES / name).is_file():
+            raise ValueError('That picture is gone.')
+        return {'data': f"data:image/{name[-3:].replace('jpg', 'jpeg').replace('ebp', 'webp')};base64," + base64.b64encode((pipeline.REFERENCES / name).read_bytes()).decode()}
 
     if action == 'pipeline_start':
         presets = daily_loop.load_schedule(loop_dir).get('presets') or {}

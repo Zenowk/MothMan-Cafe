@@ -323,8 +323,9 @@ def script_hash(data):
 
 def voice_hash(data):
     """Everything that changes a recording or its timing. Picture notes do not."""
+    import creatures
     return digest([[line.get(k, '') for k in ('who', 'voice', 'say', 'speak', 'tone', 'face', 'hold', 'breath', 'through')] for line in data.get('lines') or []]
-                  + [[n, c.get('voice', ''), c.get('pitch', ''), c.get('size', '')] for n, c in (data.get('creatures') or {}).items()])
+                  + [[n, *(creatures.full(c).get(k, '') for k in ('voice', 'pitch', 'size'))] for n, c in (data.get('creatures') or {}).items()])
 
 
 def _count(slug, data):
