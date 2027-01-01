@@ -170,6 +170,32 @@ class LoopTests(unittest.TestCase):
                 loop.run(sessions=1)
         self.assertEqual(self.status()['first'], ('todo', 0))
 
+    def test_gemini_neon_runs_through_agy_with_effort_and_guards(self):
+        exe = self.root / 'AppData' / 'Local' / 'agy' / 'bin' / 'agy.exe'
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b'')
+        with mock.patch.object(loop.shutil, 'which', return_value=None), mock.patch.dict(loop.os.environ, {'STUDIO_ORIG_USERPROFILE': str(self.root)}):
+            self.assertEqual(loop.agy(), str(exe))
+        job = mock.Mock(returncode=0)
+        job.communicate.return_value = (json.dumps({'status': 'SUCCESS', 'structured_output': GOOD}), '')
+        with mock.patch.object(loop, 'agy', return_value='agy'), mock.patch.object(loop.subprocess, 'Popen', return_value=job) as start:
+            for how, expected in (({'write': True}, 'gemini-4-neon-medium'), ({'write': True, 'effort': 'high'}, 'gemini-4-neon-high'), ({'write': False, 'effort': 'max'}, 'gemini-4-neon-xhigh')):
+                REAL_SESSION('hello', loop.MADE, model='gemini-4-neon', number=1, kind='x', **how)
+                args = start.call_args[0][0]
+                self.assertEqual(args[0], 'agy')
+                self.assertEqual(args[args.index('--model') + 1], expected)
+                perms = json.loads(args[args.index('--settings') + 1])['permissions']
+                self.assertEqual(perms['allow'], ['command(*)'])
+                self.assertTrue(any('publish' in d for d in perms['deny']))
+                self.assertEqual('write_file(*)' in perms['deny'], not how['write'])
+        with mock.patch.dict(loop.os.environ, {'SSH_CONNECTION': '1 2 3 4', 'GEMINI_HOME': 'x', 'ANTIGRAVITY_AGENT': '1'}):
+            env = loop.agent_env(False)
+            self.assertFalse(any(k in env for k in ('SSH_CONNECTION', 'GEMINI_HOME', 'ANTIGRAVITY_AGENT')))
+        with self.assertRaisesRegex(loop.Halt, 'authentication'):
+            loop.read_report(json.dumps({'status': 'ERROR', 'error': 'authentication failed or timed out'}))
+        with self.assertRaisesRegex(loop.Halt, 'quota'):
+            loop.read_report(json.dumps({'status': 'ERROR', 'error': 'quota exhausted'}))
+
     def test_old_progress_moves_to_the_archive(self):
         for i in range(13):
             loop.note(i, 'first', 'done', [('Did', f'thing {i}')])

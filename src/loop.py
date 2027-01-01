@@ -27,14 +27,14 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 HOME = ROOT / 'work' / 'loop'
 TRIES, RECENT, MINUTES = 3, 10, 60
-MAKER, READER = 'claude-opus-5-6', 'claude-sonnet-5-6'
+MAKER, READER = 'gemini-4-neon', 'gemini-4-neon'
 EFFORTS, EFFORT = ('low', 'medium', 'high', 'xhigh', 'max'), 'medium'      # a task may ask for another level
 GUARDED = ('src/loop.py', 'tests/test_loop.py', '.gitignore')      # a session cannot change what judges it
 SEALED = ('ready-to-publish', 'studio/Roblox Studio/.obsidian')
-AWAY = ('usage limit', 'rate limit', 'limit reached', 'overloaded', 'log in', 'login', 'authentication', 'credit', 'hit your limit')
+AWAY = ('usage limit', 'rate limit', 'limit reached', 'overloaded', 'log in', 'login', 'authentication', 'credit', 'hit your limit', 'quota', 'resource_exhausted', 'exhausted')
 RULES = """- Improve the kit for every character and world. Anything named sample- is only a test subject: never tune the kit to suit it, and try a change on at least two unlike cases.
 - Do this one task only. Leave other faults alone and name them under `found`.
-- Read AGENTS.md, but skip its start and finish steps, the script does those. Run Python only as `./studio.sh src/FILE.py ...` and the tests as `./studio.sh test`.
+- Read AGENTS.md, but skip its start and finish steps, the script does those. Run Python only through studio.cmd (or ./studio.sh in Git Bash), and the tests as studio.cmd test (or ./studio.sh test).
 - Add or update a test for what you change. Never weaken or delete a test to get past it.
 - Do not commit, push, sync, approve, publish, start a video or edit src/loop.py, tests/test_loop.py, .gitignore or work/loop/. The script does the saving.
 - Keep story details and cast names out of every tracked file. Straight quotes, no em or en dashes.
@@ -233,6 +233,27 @@ Repair a stuck task's cause before you build on it. Do not repeat a finished tas
 
 
 # ------------------------------------------------------------ running an agent
+def is_agy(model):
+    return str(model).startswith('gemini-')
+
+
+def agy_model(model, effort):
+    if re.search(r'-(low|medium|high|xhigh)$', model):
+        return model
+    return f'{model}-{"xhigh" if effort == "max" else effort}'
+
+
+def agy_settings(write):
+    deny = [f'command(regex:.*{p}.*)' for p in (
+        r'publish\.py', r'data_sync\.py', r'loop\.py', r'social_upload\.py',
+        r'pipeline\.py\s+start', r'pipeline\.py\s+done',
+        r'git\s+push', r'git\s+commit', r'git\s+reset', r'git\s+checkout', r'git\s+clean',
+    )] + ['mcp(*)']
+    if not write:
+        deny.append('write_file(*)')
+    return {'permissions': {'allow': ['command(*)'], 'deny': deny}}
+
+
 def claude():
     """Claude Code. A double-clicked file does not get its folder in PATH, so look where the installers put it too."""
     home = Path(os.environ.get('STUDIO_ORIG_USERPROFILE') or os.environ.get('STUDIO_ORIG_HOME') or Path.home())
@@ -243,10 +264,21 @@ def claude():
     return found
 
 
+def agy():
+    """Antigravity CLI. Look in PATH and its default installer folder."""
+    home = Path(os.environ.get('STUDIO_ORIG_USERPROFILE') or os.environ.get('STUDIO_ORIG_HOME') or Path.home())
+    places = [home / 'AppData' / 'Local' / 'agy' / 'bin' / 'agy.exe', home / '.local' / 'bin' / 'agy']
+    found = shutil.which('agy') or next((str(p) for p in places if p.is_file()), None)
+    if not found:
+        raise Halt(f'Antigravity CLI (agy) was not found in PATH or in {places[0].parent}')
+    return found
+
+
 def agent_env(renders):
     """studio.cmd moves HOME into the project. The agent needs the real one for its sign-in."""
     env = {**os.environ, **{k.removeprefix('STUDIO_ORIG_'): v for k, v in os.environ.items() if k.startswith('STUDIO_ORIG_')}}
-    for k in [k for k in env if k.startswith('STUDIO_ORIG_') or k == 'PYTHONPATH' or k.startswith('CLAUDE') and k not in ('CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_GIT_BASH_PATH')]:
+    for k in [k for k in env if k.startswith(('STUDIO_ORIG_', 'ANTIGRAVITY_', 'AGY_', 'SSH_')) or k in ('PYTHONPATH', 'GEMINI_HOME')
+              or k.startswith('CLAUDE') and k not in ('CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_GIT_BASH_PATH')]:
         del env[k]
     env['STUDIO_RENDER'], env['STUDIO_MAX_BLENDER'] = 'on' if renders else 'off', '1'
     return env
@@ -254,17 +286,24 @@ def agent_env(renders):
 
 def session(text, shape, *, model, number, kind, write=False, renders=False, minutes=MINUTES, effort=EFFORT):
     """One fresh agent. Returns its report. Raises Halt when the account or the program is the problem."""
-    look = ['Read', 'Grep', 'Glob', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)', 'Bash(git grep *)', 'Bash(git status *)', 'Bash(ls *)']
-    tools = [*look, 'Edit', 'Write', 'Bash(./studio.sh *)'] if write else look
-    never = [f'Bash(./studio.sh src/{f} *)' for f in ('publish.py', 'data_sync.py', 'loop.py', 'social_upload.py', 'pipeline.py start', 'pipeline.py done')] + ['Bash(git push *)', 'Bash(git commit *)', 'Bash(git reset *)', 'Bash(git checkout *)', 'Bash(git clean *)', 'Agent']
-    if not write:
-        never += ['Edit', 'Write', 'NotebookEdit']
-    args = [claude(), '-p', '--model', model, '--effort', effort, '--output-format', 'json', '--json-schema', json.dumps(shape), '--permission-mode', 'acceptEdits' if write else 'manual',
-            '--strict-mcp-config', '--setting-sources', 'project', '--disable-slash-commands', '--allowedTools', *tools, '--disallowedTools', *never]
+    if is_agy(model):
+        args = [agy(), '--no-server', '--disable-slash-commands', '--model', agy_model(model, effort), '--mode', 'accept-edits',
+                '--settings', json.dumps(agy_settings(write)), '--output-format', 'json', '--json-schema', json.dumps(shape),
+                '--print-timeout', f'{minutes * 60}s', '-p', text]
+        stdin_text = None
+    else:
+        look = ['Read', 'Grep', 'Glob', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)', 'Bash(git grep *)', 'Bash(git status *)', 'Bash(ls *)']
+        tools = [*look, 'Edit', 'Write', 'Bash(./studio.sh *)'] if write else look
+        never = [f'Bash(./studio.sh src/{f} *)' for f in ('publish.py', 'data_sync.py', 'loop.py', 'social_upload.py', 'pipeline.py start', 'pipeline.py done')] + ['Bash(git push *)', 'Bash(git commit *)', 'Bash(git reset *)', 'Bash(git checkout *)', 'Bash(git clean *)', 'Agent']
+        if not write:
+            never += ['Edit', 'Write', 'NotebookEdit']
+        args = [claude(), '-p', '--model', model, '--effort', effort, '--output-format', 'json', '--json-schema', json.dumps(shape), '--permission-mode', 'acceptEdits' if write else 'manual',
+                '--strict-mcp-config', '--setting-sources', 'project', '--disable-slash-commands', '--allowedTools', *tools, '--disallowedTools', *never]
+        stdin_text = text
     flags = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {'start_new_session': True}
     job = subprocess.Popen(args, cwd=ROOT, env=agent_env(renders), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', **flags)
     try:
-        out, err = job.communicate(text, timeout=minutes * 60)
+        out, err = job.communicate(stdin_text, timeout=minutes * 60)
     except (subprocess.TimeoutExpired, KeyboardInterrupt) as stopped:
         if os.name == 'nt':
             subprocess.run(['taskkill', '/T', '/F', '/PID', str(job.pid)], capture_output=True)
@@ -286,9 +325,10 @@ def read_report(out, err=''):
     except ValueError:
         got = {'is_error': True, 'result': (out or err)[-600:]}
     report, cost = got.get('structured_output'), float(got.get('total_cost_usd') or 0)
-    if isinstance(report, dict) and not got.get('is_error'):
+    failed = got.get('is_error') or str(got.get('status') or '').upper() == 'ERROR'
+    if isinstance(report, dict) and not failed:
         return report, '', cost
-    text = str(got.get('result') or got.get('subtype') or err)[-600:]
+    text = str(got.get('error') or got.get('result') or got.get('subtype') or got.get('denied_actions') or err)[-600:]
     if got.get('api_error_status') in (401, 402, 403, 429, 529) or any(w in text.lower() for w in AWAY):
         raise Halt(f'The agent could not run: {text}')
     return None, f'The session ended without a report: {text}', cost
@@ -451,7 +491,8 @@ def turn(task, number, renders):
             if leaks('+' + message.replace('\n', '\n+')):
                 message = f'Loop: {task["id"]}'
             git('add', '-A')
-            git('commit', '-q', '-m', message + '\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>')
+            author = 'Gemini Neon <noreply@google.com>' if is_agy(task['model'] or MAKER) else 'Claude Opus 5.6 <noreply@anthropic.com>'
+            git('commit', '-q', '-m', f'{message}\n\nCo-Authored-By: {author}')
         mark(task['id'], status='done')
         keep(open='', tests=ran)
         note(number, task['id'], 'done', [*lines, ('Reviewer', verdict), ('Commit', git('rev-parse', '--short', 'HEAD').strip() if text.strip() else 'private files only')])
@@ -484,7 +525,7 @@ def plan(number):
 def run(sessions=6, hours=6., renders=False):
     with alone():
         (HOME / 'stop').unlink(missing_ok=True)
-        claude()      # before any task is opened
+        (agy if is_agy(MAKER) else claude)()      # before any task is opened
         if git('branch', '--show-current').strip() in ('main', 'master', ''):
             raise Halt('Make a work branch first. The loop commits, and main is for finished work.')
         opened = state().get('open')
