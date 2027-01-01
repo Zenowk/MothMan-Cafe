@@ -141,14 +141,14 @@ class OptionTests(unittest.TestCase):
         red, fur = {'color': [1, 0, 0]}, {'material': 'fur'}
         plain, lid = {'style': 'sculpted', 'brow': [0, 0, 0]}, {'style': 'sculpted', 'brow': [0, 0, 0], 'eye': {'lid': .4}}
         gone = (('blob', ['torso'], 'belly', red), ('crawler', ['torso'], 'trim', red), ('beast', ['tail'], 'trim', red), ('beast', ['head', 'torso'], 'belly', red),
-                ('brute', ['head', 'torso', 'arms'], 'belly', red), ('blob', ['torso'], 'torso', red), ('floater', ['head', 'tail'], 'torso', fur), ('beast', ['head', 'torso', 'legs', 'tail'], 'torso', fur),
+                ('serpent', ['torso'], 'belly', red), ('serpent', ['head', 'torso'], 'torso', fur), ('brute', ['head', 'torso', 'arms'], 'belly', red), ('blob', ['torso'], 'torso', red), ('floater', ['head', 'tail'], 'torso', fur), ('beast', ['head', 'torso', 'legs', 'tail'], 'torso', fur),
                 ('person', ['arms'], 'arms', red), ('person', ['hands'], 'hands', fur), ('person', ['legs'], 'legs', red), ('person', ['torso'], 'torso', fur),
                 ('person', ['torso', 'arms'], 'torso', red), ('person', ['head', 'torso'], 'head', fur), ('person', ['head', 'torso', 'hands'], 'head', red))
         for base, hide, key, paint in gone:
             said = self.said(base=base, hide=hide, body={key: paint}, face=plain)
             self.assertIn(f'body.{key}: `hide` leaves out every plain part that shows {next(iter(paint))}', said, (base, hide, key))
             self.assertIn('paint your shapes instead', said)
-        seen = (('brute', ['head', 'torso'], 'belly', red, plain), ('beast', ['torso'], 'belly', red, plain), ('serpent', ['head', 'torso'], 'belly', red, plain), ('crawler', ['head', 'legs'], 'trim', red, plain),
+        seen = (('brute', ['head', 'torso'], 'belly', red, plain), ('beast', ['torso'], 'belly', red, plain), ('serpent', ['head'], 'belly', red, plain), ('crawler', ['head', 'legs'], 'trim', red, plain),
                 ('beast', ['tail'], 'trim', red, {'mouth': 'tusks'}), ('floater', ['head'], 'torso', fur, plain), ('blob', ['torso'], 'torso', red, {}), ('blob', ['torso'], 'torso', red, lid),
                 ('person', ['torso'], 'torso', red, plain), ('person', ['head'], 'head', fur, plain), ('person', ['head', 'torso'], 'head', red, plain),
                 ('person', ['head', 'torso', 'hands'], 'head', {**red, **fur}, lid), ('person', ['legs'], 'feet', red, plain))
@@ -190,7 +190,7 @@ class Vec(np.ndarray):
     def __new__(cls, v):
         return np.asarray(v, float).view(cls)
 
-    x = property(lambda self: self[0])
+    x, y, z = (property(lambda self, i=i: self[i], lambda self, v, i=i: self.__setitem__(i, v)) for i in range(3))
 
 
 class Mat:
@@ -206,6 +206,9 @@ class Mat:
 
     def to_4x4(self):
         return self
+
+    def to_euler(self):
+        return SimpleNamespace(x=0., y=0., z=0.)
 
     translation = property(lambda self: Vec(self.m[:3, 3]))
     Identity = staticmethod(lambda n: Mat(np.eye(n)))
@@ -256,7 +259,7 @@ class SwayTests(unittest.TestCase):
     def person(self, s, side=''):
         made = []
         kit = SimpleNamespace(name='It', bone='', attach=made.append, col=SimpleNamespace(objects=SimpleNamespace(link=made.append)))
-        actor = SimpleNamespace(kit=kit, sway=[], shoes={'.L': [], '.R': []})
+        actor = SimpleNamespace(kit=kit, sway=[], hinged=[], shoes={'.L': [], '.R': []})
         sculpt._mount(actor, s, side)
         where = np.array(sculpt.PARTS[s['on']][0]) * (-1 if side == 'R' else 1, 1, 1)
         return actor.sway, self.places([ob for ob in made if ob.data], where, 1)
@@ -278,7 +281,7 @@ class SwayTests(unittest.TestCase):
         """Where each piece stands, in studs from the middle of its body part."""
         out = []
         for ob in made:
-            hinge = ob.parent.location if getattr(ob.parent, 'name', '').lower() == 'sway' else (0, 0, 0)
+            hinge = ob.parent.location if getattr(ob.parent, 'name', '').lower() in ('sway', 'jaw') else (0, 0, 0)
             out.append(tuple(np.round((ob.data.spot + hinge - np.array(origin)) / k, 3) + 0.))
         return sorted(out)
 
@@ -297,6 +300,11 @@ class SwayTests(unittest.TestCase):
         for make in (self.person, self.other):
             self.assertEqual(make(pair)[1], [(-.4, 0, .6), (.4, 0, .6)])
 
+    def test_a_shut_jaw_sits_where_the_still_shape_stands_on_a_person(self):
+        for more in ({}, {'mirror': True}, {'hinge': [0, -.2, -.1], 'copies': {'n': 3, 'step': [.2, 0, 0]}}):
+            s = {'on': 'head', 'kind': 'ball', 'at': [.1, -.8, -.2], **more}
+            self.assertEqual(self.person({**s, 'jaw': 30})[1], self.person(s)[1], more)
+
     def test_a_limb_shape_swings_on_its_own_side(self):
         s = {'on': 'hand', 'kind': 'ball', 'at': [.3, 0, 0], 'sway': 10}
         self.assertEqual(self.person(s, 'L')[1], [(.3, 0, 0)])
@@ -307,6 +315,236 @@ class SwayTests(unittest.TestCase):
         self.assertEqual(len({tuple(q) for q in spots}), 3)
         for left, right in spots:
             self.assertEqual(left[0], -right[0])
+
+
+class Thing:
+    """A Blender object, as far as the bodies use one."""
+    def __init__(self, name, data, at, parent):
+        self.name, self.data, self.location, self.parent, self.children = name, data, at, parent, []
+        self.type, self.material_slots, self.modifiers = 'MESH' if data else 'EMPTY', (), mock.MagicMock()
+        self.rotation_euler, self.scale = SimpleNamespace(x=0., y=0., z=0.), (1, 1, 1)
+        if parent:
+            parent.children.append(self)
+
+    location = property(lambda self: self._at, lambda self, v: setattr(self, '_at', Vec(list(v))))
+    children_recursive = property(lambda self: [q for c in self.children for q in (c, *c.children_recursive)])
+
+    def spot(self):
+        """Where it stands in the body, with every joint at rest."""
+        return self.location + (self.parent.spot() if self.parent else 0)
+
+    def reach(self):
+        """Its lowest and highest corner."""
+        v = np.array(self.data.verts) + self.spot()
+        return v.min(0), v.max(0)
+
+
+class Mesh:
+    def __init__(self, name):
+        self.name, self.materials, self.polygons, self.vertices, self.verts = name, [], [], mock.MagicMock(), []
+
+    def from_pydata(self, v, e, f):
+        self.verts = v
+
+    def update(self):
+        pass
+
+    def transform(self, m):
+        self.verts = [m @ v for v in self.verts]
+
+
+class Builder:
+    def add(self, name, data, at=(0, 0, 0), parent=None):
+        self.coll.objects.append(Thing(name, data, at, parent))
+        return self.coll.objects[-1]
+
+    def box(self, lo, hi, rgb, bevel=0, parent=None, **more):
+        me, half = Mesh('Box'), (np.array(hi) - lo) / 2
+        me.verts = [half * (x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+        return self.add('Box', me, (np.array(hi) + lo) / 2, parent)
+
+    def round(self, at, r, height, rgb, top=None, parent=None, n=28, glow=0., name='Round'):
+        me = Mesh(name)
+        me.verts = [(-r, -r, 0), (r, r, height)]
+        return self.add(name, me, at, parent)
+
+
+STUD = 1.8 / 5.75
+ANIMALS = designs.BASES[1:]
+
+
+class BodyTests(unittest.TestCase):
+    """The real bodies and the real `cover`, built out of the plain objects above."""
+    def setUp(self):
+        maths, bpy = ModuleType('mathutils'), mock.MagicMock()
+        maths.Matrix, maths.Vector, maths.Euler = Mat, Vec, Euler
+        bpy.data.meshes.new = Mesh
+        bpy.data.collections.new = lambda name: SimpleNamespace(objects=[])
+        bpy.data.objects.remove = lambda ob: self.home.remove(ob)
+
+        def mesh(s, mirrored=False, extra=None):      # one point, where the middle of the shape lands
+            me = Mesh('Made')
+            me.verts = [(extra or Mat.Identity(4)) @ Vec(s.get('at', (0, 0, 0)))]
+            return me
+        for p in (mock.patch.dict('sys.modules', mathutils=maths, bpy=bpy), mock.patch.object(stage, 'Builder', Builder), mock.patch.object(stage, 'weld'), mock.patch.object(stage, 'material'),
+                  mock.patch.object(sculpt, 'mesh', mesh), mock.patch.object(sculpt, 'mark'), mock.patch.object(sculpt, 'paint', lambda s, f: 'paint')):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def build(self, base, **design):
+        design = {'who': 'a test subject', 'base': base, **design}
+        self.assertEqual(designs.check(design), [])
+        cover = sculpt.cover
+
+        def watch(body, d):
+            self.home = body.coll.objects
+            cover(body, d)
+        with mock.patch.object(sculpt, 'cover', watch):
+            return creatures.Body('It', {'body': base, **design.get('face', {})}, mock.MagicMock(), design)
+
+    def meshes(self, body, name=''):
+        return [ob for ob in body.coll.objects if ob.type == 'MESH' and ob.name.startswith(name)]
+
+    def test_the_guide_and_the_brief_have_the_real_measurements(self):
+        for base in ANIMALS:
+            body, said = self.build(base), designs.BUILT[base]
+            head = [ob.reach() for ob in self.meshes(body) if ob.parent is (body.head if base != 'blob' else body.body)]
+            self.assertAlmostEqual(max(hi[0] - lo[0] for lo, hi in head) / STUD, said['head'], delta=.06, msg=base)
+            top = max(ob.reach()[1][2] for ob in self.meshes(body) if ob.parent in (body.head, body.body))
+            self.assertAlmostEqual(top / STUD, said['tall'], delta=.1, msg=base)
+            self.assertEqual((len(body.legs), len(body.arms)), (said['legs'], said['arms']), base)
+            self.assertIn(f'{base} {said["head"]:g}', designs.GUIDE)
+            self.assertIn(f'{designs.limbs_of(base)}, {said["tall"]:g} tall: {said["shape"]}', designs.GUIDE)
+        self.assertEqual(set(designs.BUILT), set(designs.BASES))
+
+    def test_the_guide_has_the_real_place_of_a_blobs_face(self):
+        body = self.build('blob')
+        self.assertIn("The head's origin is 1.15 above the torso's. From there eyes y -2.2 z 0.5, mouth y -2.6 z -0.4", designs.GUIDE)
+        for real, said in ((body.head.spot()[2] - .5, 1.15), (body.lids[0].location[1], -2.2), (body.lids[0].location[2], .5), (body.mouth.location[1], -2.6), (body.mouth.location[2], -.4)):
+            self.assertAlmostEqual(real / STUD, said, delta=.06)
+
+    def test_tusks_and_eyes_survive_a_hidden_head(self):
+        for base in ('brute', 'beast', 'serpent', 'crawler'):
+            whole, bare = (self.build(base, hide=hide, face={'mouth': 'tusks'}) for hide in ([], ['head']))
+            self.assertLess(len(self.meshes(bare)), len(self.meshes(whole)), base)
+            self.assertEqual(len([ob for ob in self.meshes(bare, 'Round') if ob.parent is bare.mouth]), 2, base)
+            self.assertEqual(len([ob for ob in self.meshes(bare) if ob.parent in bare.lids]), 4, base)
+            self.assertFalse([ob for ob in self.meshes(bare) if ob.parent is bare.head and ob is not bare.mouth], base)
+
+    def test_hiding_a_serpents_torso_hides_every_ring_and_coil(self):
+        body = self.build('serpent', hide=['torso'])
+        self.assertEqual({ob.parent for ob in self.meshes(body) if ob.parent in (body.arm, *body.segments)}, set())
+        self.assertTrue([ob for ob in self.meshes(body) if ob.parent is body.head])      # the head stays
+        self.assertEqual(len([ob for ob in self.meshes(self.build('serpent')) if ob.name == 'Ring']), 3)
+        new = self.build('serpent', hide=['torso'], shapes=[{**BOX, 'on': 'hips'}, BOX])
+        coils, neck = self.meshes(new, 'Made')
+        self.assertEqual((coils.parent, neck.parent), (new.arm, new.segments[2]))      # new coils stay on the floor while the neck sways
+
+    def test_leg_parts_run_from_the_hip_to_the_floor(self):
+        for base in ('brute', 'beast', 'crawler'):
+            body = self.build(base, shapes=[{**BOX, 'on': on} for on in designs.LEGS])
+            made = self.meshes(body, 'Made')
+            for hip, *_ in body.legs:
+                leg, shin, foot = (ob.reach()[0] - hip.spot() for ob in made if ob.parent is hip)
+                self.assertTrue(leg[2] > shin[2] > foot[2], base)
+                plain = [ob for ob in self.meshes(body, 'Box') if ob.parent is hip]
+                if base == 'crawler':      # the plain shin leans out, so turn it before looking for its end
+                    low, half = plain[1], .54
+                    a, side = low.rotation_euler[1], np.sign(hip.location[0])
+                    middle, end = low.location, low.location - half * np.array((np.sin(a), 0, np.cos(a)))
+                    self.assertLess(np.linalg.norm(shin - middle), .02)
+                    self.assertLess(np.linalg.norm(foot - end), .02)
+                    self.assertGreater(foot[0] * side, shin[0] * side)
+                    self.assertAlmostEqual((hip.location[2] + foot[2]) / STUD, .4, delta=.05)      # what the guide says
+                else:
+                    self.assertAlmostEqual((hip.location[2] + foot[2]) / STUD, .2, delta=.05)
+
+    def test_a_jaw_opens_around_its_hinge_on_every_base(self):
+        bill = {'on': 'head', 'kind': 'box', 'size': [1, 1, .2], 'at': [0, -1.4, -.4], 'jaw': 30, 'hinge': [0, -.8, -.3]}
+        for base in ANIMALS:
+            still = self.build(base, face={'mouth': 'none'}, shapes=[{k: v for k, v in bill.items() if k not in ('jaw', 'hinge')}])
+            body = self.build(base, face={'mouth': 'none'}, shapes=[bill, {**bill, 'at': [.3, -1.2, -.2], 'mirror': True}, {**bill, 'jaw': -10}])
+            made = self.meshes(body, 'Made')
+            np.testing.assert_allclose(made[0].reach()[0], self.meshes(still, 'Made')[0].reach()[0], atol=1e-9)      # shut, it sits where it was put
+            self.assertEqual((len(body.hinged), len(made)), (3, 4), base)
+            self.assertEqual(len({tuple(np.round(j.spot(), 6)) for j, _ in body.hinged}), 1)      # bill and teeth share the hinge
+            creatures.open_jaws(body.hinged, 1.)
+            self.assertEqual([round(np.degrees(j.rotation_euler.x)) for j, _ in body.hinged], [30, 30, -10])
+            self.assertLess((Mat.Rotation(body.hinged[0][0].rotation_euler.x, 4, 'X') @ Vec(made[0].data.verts[0]))[2], made[0].data.verts[0][2])      # down, not up
+
+    def test_no_mouth_means_no_mouth_and_the_face_still_acts(self):
+        for base in ANIMALS:
+            body = self.build(base, face={'mouth': 'none'})
+            self.assertEqual((body.mouth, body.jaws, body.loose, self.meshes(body, 'Mouth')), (None, [], [], []), base)
+            self.assertGreater(body.emote(1., 0., 'neutral', 'shock', 1., 1.)[1], .8)
+            self.assertEqual(len(self.meshes(self.build(base), 'Mouth')), 1)
+
+    def test_two_animals_open_their_jaws_when_they_talk(self):
+        for base, hide in (('beast', ['head', 'tail']), ('blob', ['torso'])):
+            bill = {**BOX, 'on': 'head', 'at': [0, -1, -.4], 'jaw': 30}
+            d = {'who': 'a test subject', 'base': base, 'hide': hide, 'face': {'style': 'sculpted', 'mouth': 'none'}, 'shapes': [bill]}
+            self.home = []
+            with mock.patch.object(designs, 'load', return_value=d):
+                cover = sculpt.cover
+                with mock.patch.object(sculpt, 'cover', lambda body, design: (setattr(self, 'home', body.coll.objects), cover(body, design))):
+                    one = creatures.make('It', {'design': 'guard', 'at': [0, 0, 0]}, mock.MagicMock())
+            self.assertEqual(self.meshes(one.actor, 'Mouth'), [], base)
+            open_ = []
+            for loud in (0., .5, 1.):
+                with mock.patch.object(one, 'level', return_value=loud):
+                    one.pose(1., {})
+                open_.append(np.degrees(one.actor.hinged[0][0].rotation_euler.x))
+            self.assertEqual(open_[0], 0)
+            self.assertTrue(10 < open_[1] < open_[2] <= 30, open_)
+
+    def test_a_person_with_a_bill_opens_it_with_either_face(self):
+        for mask in (None, creatures.Face.__new__(creatures.Face)):
+            jaw = SimpleNamespace(rotation_euler=SimpleNamespace(x=0.))
+            if mask:
+                mask.prepare({'mouth': 'none'}, (.5, .5, .5))
+            actor = SimpleNamespace(hinged=[(jaw, 30.)], mask=mask, sway=[], arm=mock.MagicMock())
+            with mock.patch.object(sculpt, 'figure', return_value=actor), mock.patch.object(designs, 'load', return_value={'who': 'x'}), mock.patch.object(stage.Player, 'pose'):
+                one = creatures.make('It', {'design': 'guard', 'at': [0, 0, 0]}, None)
+                one.drawn = 'neutral', 0., 0.
+                for loud, low, high in ((0., 0, 0), (1., 20, 30)):
+                    with mock.patch.object(one, 'level', return_value=loud):
+                        one.pose(1., {})
+                    self.assertTrue(low <= np.degrees(jaw.rotation_euler.x) <= high, (mask, loud))
+
+
+class JawTests(unittest.TestCase):
+    """What `check` and the artist's brief say about jaws and animal bodies."""
+    said, shape = OptionTests.said, OptionTests.shape
+
+    def test_a_jaw_needs_a_head_degrees_and_a_decided_mouth(self):
+        none = {'style': 'sculpted', 'mouth': 'none'}
+        jaw = lambda face=none, base='beast', **more: self.said(base=base, face=face, shapes=[{**BOX, 'on': 'head', 'jaw': 30, **more}])
+        for base in designs.BASES:
+            self.assertEqual(jaw(base=base), '', base)
+            self.assertIn('Set "mouth": "none"', jaw({'style': 'sculpted'}, base))
+        self.assertEqual(jaw({'style': 'sculpted', 'mouth': 'tusks'}), '')
+        self.assertEqual(jaw(hinge=[0, -.8, 0], mirror=True), '')
+        for more, words in (({'on': 'torso'}, 'only opens shapes on the head'), ({'jaw': 0}, 'never opens'), ({'jaw': 'wide'}, 'jaw is one number'), ({'sway': 5}, 'not both'), ({'hinge': 3}, 'hinge is 3 numbers')):
+            self.assertIn(words, jaw(**more), more)
+        self.assertIn('hinge is where a jaw turns', self.shape(on='head', hinge=[0, 0, 0]))
+        self.assertIn('colour of tusks', self.said(base='beast', face={**none, 'trim': [1, 1, 1]}))
+
+    def brief(self, **d):
+        with TemporaryDirectory() as tmp, mock.patch.object(story, 'KIT', Path(tmp)):
+            (Path(tmp) / 'designs').mkdir()
+            designs.path('guard').write_text(json.dumps({'who': 'a guard', **d}), encoding='utf-8')
+            return designs.artist_brief('guard')
+
+    def test_the_brief_states_legs_head_width_and_views(self):
+        for base in designs.BASES:
+            said = self.brief(base=base)
+            self.assertIn(f'BODY: {base}, with {designs.limbs_of(base)}. In studs, the head is {designs.BUILT[base]["head"]:g} wide', said)
+            self.assertIn(f'(the head is {designs.BUILT[base]["head"]:g} wide)', said)
+            self.assertIn('Front, side and back are straight on views from a level camera without perspective', said)
+            self.assertEqual('arms at the sides' in said, designs.BUILT[base]['arms'] > 0, base)
+            self.assertEqual('torso-front.png' in said, designs.BUILT[base]['arms'] > 0, base)
+        self.assertIn('with four legs and no arms. In studs, the head is 1.9 wide', self.brief(base='beast'))
+        self.assertIn('with two legs and two arms', self.brief())
 
 
 class SculptedFaceTests(unittest.TestCase):

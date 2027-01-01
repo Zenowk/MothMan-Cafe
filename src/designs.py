@@ -19,6 +19,24 @@ OUT = ROOT / 'work' / 'designs'
 BASES = ('person', 'brute', 'beast', 'serpent', 'floater', 'crawler', 'blob')
 LEAST, KINDS, PASS = 14, 3, 4      # different shapes on a finished model, different materials, and the score it needs
 
+# What the plain body of each base measures, in studs, from creatures.py. The guide and the artist's brief both read it.
+BUILT = {
+    'person': dict(head=1.4, legs=2, arms=2, tall=5.3, shape='R6: cylindrical head 1.2 high, block torso 2 wide x 1 deep x 2 high, block arms and legs 1 x 1 x 2, no fingers'),
+    'brute': dict(head=2., legs=2, arms=2, tall=5.4, shape='hunched torso 4 wide x 2.1 deep x 3.1 high, head 1.7 high set low in front of the shoulders, arms 1.1 thick that reach almost to the floor, legs 1.4 long and 1.1 thick'),
+    'beast': dict(head=1.9, legs=4, arms=0, tall=5.2, shape='body 2.3 wide x 4.5 long x 1.9 high, head 1.6 high with a snout 1 long, held up in front on a short neck, legs 2.1 long and 0.7 thick, one tail'),
+    'serpent': dict(head=1.7, legs=0, arms=0, tall=5.6, shape='coils on the floor 4 wide and 2.1 high, an upright neck 1.3 thick and 3 long, head 2.1 long and 1.1 high'),
+    'floater': dict(head=3.7, legs=0, arms=0, tall=5.6, shape='head and body are one ball 3.7 wide, 1.9 above the floor, with six thin tendrils below it'),
+    'crawler': dict(head=2.4, legs=8, arms=0, tall=5., shape='round belly 3.6 wide x 4.2 long x 3.2 high, head 2 high, low in front of it, thin legs that rise, bend and reach down far outside the body'),
+    'blob': dict(head=5.5, legs=0, arms=0, tall=4.7, shape='head and body are one dome 5.5 wide x 5.1 deep x 4.7 high, flat on the floor, with the face on its front'),
+}
+
+
+def limbs_of(base):
+    """The legs and arms of a base in words."""
+    words = {0: 'no', 2: 'two', 4: 'four', 8: 'eight'}
+    return f'{words[BUILT[base]["legs"]]} legs and {words[BUILT[base]["arms"]]} arms'
+
+
 GUIDE = '''A design is one JSON file. Make the thing in the story, not a recoloured toy. Aim for the best models in a big Roblox game:
 still blocky, and covered in sculpted hair, clothes, armour, straps, buttons, trims and gear.
 
@@ -34,7 +52,7 @@ still blocky, and covered in sculpted hair, clothes, armour, straps, buttons, tr
  "face": {"style": "drawn"}             the cast's drawn face, person only. "ink", "white" and "glow" recolour it: glowing ink on a dark head is a robot screen
       or {"style": "sculpted", "eyes": 2, "mouth": "plain", "wide": 1.25, "at": [0,0,0], "trim": tusks colour,
           "eye": {"shape": "round", "size": 1.2, "white": [..], "iris": [..], "pupil": "round"}}
-                                        real eyes for aliens, monsters and cartoons, on every base. eyes 1-8, mouth plain, fangs, tusks or beak. "wide" and "tall" in studs
+                                        real eyes for aliens, monsters and cartoons, on every base. eyes 1-8, mouth plain, fangs, tusks, beak or none. "wide" and "tall" in studs
                                         "row": true lines three eyes up. "brow" a colour, "brow_size" 1.3 thicker. Inside "eye", "lid" 0 to 0.9 is a heavy upper lid
                                         shape round, almond, tall or narrow, pupil round, slit, big or none, "glow": true for shining eyes
  "voice": "NPC_Male", "pitch": 2,
@@ -44,7 +62,7 @@ still blocky, and covered in sculpted hair, clothes, armour, straps, buttons, tr
 
 SHAPES. Every shape has "on" (head, torso, hips, arm, forearm, hand, leg, shin, foot), "kind", "color" and "material".
 A picture has no "color". `designs.py sheet` refuses anything the model would ignore and says what to do.
-Sizes are in studs: head 1.4 wide and 1.2 high, torso 2 x 1 x 2, each arm and leg 1 x 1 x 2. Each part's origin is its middle, +x right of picture,
+Sizes are in studs. A person: head 1.4 wide and 1.2 high, torso 2 x 1 x 2, each arm and leg 1 x 1 x 2. Each part's origin is its middle, +x right of picture,
 -y front, +z up. So the chest surface is y = -0.5, the face surface y = -0.7, the top of the head z = 0.63.
 On limbs +x points away from the body and one shape dresses both sides, unless it has "side": "L" or "R". "L" is the right of the picture.
 Anything held goes on "hand" with "side": "R" and points to -y, so it points up when the arm is raised.
@@ -63,24 +81,29 @@ Anything held goes on "hand" with "side": "R" and points to -y, so it points up 
                                                                        on a flat chest use wrap 1.3 with y 0.8, which curves it against the front at -0.5
     mirror true  adds the other side    around 8 (with arc, from) repeats in a ring around the part    copies {"n":4,"step":[0,0,.2],"turn":[..],"scale":.9}
     sway 20      swings from "at" by that many degrees: capes, tails, antennae, ponytails, lanterns. Each copy has its own hinge
+    jaw 30       on the head only: opens down by that many degrees when the character talks or gapes. -10 lifts an upper bill. It turns at "at", or at
+                 "hinge" [x,y,z]. Give a bill, its teeth and its tongue the same hinge, and set "mouth": "none" in face so no second mouth floats there
     material     MATERIALS
     pattern      PATTERNS, with color2 and pattern_size (studs). "fade" runs to color2 at the bottom
     glow 2       shines. Use it on one or two things only
 
 THE OTHER BASES give you joints that walk, look and talk. Their plain parts are only a guide, so hide them and loft your own over the same space.
-Studs from each part's origin. On these, hips is the same as torso. Only brute has arms, and only brute, beast and crawler have legs.
+Studs from each part's origin. Hips is the same as torso, except on a serpent.
+PLAINBODIES
 The eyes and mouth stay where they are unless "face" has "at" [x,y,z] to move them.
     beast    torso x +-1.15, y -2.1 to 2.4, z -1 to 0.9. Head x +-0.9, y -1 to 0.7, z -0.8 to 0.8, eyes y -1.05 z 0.2, mouth y -2 z -0.55. The neck joins torso
              y -2 z 0.5 to head y 0.3 z -0.6 and belongs on the torso. Four legs 2.1 long and 0.7 thick, foot origin 0.2 above the floor
     brute    torso x +-2, y -1 to 1.1, z -2.1 to 1. Head x +-1, y -0.9 to 0.8, z -0.9 to 0.9, eyes y -1. Arms 1.05 thick, forearm and hand on the elbow
-    serpent  torso is the neck's third ring, radius 0.65, and hide removes only that ring. Head x +-0.85, y -1.7 to 0.45, z -0.6 to 0.5, eyes y -1.7
+    serpent  torso is the neck, radius 0.65, z -1 to 2. Hips is the coils on the floor, x and y +-2, z -1.05 to 1.05. Hiding torso removes both
+             Head x +-0.85, y -1.7 to 0.45, z -0.6 to 0.5, eyes y -1.7
     floater  head and torso are one ball of radius 1.85, eyes y -1.8. Tendrils count as tail
-    crawler  torso is the belly ball, radius 1.8 at y 0.5. Head ball radius 1.1, eyes y -1. Eight legs: leg, shin and foot sit along each one, +x outward
-    blob     torso x +-2.75, y +-2.5, z -1.6 to 3.1. Eyes y -2.3, 1.35 above the torso's origin
+    crawler  torso is the belly ball, radius 1.8 at y 0.5. Head x +-1.2, y and z +-1, eyes y -1. Leg, shin and foot sit along each leg, +x outward
+             The foot origin is the end of the plain leg, 0.4 above the floor, so build a foot down to z -0.4
+    blob     torso x +-2.75, y +-2.5, z -1.6 to 3.1. The head's origin is 1.15 above the torso's. From there eyes y -2.2 z 0.5, mouth y -2.6 z -0.4
 
 BUILD FROM THE REFERENCE SHEET. Every design has a folder beside its file with sheet.png, drawn by an artist. Open it first and keep it open.
 - Write down every separate piece you see, from head to foot. Each becomes one or more shapes. Miss none.
-- Measure. The head in the sheet is 1.4 studs wide, so everything else can be measured against it.
+- Measure. The head's width is your ruler, in studs: HEADWIDTHS.
 - Put the painted torso art on the torso, then sculpt the pieces that stick out over it: lapels, belts, pouches, armour, collars.
 - After each `designs.py sheet`, put the model next to the drawing and list the five biggest differences. Fix those. Do this at least three times.
 
@@ -91,6 +114,8 @@ WHAT MAKES IT GOOD
 - One thing about them that tells the joke before they speak.
 - Copy what makes a reference recognisable: its outline, hair, colours, emblem placement and gear. Put the picture beside the sheet and compare.
 '''
+GUIDE = GUIDE.replace('HEADWIDTHS', ', '.join(f'{base} {b["head"]:g}' for base, b in BUILT.items()))
+GUIDE = GUIDE.replace('PLAINBODIES', '\n'.join(f'    {base:<8} {limbs_of(base)}, {BUILT[base]["tall"]:g} tall: {BUILT[base]["shape"]}' for base in BASES[1:]))
 
 NEED = {'box': ('size',), 'ball': ('size',), 'cone': ('r', 'high'), 'tube': ('path',), 'plate': ('points',), 'loft': ('sections',), 'ring': ('r',),
         'cloth': ('wide', 'high'), 'skirt': ('r', 'high'), 'letters': ('text',), 'picture': ('file', 'size')}
@@ -105,15 +130,15 @@ FORM = {'box': {'size': None, 'taper': (1, 1), 'lean': (0, 0)}, 'ball': {'size':
 ARMS, LEGS = ('arm', 'forearm', 'hand'), ('leg', 'shin', 'foot')
 # The plain parts each base draws until `hide` removes them. A limb shape on a base without that limb is never drawn.
 PLAIN = {'person': {'head', 'torso', 'arms', 'hands', 'legs', 'feet'}, 'brute': {'head', 'torso', 'arms', 'legs'}, 'beast': {'head', 'torso', 'legs', 'tail'},
-         'serpent': {'head', 'torso', 'coils'}, 'floater': {'torso', 'tail'}, 'crawler': {'head', 'torso', 'legs'}, 'blob': {'torso'}}
+         'serpent': {'head', 'torso'}, 'floater': {'torso', 'tail'}, 'crawler': {'head', 'torso', 'legs'}, 'blob': {'torso'}}
 SECOND = {'brute': ('belly',), 'beast': ('belly', 'trim'), 'serpent': ('belly',), 'floater': (), 'crawler': ('trim',), 'blob': ('belly',)}      # extra colours each plain body shows
-# The plain parts that show each extra colour. The coils of a serpent cannot be hidden.
-SHOWS = {('brute', 'belly'): {'head', 'torso', 'arms'}, ('beast', 'belly'): {'head', 'torso'}, ('beast', 'trim'): {'tail'}, ('serpent', 'belly'): {'coils'},
+# The plain parts that show each extra colour. A serpent's torso is its neck and its coils.
+SHOWS = {('brute', 'belly'): {'head', 'torso', 'arms'}, ('beast', 'belly'): {'head', 'torso'}, ('beast', 'trim'): {'tail'}, ('serpent', 'belly'): {'torso'},
          ('crawler', 'trim'): {'torso'}, ('blob', 'belly'): {'torso'}}
 PAINT = ('color', 'material', 'color2', 'pattern', 'pattern_size', 'glow')
-PLACE = ('on', 'kind', 'name', 'note', 'at', 'turn', 'scale', 'wrap', 'mirror', 'around', 'arc', 'from', 'copies', 'sway', 'side')
+PLACE = ('on', 'kind', 'name', 'note', 'at', 'turn', 'scale', 'wrap', 'mirror', 'around', 'arc', 'from', 'copies', 'sway', 'side', 'jaw', 'hinge')
 # Options that take one number, lowest to highest. The OPTIONAL ones may also be null.
-LIMITS = {'scale': (.01, 50), 'bevel': (0, 5), 'wrap': (0, 50), 'sway': (-90, 90), 'arc': (-360, 360), 'from': (-360, 360), 'pattern_size': (.05, 50), 'glow': (0, 100),
+LIMITS = {'scale': (.01, 50), 'bevel': (0, 5), 'wrap': (0, 50), 'sway': (-90, 90), 'jaw': (-90, 90), 'arc': (-360, 360), 'from': (-360, 360), 'pattern_size': (.05, 50), 'glow': (0, 100),
           'r': (0, 50), 'r2': (0, 50), 'high': (.001, 50), 'thick': (.001, 50), 'tall': (.001, 50), 'flat': (.01, 20), 'wide': (.001, 50), 'wide2': (.001, 50),
           'folds': (0, 60), 'depth': (-5, 5), 'flare': (-20, 20), 'ragged': (0, 1)}
 OPTIONAL = ('wrap', 'sway')
@@ -163,19 +188,25 @@ def artist_brief(name):
     d = load(name)
     refs = ''.join(f'\n- {p}' for p in _pictures(d))
     home = folder() / name
+    base = d.get('base', 'person')
+    built, person = BUILT[base], base == 'person'
+    fixed = '' if person else ' Use chunky rounded blocks, like the cast. Keep these proportions and this number of limbs, because the joints that move them are fixed.'
+    still = ('arms at the sides' if built['arms'] else 'standing still') + ('' if person else ', mouth closed')
+    third = ('torso-front.png and torso-back.png: flat painted clothing art that fills the whole square, straight on, no background, perspective or cast shadow, as if painted on the front and back of the torso block. Seams, lapels, folds and trim, in the colours of the sheet.'
+             if built['arms'] else 'mouth.png: the head straight on from the side, with its bill, snout or jaws wide open. Skip it if nothing opens.')
     return f"""You are the character designer for a comedy action animation made with blocky Roblox R6 style 3D characters. Another agent builds your design in Blender, so your pictures are the blueprint. Use your image generation tool. Do not write 3D code, edit source files or run git.
 
 CHARACTER: {d.get('who', '')}. Height {d.get('size', 1.8)} m. The hero is 1.8 m.{' Based on: ' + d['based_on'] + '. The creator has the rights. A fan must recognise it at once, so match its outline, hair, colours, emblem and gear.' if d.get('based_on') else ''}
-BODY: {'R6: cylindrical head, block torso 2 wide x 1 deep x 2 high, block arms and legs 1 x 1 x 2, no fingers' if d.get('base', 'person') == 'person' else d['base'] + ', built from the same kind of chunky rounded blocks'}.
+BODY: {base}, with {limbs_of(base)}. In studs, the head is {built['head']:g} wide and the whole body {built['tall']:g} high. {built['shape'][0].upper() + built['shape'][1:]}.{fixed}
 LOOK AT FIRST: {ROOT / 'work' / 'cast' / 'cast-lineup.png'} shows the main cast it stands beside.{chr(10) + 'THE CREATOR SENT THESE. Open every one and follow them:' + refs if refs else ''}
 
 Make it look like a premium character from a top Roblox game: one big silhouette idea nobody else has, layered sculpted clothes and gear, rich materials, three colours and an accent, an appealing face that reads on a phone. Comic, never grim. One detail tells the joke before it speaks.
 
 MAKE THESE in {home}:
-1. sheet.png: one wide landscape reference sheet. The same character four times at the same scale, arms at the sides: front, three-quarter, side, back. Even light, plain light grey background, whole body in frame, feet on one line, no text.
-2. face.png: square close-up of the head from the front.
-3. torso-front.png and torso-back.png (two arms and two legs only): flat painted clothing art that fills the whole square, straight on, no background, perspective or cast shadow, as if painted on the front and back of the torso block. Seams, lapels, folds and trim, in the colours of the sheet.
-4. notes.md, under 250 words: palette as RGB 0 to 1 for each material, the three things that make the silhouette, every separate piece from head to foot with its size in studs (the head is 1.4 wide) and material, and the detail that carries the joke.
+1. sheet.png: one wide landscape reference sheet. The same character four times at the same scale, {still}: front, three-quarter, side, back. Front, side and back are straight on views from a level camera without perspective, like a technical drawing, so they can be measured. Even light, plain light grey background, whole body in frame, all on one floor line, no text.
+2. face.png: square close-up of the head, straight on from the front, without perspective.
+3. {third}
+4. notes.md, under 250 words: palette as RGB 0 to 1 for each material, the three things that make the silhouette, every separate piece from head to foot with its size in studs (the head is {built['head']:g} wide) and material, {'' if person else 'where a bill or jaw hinges, '}and the detail that carries the joke.
 
 Look at your pictures. Redo the sheet once if the views show different characters or the body is not blocky. Reply with the file paths."""
 
@@ -338,7 +369,7 @@ def check(d):
                 art(s['file'])
             except ValueError as error:
                 want(False, f'{at}: {error}')
-        for key, n in (('at', 3), ('turn', 3), ('taper', 2), ('lean', 2), ('cut', 2)):
+        for key, n in (('at', 3), ('turn', 3), ('taper', 2), ('lean', 2), ('cut', 2), ('hinge', 3)):
             want(key not in s or _numbers(s[key], n), f'{at}: {key} is {n} numbers')
         if s.get('size') is not None and kind != 'letters':
             n = 2 if kind == 'picture' else 3
@@ -364,6 +395,11 @@ def check(d):
             want(len(rings) >= 2 and all(isinstance(q, dict) and {'z', 'w', 'd'} <= set(q) and all(_number(v) for v in q.values()) for q in rings), f'{at}: sections is two or more, and each section needs z, w and d as numbers')
             for key in sorted({k for q in rings if isinstance(q, dict) for k in q} - {'z', 'w', 'd', 'x', 'y', 'round'}):
                 want(False, f'{at}: a section does not use "{key}". It can have z, w, d, x, y and round')
+        if 'jaw' in s:
+            want(on == 'head', f'{at}: jaw only opens shapes on the head. Put it on the head, or use sway')
+            want(s['jaw'] != 0, f'{at}: jaw 0 never opens. Use degrees, such as 30 for a lower jaw or -10 for an upper one')
+            want(not s.get('sway'), f'{at}: a shape can have jaw or sway, not both. Remove one')
+        want('hinge' not in s or 'jaw' in s, f'{at}: hinge is where a jaw turns. Add "jaw": 30 or remove it')
         _check_copies(s, at, want, known)
         # A wrapped shape already stands `wrap` studs out from the middle. Moving it out again leaves it floating.
         if base in ('person', 'brute') and on in ('head', 'torso', 'hips') and _number(s.get('wrap'), .5) and _numbers(s.get('at', (0, 0, 0)), 3) and _numbers(s.get('turn', (0, 0, 0)), 3):
@@ -371,6 +407,10 @@ def check(d):
             (x, y, _), (tip, roll, yaw) = s.get('at', (0, 0, 0)), s.get('turn', (0, 0, 0))
             out = (x * sin(radians(yaw)) - y * cos(radians(yaw))) / s['wrap']
             want(abs(tip) > 45 or abs(roll) > 45 or not .7 <= out <= 1.3, f'{at}: wrap {s["wrap"]} already puts it {s["wrap"]} studs out from the middle, so "at" moves it out twice. Set x and y of "at" to 0')
+    face = d.get('face') if isinstance(d.get('face'), dict) else {}
+    real = not person or 'head' in hide or face.get('style') == 'sculpted'
+    jaws = any(isinstance(s, dict) and 'jaw' in s for s in shapes)
+    want(not (real and jaws) or 'mouth' in face, 'face: a shape has a jaw, and the face would add a plain mouth beside it. Set "mouth": "none", or name a mouth to keep both')
     return bad
 
 
@@ -420,7 +460,7 @@ def _check_face(face, base, hide, want, known, colour):
     for key in ('ink', 'white'):
         want(key not in face, f'face.{key} only recolours a drawn face. Use eye.white, eye.iris and brow on a sculpted one')
     known({k: 0 for k in face if k not in ('ink', 'white')}, real, 'a sculpted face')
-    want(_one(face.get('mouth', 'plain'), ('plain', 'fangs', 'tusks', 'beak')), 'face.mouth is plain, fangs, tusks or beak')
+    want(_one(face.get('mouth', 'plain'), ('plain', 'fangs', 'tusks', 'beak', 'none')), 'face.mouth is plain, fangs, tusks, beak or none')
     eyes = face.get('eyes', 2)
     want(isinstance(eyes, int) and _number(eyes, 1, 8), 'face.eyes is a whole number from 1 to 8')
     want('at' not in face or _numbers(face['at'], 3), 'face.at is 3 numbers')

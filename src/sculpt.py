@@ -376,6 +376,12 @@ def hang(s, flip=False):
     return out
 
 
+def pivot(s):
+    """Where a jaw turns, from the middle of the head. Every copy of the shape turns around the same place."""
+    from mathutils import Vector
+    return Vector(s.get('hinge') or s.get('at', (0, 0, 0)))
+
+
 def picture(file, kind='cloth', glow=0.):
     """Painted art as a surface: clothes, emblems, screens and faces drawn by an image model."""
     import bpy
@@ -515,7 +521,7 @@ def figure(name, design):
         if ob.type == 'MESH':
             mark(ob)
     actor = Actor(name, kit.arm)
-    actor.kit, actor.sway, actor.loose, actor.mask = kit, [], [], None
+    actor.kit, actor.sway, actor.hinged, actor.loose, actor.mask = kit, [], [], [], None
     shapes = list(design.get('shapes') or [])
     if style in ('spiky', 'long', 'mohawk', 'swept'):
         shapes = hair(style, tone, sum(map(ord, name))) + shapes
@@ -540,12 +546,21 @@ def _mount(actor, s, side):
     kit.bone = bone.format(s=side)
     from mathutils import Matrix
     centre = Matrix.Translation((-x if flip else x, y, z))
-    look = paint(s, (.5, .5, .5))
+    look, jaw = paint(s, (.5, .5, .5)), None
+    if s.get('jaw'):
+        jaw = bpy.data.objects.new('Jaw', None)
+        kit.attach(jaw)
+        jaw.location = centre @ pivot(s)
+        actor.hinged.append((jaw, float(s['jaw'])))
     for mirrored, move, hinge in hang(s, flip):
         me = mesh(s, mirrored, move)
         me.materials.append(look)
         ob = bpy.data.objects.new(kit.name + '_' + me.name, me)
-        if s.get('sway'):
+        if jaw:
+            me.transform(Matrix.Translation(-pivot(s)))
+            kit.col.objects.link(ob)
+            ob.parent = jaw
+        elif s.get('sway'):
             root = bpy.data.objects.new('Sway', None)
             kit.attach(root)
             root.location = centre @ hinge
@@ -622,11 +637,14 @@ def cover(body, design):
                       'beast': (body.body, (0, 0, .88)), 'serpent': (body.segments[2] if body.segments else body.body, (0, 0, 0))}.get(body.kind, (body.body, (0, 0, .95)))
     limbs = {'arm': [(a[0], (0, 0, -.2), a[2]) for a in body.arms], 'forearm': [(a[1], (0, 0, -.2), a[2]) for a in body.arms], 'hand': [(a[1], (0, 0, -.5), a[2]) for a in body.arms],
              'leg': [(h, (0, 0, -high * .35), 1 if h.location.x > 0 else -1) for h, high, _ in body.legs], 'foot': [(h, (0, 0, -high + .06), 1 if h.location.x > 0 else -1) for h, high, _ in body.legs]}
-    limbs['shin'], where['hips'] = limbs['leg'], where['torso']
+    limbs['shin'] = [(h, (0, 0, -high * .68), 1 if h.location.x > 0 else -1) for h, high, _ in body.legs]
+    where['hips'] = (body.arm, (0, .14, .33)) if body.kind == 'serpent' else where['torso']      # a serpent's hips are the coils on the floor
     if body.kind == 'crawler':      # its legs reach out sideways from the hip, so each part has its own middle
         for part, out, up in (('leg', .24, .20), ('shin', .60, -.18), ('foot', .76, -.70)):
             limbs[part] = [(h, (side * out, 0, up), side) for h, _, side in limbs['leg']]
     gone = {joint for key, one in (('head', where['head']), ('torso', where['torso'])) if key in hide for joint in [one[0]]} | {j for key, part in (('arms', 'arm'), ('arms', 'forearm'), ('legs', 'leg')) if key in hide for j, *_ in limbs[part]}
+    if body.kind == 'serpent' and 'torso' in hide:      # every ring of the neck, and the coils it stands on
+        gone |= {body.arm, *body.segments}
     if 'tail' in hide:
         gone |= {j for j, *_ in body.sway if j.name.startswith(('tail', 'tendril'))}
     shift = [v * k for v in (design.get('face') or {}).get('at', (0, 0, 0))]
@@ -655,9 +673,16 @@ def cover(body, design):
         for joint, at, side, letter in spots:
             if s.get('side') and letter and s['side'] != letter:
                 continue
+            jaw = None
+            if s.get('jaw'):
+                jaw = body.joint('hinge', joint, tuple(a + k * h for a, h in zip(at, pivot(s))))
+                body.hinged.append((jaw, float(s['jaw'])))
             for mirrored, move, hinge in hang(s, letter == 'R'):
                 me, root = mesh(s, mirrored, move), joint
-                if s.get('sway'):
+                if jaw:
+                    root = jaw
+                    me.transform(Matrix.Scale(k, 4) @ Matrix.Translation(-pivot(s)))
+                elif s.get('sway'):
                     root = body.joint('sway', joint, tuple(a + k * h for a, h in zip(at, hinge)))
                     body.sway.append((root, .7 * len(body.sway), abs(float(s['sway']))))
                     me.transform(Matrix.Scale(k, 4) @ Matrix.Translation(-hinge))

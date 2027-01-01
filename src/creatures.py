@@ -27,7 +27,7 @@ BODIES = {
     'crawler': dict(head=.56, fore=.52, girth=.85, stride=.7, frame=1.6),
     'blob': dict(head=.50, fore=.30, girth=.72, stride=1.0, frame=1.9),
 }
-MOUTHS = ('plain', 'fangs', 'tusks', 'beak')
+MOUTHS = ('plain', 'fangs', 'tusks', 'beak', 'none')      # none is for a sculpted bill or snout that opens by itself
 PARTS = ('horns', 'antlers', 'spikes', 'wings', 'tail', 'crown', 'cape', 'helmet', 'hair', 'ears', 'antennae', 'armor')
 WEAPONS = ('club', 'sword', 'axe', 'hammer', 'staff')
 # brow tilt (down toward the nose), brow lift, eye opening, pupil, mouth curve, mouth opening
@@ -117,6 +117,19 @@ def voice_of(story, name):
     return None if c is None else (c.get('voice') or 'NPC_Male', pitch(c))
 
 
+def opening(was, face, q, level):
+    """How far a mouth is open, 0 to 1, from the look on the face and the loudness of the voice."""
+    a, b = LOOKS[was][5], LOOKS[face][5]
+    gape = a + (b - a) * q
+    return min(1., max(gape, level * .85) + .15 * gape * level)
+
+
+def open_jaws(hinged, talk):
+    """Open every sculpted jaw. Each one is (joint, degrees when wide open), and degrees above 0 go down."""
+    for joint, much in hinged:
+        joint.rotation_euler.x = radians(much * talk)
+
+
 def _shade(rgb, k):
     return tuple(min(1., max(0., c * k)) for c in rgb)
 
@@ -133,7 +146,7 @@ class Face:
         self.accent = deep(trim or spec.get('accent') or (.93, .86, .70))
         self.tusk = deep(trim or spec.get('trim') or spec.get('accent') or (.93, .86, .70))
         self.dark = _shade(self.skin, .55)
-        self.brows, self.lids, self.pupils, self.mouth, self.loose, self.jaws, self.caps = [], [], [], None, [], [], []
+        self.brows, self.lids, self.pupils, self.mouth, self.loose, self.jaws, self.caps, self.hinged = [], [], [], None, [], [], [], []
 
     # ---- building blocks
     def joint(self, name, parent=None, at=(0, 0, 0)):
@@ -228,6 +241,8 @@ class Face:
         import bpy
         from stage import material
         style, self.cells = self.spec.get('mouth', 'plain'), 12
+        if style == 'none':
+            return
         if style == 'beak':
             self.jaws = [self.joint('beak', parent, (0, front, z + wide * .1)), self.joint('jaw', parent, (0, front, z + wide * .1))]
             for jaw, s in zip(self.jaws, (1, -1)):
@@ -266,6 +281,7 @@ class Face:
         """Redraw the mouth. curve runs from -1 (frown) to 1 (grin), gape from 0 to 1."""
         if self.spec.get('mouth') == 'beak':
             self.jaws[0].rotation_euler.x, self.jaws[1].rotation_euler.x = radians(-9 * gape), radians(26 * gape)
+        if not self.mouth:
             return
         n, w, out = self.cells, self.wide, []
         top = lambda u: w * (.20 * curve * (u * u - .45)) + w * .05 * gape * (1 - u * u)
@@ -289,7 +305,7 @@ class Face:
 
     def emote(self, t, offset, was, face, q, level):
         """Eyes, brows and mouth on their way from one look to the next."""
-        tilt, lift, wide, pupil, curve, gape = (p + (r - p) * q for p, r in zip(LOOKS[was], LOOKS[face]))
+        tilt, lift, wide, pupil, curve, _ = (p + (r - p) * q for p, r in zip(LOOKS[was], LOOKS[face]))
         shut = max(0., 1 - abs((t + offset) % 3.4 - .12) / .07)
         for lid, one in zip(self.lids, self.pupils):
             lid.scale = 1, 1, max(.08, wide * (1 - .92 * shut))
@@ -299,7 +315,7 @@ class Face:
         for brow, side, z, r in self.brows:
             brow.rotation_euler.y = radians(tilt * side)
             brow.location.z = z + r * (lift + .55 * (wide - 1) - .5 * max(0., 1 - wide))
-        talk = min(1., max(gape, level * .85) + .15 * gape * level)
+        talk = opening(was, face, q, level)
         curve *= 1 - .45 * level
         self.speak(curve, talk)
         return round(curve, 3), round(talk, 3)
@@ -719,6 +735,7 @@ def make(name, spec, scene):
             a.head.rotation_euler = (Matrix.Rotation(radians(turn), 3, 'Z') @ Matrix.Rotation(radians(-nod + 2 * level), 3, 'X') @ Matrix.Rotation(radians(value('tilt') + shake), 3, 'Y')).to_euler()
             # ---- face
             drawn = a.emote(t, self.offset, was_face, face, smooth((t - at) / .14), level)
+            open_jaws(a.hinged, drawn[1])
             self.facing = yaw + turn
             self.drawn = face, round(level, 3), *drawn
 
@@ -744,10 +761,12 @@ def _person(name, spec, design):
         def pose(self, t, heads):
             super().pose(t, heads)
             a, i = self.actor, max(0, bisect_right([e[0] for e in self.events], t) - 1)
+            at, face = self.events[i][0], self.events[i][2]
+            down = any(x <= t < x + 1 for x, _ in self.snatches)
+            look = self.events[i - 1][2] if i else face, 'terrified' if down else face, smooth((t - at) / .14), self.level(t)
             if a.mask:
-                at, face = self.events[i][0], self.events[i][2]
-                down = any(x <= t < x + 1 for x, _ in self.snatches)
-                self.drawn = *self.drawn[:3], *a.mask.emote(t, self.offset, self.events[i - 1][2] if i else face, 'terrified' if down else face, smooth((t - at) / .14), self.level(t))
+                self.drawn = *self.drawn[:3], *a.mask.emote(t, self.offset, *look)
+            open_jaws(a.hinged, opening(*look))
             move = smooth(abs(self.place(t)[3]) * 4)
             for root, much, late, home in a.sway:
                 root.rotation_euler = radians(much * (.25 * sin(t * 1.9 + late) + 1.1 * move + .25 * move * sin(t * 9 + late))), 0, radians(.45 * much * sin(t * 1.5 + late))
