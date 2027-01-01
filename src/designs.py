@@ -4,7 +4,7 @@
     studio.cmd src/designs.py new NAME --who "one sentence" [--base person]      an empty design file to fill in
     studio.cmd src/designs.py concept NAME       the brief for the artist who draws its reference sheet. --run sends it to Astra through Codex
     studio.cmd src/designs.py sheet NAME [NAME]  films each design from every side, beside the lead and your references (about 15 seconds)
-    studio.cmd src/designs.py look NAME --reader D1 --sees "..." --score 4 --fix "..."     a fresh pair of eyes records what it sees
+    studio.cmd src/designs.py look NAME --reader D1 --sees "..." --score 4 --fix "..."     a fresh pair of eyes records what it sees, once per version
     studio.cmd src/designs.py list               every finished design, ready to use again
     studio.cmd src/designs.py help               how to write a design
 """
@@ -17,7 +17,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'work' / 'designs'
 BASES = ('person', 'brute', 'beast', 'serpent', 'floater', 'crawler', 'blob')
-LEAST, KINDS, PASS = 14, 3, 4      # shapes on a finished model, different materials, and the score it needs
+LEAST, KINDS, PASS = 14, 3, 4      # different shapes on a finished model, different materials, and the score it needs
 
 GUIDE = '''A design is one JSON file. Make the thing in the story, not a recoloured toy. Aim for the best models in a big Roblox game:
 still blocky, and covered in sculpted hair, clothes, armour, straps, buttons, trims and gear.
@@ -37,7 +37,8 @@ still blocky, and covered in sculpted hair, clothes, armour, straps, buttons, tr
                                         "row": true lines three eyes up. eye "lid" 0 to 0.9 is a heavy upper lid, "brow" a colour, "brow_size" 1.3 thicker
                                         shape round, almond, tall or narrow, pupil round, slit, big or none, "glow": true for shining eyes
  "voice": "NPC_Male", "pitch": 2,
- "shapes": [ ... ]                      at least LEAST, in at least KINDS materials. Good ones use 30 to 80
+ "shapes": [ ... ]                      at least LEAST different ones, in at least KINDS materials. Good ones use 30 to 80.
+                                        Copies of one shape count once, also when moved, turned or recoloured. Hidden parts count for nothing
 }
 
 SHAPES. Every shape has "on" (head, torso, hips, arm, forearm, hand, leg, shin, foot), "kind", "color" and "material".
@@ -91,6 +92,16 @@ NEED = {'box': ('size',), 'ball': ('size',), 'cone': ('r', 'high'), 'tube': ('pa
         'cloth': ('wide', 'high'), 'skirt': ('r', 'high'), 'letters': ('text',), 'picture': ('file', 'size')}
 VIEWS = ('sheet.png',)      # what the artist must deliver. face.png, torso-front.png, torso-back.png and notes.md help
 REGIONS = ('head', 'torso', 'arms', 'hands', 'legs', 'feet', 'belly', 'trim')
+# What gives each kind its form, with the values sculpt.py uses when a design leaves them out.
+FORM = {'box': {'size': None, 'taper': (1, 1), 'lean': (0, 0)}, 'ball': {'size': None, 'cut': (0, 1)}, 'cone': {'r': None, 'r2': 0, 'high': None, 'sides': 24},
+        'tube': {'path': None, 'r': .1, 'flat': 1, 'sides': 14}, 'plate': {'points': None, 'thick': .1, 'smooth': 0}, 'loft': {'sections': None, 'smooth': True},
+        'ring': {'r': None, 'thick': .08, 'tall': None}, 'cloth': {'wide': None, 'wide2': None, 'high': None, 'folds': 5, 'depth': .09, 'flare': .25, 'ragged': 0},
+        'skirt': {'r': None, 'r2': None, 'high': None, 'folds': 5, 'depth': .09, 'flat': .7, 'ragged': 0}, 'letters': {'text': None, 'size': .5, 'thick': .06},
+        'picture': {'file': None, 'size': None}}
+ARMS, LEGS = ('arm', 'forearm', 'hand'), ('leg', 'shin', 'foot')
+# The plain parts each base draws until `hide` removes them. A limb shape on a base without that limb is never drawn.
+PLAIN = {'person': {'head', 'torso', 'arms', 'hands', 'legs', 'feet'}, 'brute': {'head', 'torso', 'arms', 'legs'}, 'beast': {'head', 'torso', 'legs', 'tail'},
+         'serpent': {'head', 'torso', 'coils'}, 'floater': {'torso', 'tail'}, 'crawler': {'head', 'torso', 'legs'}, 'blob': {'torso'}}
 
 
 def folder():
@@ -178,6 +189,15 @@ def fingerprint(d):
     return digest({'painted': painted, **{k: v for k, v in d.items() if k not in ('who', 'based_on', 'references', 'voice', 'pitch')}})
 
 
+def version(name):
+    """What a reader judged: the model, the drawing it was built from and the creator's pictures. A change to any of them needs a new look."""
+    import hashlib
+    from review_store import digest
+    d = load(name)
+    files = [concept(name), *(Path(p) for p in d.get('references') or [])]
+    return digest([fingerprint(d), *(hashlib.sha1(p.read_bytes()).hexdigest() if p and p.is_file() else None for p in files)])
+
+
 def _numbers(v, n=None):
     return isinstance(v, (list, tuple)) and (n is None or len(v) in (n if isinstance(n, tuple) else (n,))) and all(isinstance(q, (int, float)) and not isinstance(q, bool) for q in v)
 
@@ -237,15 +257,47 @@ def check(d):
     return bad
 
 
+def _form(s):
+    """The outline of a shape, without its place, angle, scale or paint. Sizes closer than about 0.05 studs are the same."""
+    def plain(v):
+        if isinstance(v, dict):
+            return tuple(sorted((k, plain(q)) for k, q in v.items()))
+        if isinstance(v, (list, tuple)):
+            return tuple(plain(q) for q in v)
+        return round(v * 20) if isinstance(v, (int, float)) else str(v)
+    got = {k: s.get(k, was) for k, was in FORM[s['kind']].items()}
+    if s['kind'] in ('tube', 'plate'):       # measured from its first point, so moving every point is not a new shape
+        key = 'path' if s['kind'] == 'tube' else 'points'
+        got[key] = [[q - o for q, o in zip(p, got[key][0])] for p in got[key]]
+    if s['kind'] == 'loft':
+        first = got['sections'][0]
+        got['sections'] = [{'w': q['w'], 'd': q['d'], 'round': q.get('round', .5), **{k: q.get(k, 0) - first.get(k, 0) for k in 'xyz'}} for q in got['sections']]
+    return s['kind'], plain(got), plain(s.get('wrap') or 0)
+
+
+def drawn(d):
+    """(different shapes, materials) that end up on the model. Give it a design that passed `check`."""
+    base, hide = d.get('base', 'person'), set(d.get('hide') or [])
+    body = {key: p.get('material') for key, p in (d.get('body') or {}).items() if isinstance(p, dict)}
+    left = PLAIN[base] - hide
+    shapes = [s for s in d.get('shapes') or [] if not (s['on'] in ARMS and 'arms' not in PLAIN[base] or s['on'] in LEGS and 'legs' not in PLAIN[base])]
+    grain = {s.get('material', 'cloth' if s['kind'] == 'picture' else 'plastic') for s in shapes}
+    if base == 'person':
+        grain |= {m for key, m in body.items() if key in left}
+    else:       # one material covers the whole body, and the head's wins
+        if base == 'floater' and 'head' in hide:
+            left = left - {'torso'}
+        grain |= {body.get('head') or body.get('torso')} if left else set()
+    return {_form(s) for s in shapes}, grain - {None}
+
+
 def size_up(d):
     """Why a design that builds is still too plain to film."""
-    shapes = [s for s in d.get('shapes') or [] if isinstance(s, dict)]
-    grain = {s.get('material', 'plastic') for s in shapes} | {p.get('material', 'skin') for p in (d.get('body') or {}).values() if isinstance(p, dict)}
-    out = []
-    if len(shapes) < LEAST:
-        out.append(f'{len(shapes)} shapes. It needs at least {LEAST} different ones: one big silhouette shape, then clothes or armour, then small details.')
+    (forms, grain), out = drawn(d), []
+    if len(forms) < LEAST:
+        out.append(f'{len(forms)} different shape(s) will be drawn. It needs at least {LEAST}: one big silhouette shape, then clothes or armour, then small details. Copies and recoloured ones count once.')
     if len(grain) < KINDS:
-        out.append(f'Only {len(grain)} material(s). Use at least {KINDS}, so cloth, metal and skin look different.')
+        out.append(f'{len(grain)} material(s) will be drawn. Use at least {KINDS}, so cloth, metal and skin look different.')
     return out
 
 
@@ -260,14 +312,14 @@ def state(name):
     bad = [f'{name}: {p}' for p in check(d) or size_up(d)]
     if bad:
         return bad, []
-    print_, seen = fingerprint(d), record(name)
+    print_, seen = version(name), record(name)
     if seen.get('sheet') != print_:
         return [], [f'{name} has no sheet for this version. Run: studio.cmd src/designs.py sheet {name}']
     looks = [v for v in seen.get('looks') or [] if v['of'] == print_]
     if not looks:
         return [], [f'{name}: give work/designs/{name}/sheet.jpg to a fresh pair of eyes, then record it with designs.py look']
-    last = looks[-1]
-    return ([] if last['score'] >= PASS else [f'{name} scored {last["score"]} of 5. They saw "{last["sees"]}". Fix: {last["fix"]}']), []
+    worst = min(looks, key=lambda v: v['score'])      # a kinder reader later does not erase a low vote
+    return ([] if worst['score'] >= PASS else [f'{name} scored {worst["score"]} of 5. They saw "{worst["sees"]}". Fix: {worst["fix"]}']), []
 
 
 def needed(data):
@@ -283,9 +335,13 @@ def crowd(data):
 
 def look(name, reader, sees, score, fix=''):
     from review_store import write_json
-    d, seen = load(name), record(name)
-    if seen.get('sheet') != fingerprint(d):
-        raise ValueError(f'The design changed after its sheet was made. Run: studio.cmd src/designs.py sheet {name}')
+    seen, who = record(name), lambda text: re.sub(r'[\W_]+', '', str(text)).casefold()
+    if seen.get('sheet') != version(name):
+        raise ValueError(f'The design, its drawing or its references changed after the sheet was made. Run: studio.cmd src/designs.py sheet {name}')
+    if not who(reader):
+        raise ValueError('--reader needs a name, such as D1')
+    if any(v['of'] == seen['sheet'] and who(v['reader']) == who(reader) for v in seen.get('looks') or []):
+        raise ValueError(f'{reader} already judged this version. Improve the model and film a new sheet. The lowest score counts.')
     if len(sees.split()) < 4:
         raise ValueError('--sees describes who or what it is, in four or more words, from the picture alone')
     if score < PASS and len(fix.split()) < 4:
@@ -320,10 +376,10 @@ def sheet(names, width=420):
         film = {'id': 'design-sheet', 'title': 'Design sheet', 'place': {'kind': 'open'}, 'mood': 'sitcom', 'cast': {lead: [-gap, 0, 12]},
                 'creatures': {'It': {'design': name, 'at': [gap * .6, 0, -8]}}, 'lines': [line(), line(do='power', face='angry'), line(do='explain', face='happy')]}
         (home / 'sheet.json').write_text(json.dumps(film), encoding='utf-8')
-        jobs.append([name, home])
-    stage.blender([width, *(str(h) for _, h in jobs)], __file__)
+        jobs.append([name, home, version(name)])      # taken before filming, so an edit made meanwhile needs a new sheet
+    stage.blender([width, *(str(h) for _, h, _ in jobs)], __file__)
     made = []
-    for name, home in jobs:
+    for name, home, judged in jobs:
         d, tiles = load(name), ['front', 'side', 'back', 'face', 'power', 'shape']
         high, refs, drawn, tall = round(width * 4 / 3), _pictures(d), None, 0
         if concept(name):
@@ -355,7 +411,7 @@ def sheet(names, width=420):
         if refs:
             pen.text((8, high * 2 + tall + 10), 'PICTURES FROM THE CREATOR', fill='#ffd46b')
         out.save(home / 'sheet.jpg', quality=92)
-        write_json(home / 'looks.json', {**record(name), 'sheet': fingerprint(d)})
+        write_json(home / 'looks.json', {**record(name), 'sheet': judged})
         made.append(home / 'sheet.jpg')
     return made
 
@@ -446,8 +502,8 @@ def main(argv=None):
                 for line in size_up(load(name)):
                     print(f'FIX  {name}: {line}')
         elif a.cmd == 'look':
-            got = look(a.name, a.reader, a.sees, a.score, a.fix)
-            print('PASS' if got['score'] >= PASS else 'NOT YET')
+            look(a.name, a.reader, a.sees, a.score, a.fix)
+            print('PASS' if state(a.name) == ([], []) else 'NOT YET')
         else:
             import story
             for who, name in needed(story.load(a.slug)):

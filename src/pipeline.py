@@ -70,7 +70,8 @@ BRIEFS = {
         '2. Fill in src/productions/kit/designs/NAME.json. Big shapes first, then clothes and gear, then small details. Use the painted torso art.\n'
         '3. `studio.cmd src/designs.py sheet NAME` films it in about 15 seconds and puts it above the drawing. Look at it, list the five biggest differences, fix them. Go round at least three times.\n'
         '4. Show work/designs/NAME/sheet.jpg to one fresh pair of eyes that has not seen the file or the script. Ask: who or what is this, does the model match the drawing, and would it pass in a top Roblox game? '
-        'They record it: `studio.cmd src/designs.py look NAME --reader D1 --sees "..." --score 1-5 --fix "..."`. 5 matches the drawing, 4 is ready to film, 3 or less goes back to you.\n'
+        'They record it: `studio.cmd src/designs.py look NAME --reader D1 --sees "..." --score 1-5 --fix "..."`. 5 matches the drawing, 4 is ready to film, 3 or less goes back to you. '
+        'Never vote on your own model. Each reader votes once per version and the lowest score counts. A new drawing or reference needs a new sheet and a new look.\n'
         'People in the crowd need the same care with fewer small details.'),
     'voice': (
         'Run `studio.cmd src/stage.py voice {slug}`. It records each line with the locked cast voices{engine_note}, trims dead air and times the film to the takes. '
