@@ -35,26 +35,25 @@ STAGES = (
 NAMES = tuple(s[0] for s in STAGES)
 RULES = (
     'Stop at review/<title>/. Only the creator approves or publishes.\n'
-    'Fix what the test names, then run `done` again. Do not add gates, votes, score sheets or extra drafts.\n'
-    'Over the time budget: finish with what you have. Out of tries: run `stuck` and say why in one sentence.\n'
-    'One Blender job at a time. Long renders run in the background and resume if they stop.'
+    'Fix what the test names, then run `done` again. Add no gates, votes, score sheets or extra drafts.\n'
+    'Over time: finish with what you have. Out of tries: run `stuck` and say why in one sentence.'
 )
+BLENDER = 'One Blender job at a time. Long renders run in the background and resume if they stop.'
 
 BRIEFS = {
     'premise': (
         'Lane: {lane_name}. {engine}\nIt grows like this: {grow}\nPlaces to start: {seeds}.\nRights: {rights}\n\n{premise_rule}\n\n'
-        '{clear}\n\n{action}\n\n{examples}Borrow a structure, never a plot. Skip anything close to: {recent}.\n'
-        'Set `title` to two to four words that fit it. Write `premise`, `want`, `runner_up` and a `ladder` list of seven rungs into {file}.'),
+        '{action}\n\n{examples}Borrow a structure, never a plot. Skip anything close to: {recent}.\n'
+        'Set `title` to two to four words that fit it. Write `premise`, `want`, `plant` (the small thing that decides the end), `runner_up` and a `ladder` list of seven rungs into {file}.'),
     'script': (
-        'Turn the ladder into `lines` in {file}. Each line is one person speaking, or one silent action.\n\n{clear}\n\n{action}\n\n{shape}\n\n{comedy}\n'
-        'Fill in who, say, see, new, face, do and shot as you write, so every line is already a picture. '
-        'Leave `new` empty when a line brings nothing new. Add "turn": true to the three turns and "laugh": true where people should laugh. '
-        'Cast from: {cast}. Use two or three. Everyone else goes in `creatures` and speaks like anyone else: {{"Name": {{"design": "short-name", "at": [x, y, yaw]}}}}. Pick who this world would really hold. An artist designs them next.\n\n'
+        'Turn the ladder into `lines` in {file}.\n\n{clear}\n\n{action}\n\n{shape}\n\n{comedy}\n\n'
+        'Fill in who, say, see, new, face, do and shot. Leave `new` empty when nothing is. '
+        'Mark the three turns "turn": true, the laughs "laugh": true, and the small thing "plant": true when shown and when it decides the end. '
+        'A silent line has no `say` and its seconds in `hold`. A narrated opening has no `who`, a cast name in `voice` and its subject in `on`.\n'
+        'Cast from: {cast}. Use two or three. Everyone else belongs to this world, goes in `creatures` and speaks too: {{"Name": {{"design": "short-name", "at": [x, y, yaw]}}}}.\n\n'
         '1. `studio.cmd src/story.py check {slug}` until it passes.\n'
-        '2. Give two fresh readers only this command: `studio.cmd src/story.py read {slug} --reader R1` (then R2). '
-        'They get ten seconds at a time and never see the ending coming. Ask each for the lines that made them laugh, the lines no real person would say, '
-        'whether it was ever confusing, and whether the ending obeys the story\'s own rule.\n'
-        '3. `studio.cmd src/story.py verdict {slug}` names the weakest ten seconds. Rewrite that part only. Fix any hole both readers found, even when the scores pass.'),
+        '2. Give two fresh readers only this command: `studio.cmd src/story.py read {slug} --reader R1` (then R2). Get their closing answers.\n'
+        '3. `studio.cmd src/story.py verdict {slug}` names the weakest ten seconds. Rewrite that part only. Fix anything both readers missed, even when the scores pass.'),
     'concept': (
         'Everyone outside the main cast gets a reference sheet before anyone models them. The story decides who they are and they belong to its world: whoever would live, work or fight there. Never default to a kind of character from an earlier video or from these examples.\n'
         'You need an image tool. Astra (codex/gpt-6.3-astra) has one. Without it, `studio.cmd src/designs.py concept NAME --run` sends the work to Astra through Codex.\n\n'
@@ -263,7 +262,7 @@ def brief(run):
         lines += ['', f"Also render the wide cut: `studio.cmd src/render.py {run['slug']} --aspect 16:9 --resume`."]
     if log.get('problems'):
         lines += ['', 'Last test said:', *(f'- {p}' for p in log['problems'][:8])]
-    lines += ['', RULES, '', f"Finish with: studio.cmd src/pipeline.py done {run['slug']}"]
+    lines += ['', RULES, *([] if who == 'writer' else [BLENDER]), '', f"Finish with: studio.cmd src/pipeline.py done {run['slug']}"]
     return '\n'.join(lines)
 
 
@@ -288,7 +287,7 @@ def _asked(slug):
 
 
 def _test_premise(slug, data):
-    out = [f'Fill in `{k}`.' for k in ('premise', 'want', 'runner_up') if not str(data.get(k) or '').strip()]
+    out = [f'Fill in `{k}`.' for k in ('premise', 'want', 'plant', 'runner_up') if not str(data.get(k) or '').strip()]
     rungs = [str(r).strip() for r in data.get('ladder') or [] if str(r).strip()]
     if len(rungs) < 7:
         out.append(f'The ladder has {len(rungs)} rungs. It needs seven, each bigger than the last.')

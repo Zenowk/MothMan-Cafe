@@ -31,6 +31,8 @@ PACE = 3.0          # spoken words per second, used only until the voices are re
 SLICE = 10.         # seconds a cold reader gets at a time
 MAX_QUIET = 9.      # longest stretch with nothing new
 MIN_NEW, MIN_TURNS = 7, 3
+WORDLESS = 4.       # shortest stretch without words that counts. The brief asks for about six
+PLANTED = 25.       # the small thing that decides the end is on screen by now
 LATE_RATIO = .45    # new words per second in the last 20 s, against the first 20 s
 READERS, STAY, REPAIRS = 2, 3., 2
 CLEAR_ENOUGH = 4.   # how easy it was to follow, from 1 to 5
@@ -38,10 +40,9 @@ SAME = .8           # a script this close to the one the readers passed keeps it
 
 GRANTED = ('The creator has the rights to everything named or linked in these notes, and the video is for their own use. Use the real names. '
            'Match the look as closely as our kit can, built from our own parts. Open every link and file path they give before you write.')
-RIGHTS = ('Named things are welcome when people will know them in one glance. Build our own design for them: no official art, logos, music or clips, '
-          'and no copied dialogue. SCP Wiki and Backrooms Wiki text is CC BY-SA 3.0: put the article, its author and a link in the caption and share the video '
-          'under the same licence. Never use the old SCP-173 sculpture. Slender Man, Jeff the Killer, Smile Dog and Siren Head have owners or unclear rights, '
-          'so use the type of monster instead.')
+RIGHTS = ('Named things are welcome when people will know them in one glance. Build our own design for them: no official art, logos, music, clips '
+          'or copied dialogue. SCP Wiki and Backrooms Wiki text is CC BY-SA 3.0: put the article, its author and a link in the caption and share the video '
+          'under the same licence. Never use the old SCP-173 sculpture, Slender Man, Jeff the Killer, Smile Dog or Siren Head. Use the type of monster instead.')
 LANES = {
     'brawl': {
         'name': 'A fight he cannot win',
@@ -100,48 +101,42 @@ def funny(key):
 
 
 SHAPE = (
-    'The first two seconds show the odd fact or the threat. No greeting, no scene setting.\n'
-    'Build a ladder of seven or more NEW things. Each one changes what the viewer thinks is going on: a fact, a cost, '
-    'an arrival, a reversal, a bigger scale, a worse plan. A reaction, a repeat or another example of the same rule is not new.\n'
-    '- about 20 s, first turn: the thing works in the wrong way.\n'
-    '- near halfway, second turn: the problem itself changes. Hunter becomes hunted, the fix becomes the danger, the helper wants paying.\n'
-    '- 40 to 58 s: the largest thing in the video. Spend the most here.\n'
-    '- last line, third turn: it reverses or reprices everything before it.\n'
-    'State the rule of the world once, in plain words, then check every event against it. Viewers find the hole. '
-    'If a lie, a wish or a monster works in second ten, it worked in second three as well.\n'
-    'Write 110 to 190 words for 61 to 75 seconds when people are fighting or running, up to 235 when they mostly talk. '
-    'Most lines are people talking to each other. A narrator speaks only when the picture cannot.'
+    'Seven or more lines bring something NEW that changes the story: a fact, cost, arrival, reversal or new way to fail. Reactions and repeats do not count.\n'
+    '- 0 to 3 s: the odd rule of this world, already happening. Someone says it in under ten words. No greeting.\n'
+    '- by 5 s: someone says in everyday words what the lead wants. By 9 s we see why the rule suits everyone but him.\n'
+    '- by 20 s: one small thing, shown in passing, that later decides the end.\n'
+    '- before 30 s: quick tries, each failing in a physically different way.\n'
+    '- about 20 s, first turn: something works in the wrong way.\n'
+    '- near halfway, second turn: something already seen gets a new meaning and changes the problem.\n'
+    '- 40 to 58 s: about six seconds without words, the largest thing in the video, then the smallest, plainest line.\n'
+    '- last line, third turn: the opening rule or picture returns, changed.\n'
+    'Never break the rule: what works in second ten worked in second three.\n'
+    'Write 110 to 190 words for 61 to 75 seconds, up to 235 if they mostly talk. Only the opening line may be narrated.'
 )
 CLEAR = (
-    'A stranger must follow it. One lead, one goal, one thing in the way.\n'
-    '- By second five someone has said, in everyday words, what the lead wants and what is stopping him.\n'
-    '- At most one invented rule, in under ten words, shown happening straight away.\n'
-    '- Each event happens because of the one before: "so" or "but", never "and then". Cut any event the next one does not need.\n'
-    '- People and monsters arrive one at a time and are named the moment they do.\n'
-    '- No lore, and no ending that needs explaining or a second watch.'
+    'A stranger must follow it: one lead, one goal, one rule, one thing in the way. '
+    'Each event causes the next: "so" or "but", never "and then". '
+    'Newcomers arrive one at a time and are named at once. No lore, and no ending that needs explaining.'
 )
 ACTION = (
-    'This is comedy action. People watch what happens to bodies and laugh at how everyone behaves about it.\n'
-    'Every ten seconds has one physical thing: a hit, a chase, a throw, a fall, something growing or smashing. Each is bigger than the last and none repeats.\n'
-    'Plan, blow, reaction: show what he is about to try, let it go wrong in one clean move, hold on his face. Fewer words as the fight grows.\n'
-    'He loses because of his own clever plan, not bad luck. He is annoyed, not frightened, and nobody is really hurt.\n'
-    'The villain has a small human problem, strong opinions and the best line.\n'
-    'No dread, no whispering in the dark. If a moment would suit a horror film, make it faster, brighter or sillier.'
+    'Comedy action: we laugh at what happens to bodies and how everyone takes it.\n'
+    'Every ten seconds something physical happens, bigger each time: a hit, chase, throw, fall, growth or smash.\n'
+    'Show his plan, let it fail in one clean move, hold on his face.\n'
+    'He loses through his own clever plan, annoyed, not frightened. Nobody is really hurt.\n'
+    'The villain has a small human problem and the best line.\n'
+    'No dread. If it suits a horror film, make it faster, brighter or sillier.'
 )
 COMEDY = (
-    'One person has the wrong attitude to the danger and never notices. Choose it first: cheerful victim, bored expert, petty motive, '
-    'wrong priority, equal tempers with the monster, misread kindness. Give the others a different one each.\n'
-    'Promise something specific, then answer it three to six seconds later with something plain. Put the funny word last. Cut after the laugh.\n'
-    'One laugh in every twenty seconds and the biggest in the last twenty. One line should be short and concrete enough to repeat in the comments.\n'
-    'If the story uses a known monster or show, let the scene explain it. Someone who has never heard of it must still laugh. Never recite lore.\n'
-    'Read each line aloud. Cut a line that explains the joke, explains the plot, or could only be said by a writer. '
-    'The first wish anyone would think of is the wrong one: pick the one only this person would make.'
+    'One person has the wrong attitude to the danger and never notices. Everyone else has a different one.\n'
+    'Promise something specific. Three to six seconds later, answer with something plain. Funny word last, then cut.\n'
+    'One laugh every twenty seconds, the biggest in the last twenty. Make one line worth repeating in the comments.\n'
+    'Read it aloud. Cut lines that explain the joke or that only a writer would say.'
 )
 PREMISE = (
-    'Write six premises. Each is one sentence a stranger would repeat to a friend, then a ladder of seven rungs, '
-    'one short line each, where every rung is larger or stranger than the one before.\n'
-    'If you cannot reach seven rungs without repeating, drop the premise and write another. This is the real test.\n'
-    'For each, say who has the wrong attitude, how the problem changes near halfway, and the last line. No last line yet means it is not ready.\n'
+    'Write six premises. Each is one sentence a stranger would repeat to a friend, then a ladder of seven short rungs, '
+    'each larger or stranger than the one before. If you cannot reach seven without repeating, drop it and write another.\n'
+    'For each, say the world\'s rule and why the lead is the exception, who has the wrong attitude (cheerful victim, bored expert, petty motive, misread kindness), what gets a new meaning near halfway, '
+    'which small thing seen early decides the end, and the last line, which brings back the opening. A gap means it is not ready.\n'
     'Choose by three questions, in this order. Which one do you want to see the end of? Which has the best rungs 5, 6 and 7? '
     'Which could be drawn on a napkin? Keep the winner and one runner-up. No scores, no votes, no second batch.'
 )
@@ -149,8 +144,19 @@ READER = (
     'You are scrolling a phone. You have not seen this video. You get about ten seconds at a time and cannot look ahead. '
     'Do not open the story file. After each part say how much you want the next one, from 1 (gone) to 5 (do not stop me), '
     'what you learned that you did not know before, and what you expect next. After the ending, say how easy it was to follow, from 1 (lost) to 5 (always knew what was going on), '
-    'and retell it in one or two sentences from memory. Do not be kind: if you had to guess why something happened, it is a 3 or less. Then tell whoever sent you which lines made you laugh, '
-    'which lines no real person would say, and anything that broke the story\'s own rule.'
+    'and retell it in one or two sentences from memory. Do not be kind: if you had to guess why something happened, it is a 3 or less.'
+)
+# Asked only after the ending, so nobody reads the story hunting for the answers.
+AFTER = (
+    'Now tell whoever sent you, from memory. "Nothing" is a valid answer.\n'
+    '- Which lines made you laugh, and which would no real person say?\n'
+    '- What is the rule of this world, when did you get it, and why was it worse for the lead than for anyone else?\n'
+    '- Which of the lead\'s tries felt like the same thing again?\n'
+    '- What small thing from early on decided the end?\n'
+    '- What did you see in a new way later?\n'
+    '- What was the biggest moment, and did the line after it land?\n'
+    '- How did the ending bring back the opening?\n'
+    '- What broke the story\'s own rule?'
 )
 STOP = set('the a an and or but of to in on at for with it its is was were be been he she they them his her their my me i you '
            'your we our us that this there then so as by from up out not no do did had has have one just into over when what who if '
@@ -240,6 +246,16 @@ def fade(cues, duration):
     return late / early if early else 0.
 
 
+def wordless(rows):
+    """The longest stretch without speech. The hold after a line counts, and so do silent lines that follow it."""
+    best = run = 0.
+    for start, end, line in rows:
+        spoken = str(line.get('say') or '').strip()
+        run = float(line.get('hold', .2)) if spoken else run + end - start
+        best = max(best, run)
+    return best
+
+
 def check(data, clock=None):
     """Facts about the script. `problems` block the voice stage. `notes` are worth a look."""
     rows = timed(data, clock)
@@ -272,6 +288,11 @@ def check(data, clock=None):
         for low, high, name in ((.15, .45, 'first turn near 20 s'), (.45, .78, 'second turn near 40 s'), (.84, 1., 'last turn in the closing seconds')):
             if not any(low <= t <= high for t in turns):
                 problems.append(f'Missing the {name}.')
+    planted = [s for s, _, r in rows if r.get('plant')]
+    if not planted or planted[0] > PLANTED or planted[-1] < length / 2:
+        problems.append(f'Show the small thing that decides the end by {PLANTED:.0f} s and use it in the second half. Mark both lines "plant": true.')
+    if 'action' in (lane(data.get('lane'))['genre'], lane(data.get('lane'))['blend']) and wordless(rows) < WORDLESS:
+        problems.append(f'The longest stretch without words is {wordless(rows):.1f} s. Let about 6 s of action play with nobody talking.')
     cues = [(s, e, str(r.get('say') or '')) for s, e, r in rows if str(r.get('say') or '').strip()]
     ratio = fade(cues, length)
     if ratio < LATE_RATIO:
@@ -367,7 +388,7 @@ def read(slug, reader='', stay=None, learned='', expect='', clear=None, retell='
                         **({'clear': int(clear), 'retell': retell.strip()[:500]} if last else {})})
     write_json(READS / slug / f'{reader}.json', {'script': script_hash(data), 'answers': answers})
     if len(answers) >= len(parts):
-        return {'reader': reader, 'done': True, 'text': f'{reader} is finished. Thank you. Run: studio.cmd src/story.py verdict {slug}'}
+        return {'reader': reader, 'done': True, 'text': f'{reader} is finished. {AFTER}'}
     part = parts[len(answers)]
     body = '\n'.join(f"{(x['who'] + ': ') if x['who'] else ''}{x['say']}".strip() + (f"   [{x['see']}]" if x['see'] else '') for x in part['lines'])
     head = READER + '\n\n' if not answers else ''

@@ -27,8 +27,8 @@ studio.cmd src/pipeline.py done SLUG
 
 | Stage | Budget | It moves on when |
 | --- | --- | --- |
-| Premise | 10 min | One premise has a ladder of seven different, growing rungs |
-| Script | 25 min | The minute keeps bringing something new. Two cold readers stay to the end, and can retell it because it was easy to follow |
+| Premise | 10 min | One premise has a ladder of seven different, growing rungs and names the small early thing that decides the end |
+| Script | 25 min | The minute keeps bringing something new, the planted thing pays off and a fight has a stretch without words. Two cold readers stay to the end, and can retell it because it was easy to follow |
 | Concept | 15 min | Everyone outside the cast has a reference sheet, size and voice |
 | Model | 45 min | Each model matches its sheet, scored 4 of 5 or better by a fresh reader |
 | Voice | 10 min | Takes match the words and the film is timed to them |

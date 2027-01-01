@@ -30,8 +30,8 @@ def good_story(slug='lift-test'):
     for i, text in enumerate(topics):
         lines.append({'who': 'Nora' if i % 2 else 'Finn', 'say': f'{text} so nobody breathe near number {i} button please thanks okay listen',
                       'see': text, 'new': text, 'face': 'shock', 'do': 'talk', 'shot': 'close' if i % 2 else 'two',
-                      'turn': i in (4, 8, 13), 'laugh': i % 3 == 0, 'react': {'Finn' if i % 2 else 'Nora': 'shock'}})
-    return {'id': slug, 'title': 'Lift-Test', 'lane': 'containment', 'premise': 'A lift charges rent and someone has to pay it.', 'want': 'Get home.',
+                      'turn': i in (4, 8, 13), 'plant': i in (2, 12), 'laugh': i % 3 == 0, 'react': {'Finn' if i % 2 else 'Nora': 'shock'}})
+    return {'id': slug, 'title': 'Lift-Test', 'lane': 'containment', 'premise': 'A lift charges rent and someone has to pay it.', 'want': 'Get home.', 'plant': 'The penguin badge.',
             'runner_up': 'A vampire runs a blood drive.', 'ladder': topics[:7], 'place': {'kind': 'office', 'time': 'night', 'seed': 1}, 'mood': 'sitcom',
             'cast': {'Nora': [0, 0, 0], 'Finn': [1, 0, 0]}, 'lines': lines}
 
@@ -66,6 +66,26 @@ class StoryTests(Bench):
             line['new'], line['say'] = '', data['lines'][2]['say']
         problems = ' '.join(story.check(data)['problems'])
         self.assertIn('Nothing new between', problems)
+
+    def test_the_small_thing_is_shown_early_and_used_late(self):
+        for where in ((), (2,), (12,), (9, 12), (1, 3)):
+            data = good_story()
+            for i, line in enumerate(data['lines']):
+                line['plant'] = i in where
+            self.assertIn('decides the end', ' '.join(story.check(data)['problems']), where)
+
+    def test_comedy_action_plays_a_stretch_without_words(self):
+        data = good_story()
+        for lane, asked in (('brawl', True), ('worlds', True), ('containment', False)):      # talking lanes may keep talking
+            self.assertEqual('without words' in ' '.join(story.check({**data, 'lane': lane})['problems']), asked, lane)
+        data['lines'][9]['hold'] = 1.
+        data['lines'][10:10] = [{'who': '', 'say': '', 'see': 'It falls.', 'hold': 1.5}, {'who': '', 'say': '', 'see': 'It lands.', 'hold': 2.}]
+        self.assertAlmostEqual(story.wordless(story.timed(data)), 4.5)
+        self.assertNotIn('without words', ' '.join(story.check({**data, 'lane': 'brawl'})['problems']))
+        times = [0.]
+        for start, end, _ in story.timed(data):
+            times.append(times[-1] + (end - start) * .9)      # recorded voices keep their own clock
+        self.assertAlmostEqual(story.wordless(story.timed(data, {'times': times})), 1 + 3.5 * .9)
 
     def test_readers_never_see_ahead(self):
         data = self.write(good_story())
@@ -166,6 +186,17 @@ class LineTests(Bench):
         self.assertFalse(result['ok'])
         self.assertIn('Confusing', result['problems'][0])
 
+    def test_readers_are_asked_about_the_craft_only_after_the_ending(self):
+        self.start()
+        data = self.write(good_story())
+        parts, shown = story.slices(data), [story.read('lift-test', 'R1')['text']]
+        for i in range(len(parts)):
+            last = dict(clear=5, retell='A lift wants rent and the man inside has to pay it.') if i == len(parts) - 1 else {}
+            shown.append(story.read('lift-test', 'R1', stay=5, learned='a thing', **last)['text'])
+        for question in ('rule of this world', 'tries', 'small thing', 'new way', 'line after', 'bring back the opening'):
+            self.assertIn(question, shown[-1])
+            self.assertNotIn(question, ' '.join(shown[:-1]))
+
     def test_the_ending_needs_a_retelling(self):
         self.start()
         data = self.write(good_story())
@@ -219,8 +250,11 @@ class LineTests(Bench):
         self.assertIn('six premises', text)
         for later in ('proof', 'scene_gate', 'render.py', 'thumbnail'):
             self.assertNotIn(later, text)
-        for name in pipeline.NAMES:
-            self.assertLess(len(pipeline.brief({**run, 'stage': name}).split()), 750, name)
+        show = {'lead': 'Robin', 'words': 'word ' * 100}      # the creator's note on the show is part of what a writer reads
+        with mock.patch.object(story, 'series', return_value=show):
+            for lane in story.LANES:
+                for name in pipeline.NAMES:
+                    self.assertLess(len(pipeline.brief({**run, 'lane': lane, 'stage': name}).split()), 750, (lane, name))
 
     def test_empty_work_cannot_move_on_and_too_many_fails_stops_for_the_creator(self):
         self.start()
