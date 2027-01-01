@@ -3,6 +3,7 @@
     reference_study.py URL [URL ...]          save a video, its frames, captions and comments
     reference_study.py measure [POST|FILE]    measure every listed reference, or only the ones named
     reference_study.py compare CUT            one of our cuts beside the references, and its three largest gaps
+    reference_study.py strip POST|FILE START END    one moment as a sheet of numbered frames, and how the picture moved
 
 Measures are hints, not a gate."""
 import argparse
@@ -359,6 +360,43 @@ def compare(path):
     return rows
 
 
+def travel(frames):
+    """Each frame beside the one before: percent of the picture that moved, then how far it slid right and down, in percent of its width.
+
+    The slide is the one that fits most of the picture, so a limb is not a camera move. A whip pan is too far to measure."""
+    light = frames.astype(np.float32).mean(3)
+    high, wide = light.shape[1:]
+    rows = [(0., 0., 0.)]
+    for a, b in zip(light, light[1:]):
+        both = np.fft.rfft2(b - b.mean()) * np.conj(np.fft.rfft2(a - a.mean()))
+        fit = np.fft.irfft2(both / (np.abs(both) + 1.), a.shape)
+        y, x = (int(v) for v in np.unravel_index(fit.argmax(), fit.shape))
+        x, y = x - wide * (x > wide // 2), y - high * (y > high // 2)
+        rows.append((round(float((np.abs(a - b) > MOVED).mean() * 100), 1), round(x * 100 / wide, 1), round(y * 100 / wide, 1)))
+    return rows
+
+
+def strip(path, start, end, rate=10):
+    """Every frame from start to end on one sheet beside the video, with its number and time. Returns the sheet and the rows of `travel`."""
+    if not 0 <= start < end or not 1 <= rate <= 60 or (end - start) * rate > 120:
+        raise ValueError("Give a start before the end, 1 to 60 frames a second, and at most 120 frames")
+    wide, high, across = 180, 320, 10
+    run = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-ss", str(start), "-t", str(end - start), "-i", str(path), "-an",
+                          "-vf", f"fps={rate},scale={wide}:{high}:force_original_aspect_ratio=decrease,pad={wide}:{high}:(ow-iw)/2:(oh-ih)/2",
+                          "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=120)
+    if run.returncode or not run.stdout:
+        raise ValueError(f"No picture could be read from {path} at {start}")
+    frames = np.frombuffer(run.stdout, np.uint8).reshape(-1, high, wide, 3)
+    sheet = Image.new("RGB", (across * wide, (len(frames) + across - 1) // across * (high + 14)))
+    for n, frame in enumerate(frames):
+        x, y = n % across * wide, n // across * (high + 14)
+        sheet.paste(Image.fromarray(frame), (x, y + 14))
+        ImageDraw.Draw(sheet).text((x + 3, y + 1), f"{n}   {start + n / rate:.2f}s", fill="white")
+    out = path.parent / f"strip-{start:g}-{end:g}-{rate}.jpg"
+    sheet.save(out, quality=88)
+    return out, travel(frames)
+
+
 def measuring(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     jobs = parser.add_subparsers(dest="job", required=True)
@@ -366,7 +404,22 @@ def measuring(argv):
     one.add_argument("videos", nargs="*", help="Post ids or video files. Default: every reference in the list")
     one.add_argument("--again", action="store_true", help="Measure saved references again")
     jobs.add_parser("compare").add_argument("cut")
+    run = jobs.add_parser("strip")
+    run.add_argument("video", help="A post id or a video file")
+    run.add_argument("start", type=float)
+    run.add_argument("end", type=float)
+    run.add_argument("--rate", type=int, default=10, help="Frames a second")
     args = parser.parse_args(argv)
+    if args.job == "strip":
+        video = CACHE / args.video / "source.mp4" if re.fullmatch(r"\d{15,22}", args.video) else Path(args.video)
+        try:
+            out, rows = strip(video, args.start, args.end, args.rate)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            print("Could not make a strip of", video, exc)
+            return 1
+        print(f"{out}\nframe: percent moved, slide right, slide down")
+        print("  ".join(f"{n}: {m:g} {x:g} {y:g}" for n, (m, x, y) in enumerate(rows)))
+        return 0
     if args.job == "compare":
         videos = [args.cut]
     else:
@@ -387,7 +440,7 @@ def measuring(argv):
 
 
 def main():
-    if sys.argv[1:2] in (["measure"], ["compare"]):
+    if sys.argv[1:2] in (["measure"], ["compare"], ["strip"]):
         return measuring(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("urls", nargs="+")

@@ -146,6 +146,26 @@ class MeasureTests(unittest.TestCase):
         rows = ref.gaps(self.found, [(takes[0], self.found), (takes[1], other)])
         self.assertEqual(next(r for r in rows if r[0] == "brightness")[4], self.found["brightness"])
 
+    def test_a_strip_shows_every_frame_and_finds_the_camera_move(self):
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(ref.measuring(["strip", str(self.root / "clip.mp4"), "1.5", "3", "--rate", "12"]), 0)
+            self.assertEqual(ref.measuring(["strip", str(self.root / "clip.mp4"), "3", "1"]), 1)
+            self.assertEqual(ref.measuring(["strip", str(self.root / "none.mp4"), "0", "1"]), 1)
+        sheet, rows = ref.strip(self.root / "clip.mp4", 1.5, 3, 12)
+        with ref.Image.open(sheet) as picture:
+            self.assertEqual(picture.size, (1800, 2 * 334))
+        self.assertIn(str(sheet), out.getvalue())
+        self.assertEqual(len(rows), 18)
+        self.assertLess(rows[3][0], 1)
+        self.assertEqual(max(range(15), key=lambda n: rows[n][0]), 6)      # the cut at two seconds. The flash comes after these
+        self.assertGreater(rows[6][0], 50)
+        room = np.random.default_rng(2).integers(0, 255, (320, 180, 3), np.uint8)
+        arm = room.copy()
+        arm[100:180, 60:120] = 255
+        moved = ref.travel(np.stack([room, np.roll(room, (-9, 18), (0, 1)), np.roll(room, (-9, 18), (0, 1))]))
+        self.assertEqual([row[1:] for row in moved], [(0, 0), (10, -5), (0, 0)])
+        self.assertEqual(ref.travel(np.stack([room, arm]))[1][1:], (0, 0))
+
     def test_three_gaps_are_three_problems(self):
         refs = [("hook, timing, acting, models, voices, sound", self.found)] * 3
         ours = {**self.found, "cuts_per_minute": 90, "shot_median": 9, "brightness": 1, "colour": 1}
