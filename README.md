@@ -121,13 +121,7 @@ studio.cmd src/daily_loop.py schedule --time 08:00
 
 ### T3 Code teams
 
-Open the project in T3 Code with the `t3` command available. In **Automated Hub > Sources & Loop**, select **T3 Code (multi-agent)**. Choose a lead and any stage overrides using `provider/model` IDs from your installation. A blank lead uses the project default. Blank stages inherit the lead. The suggestions are examples and availability depends on your T3 providers.
-
-**Save T3 settings** remembers the runner and team locally without starting a job. **Start T3 Code** sends the brief to one project thread and instructs the lead to delegate the six stages. Review tracks the CLI result. Follow progress, answer questions and stop the thread in T3 Code. Auto-next uses the saved team when enabled. The Windows daily schedule keeps its separate command.
-
-### T3 Code teams
-
-Open the project in T3 Code with the `t3` command available. In **Automated Hub > Sources & Loop**, select **T3 Code (multi-agent)**. Choose a lead and any stage overrides using `provider/model` IDs from your installation. A blank lead uses the project default. Blank stages inherit the lead. The suggestions are examples and availability depends on your T3 providers.
+Open the project in T3 Code with the `t3` command available. In **Automated Hub > Sources & Loop**, select **T3 Code (multi-agent)**. Choose a lead and any stage overrides using `provider/model` IDs from your installation. A blank lead uses the project default. Blank stages inherit the lead. A team saved before the artist and builder roles existed gets the recommended model for each. The suggestions are examples and availability depends on your T3 providers.
 
 **Save T3 settings** remembers the runner and team locally without starting a job. **Start T3 Code** sends the brief to one project thread and instructs the lead to delegate the six stages. Review tracks the CLI result. Follow progress, answer questions and stop the thread in T3 Code. Auto-next uses the saved team when enabled. The Windows daily schedule keeps its separate command.
 

@@ -139,6 +139,64 @@ class BrowserReview(unittest.TestCase):
         expect(page.locator('[data-t3-stage]')).to_have_count(0)
         expect(page.locator('#st-omp-model')).to_be_visible()
 
+    def test_old_team_and_half_typed_notes_survive_a_running_repaint(self):
+        self.start()
+        dispatch, loop = app.review_studio.dispatch, Path.cwd() / 'loop'
+        sched = app.review_studio.daily_loop.load_schedule(loop)
+        sched.update(omp_runner='t3', t3_team={'lead': 'claudeAgent/claude-sonnet-5-6'})
+        sched['presets'] = {**sched['presets'], 'references': [
+            {'file': letter * 16 + '.png', 'kind': 'world', 'note': ''} for letter in 'ab']}
+        app.review_studio.daily_loop.save_schedule(sched, loop)
+
+        busy = []
+
+        def running_dispatch(action, body):
+            res = dispatch(action, body, loop_dir=loop)
+            for part in (res, res.get('state') or {}):
+                if 'omp' in part:
+                    part['omp'] = {**part['omp'], 'running': bool(busy)}
+            return res
+
+        self.enterContext(patch.object(app.review_studio, '_find_runner_bin', return_value='t3.cmd'))
+        self.enterContext(patch.object(app.review_studio, 'dispatch', running_dispatch))
+        page = self.page()
+        self.tab(page, 'studio')
+        expect(page.locator('[data-t3-stage=concept_art]')).to_have_value('codex/gpt-6.3-astra')
+        expect(page.locator('[data-t3-stage=sculptor]')).to_have_value('claudeAgent/claude-opus-5-6')
+        expect(page.locator('[data-t3-stage=model_rig]')).to_have_value('')
+
+        busy.append(True)       # the team panel is hidden during a run
+        page.reload()
+        self.tab(page, 'studio')
+
+        def wait_repaint():
+            page.evaluate("document.querySelector('.studio-wrap').dataset.old = '1'")
+            expect(page.locator('.studio-wrap[data-old]')).to_have_count(0, timeout=9000)
+
+        def saved():
+            return app.review_studio.daily_loop.load_schedule(loop)['presets']
+
+        note, world = page.locator('[data-ref-note="1"]'), page.locator('#st-world-note')
+        note.click()
+        page.keyboard.type('the ')
+        with page.expect_response('**/api/studio/state'):       # a redraw and a late load land mid-word
+            page.evaluate("StudioHub.render(document.getElementById('main'))")
+        page.keyboard.type('red ')
+        wait_repaint()
+        expect(note).to_have_value('the red ')
+        expect(note).to_be_focused()
+        page.keyboard.type('roof')
+        wait_repaint()
+        with page.expect_response('**/api/studio/auto_presets'):
+            world.click()       # no key pressed since the repaint, and it still saves
+        self.assertEqual([r['note'] for r in saved()['references']], ['', 'the red roof'])
+        page.keyboard.type('a busy harbour')
+        wait_repaint()
+        expect(world).to_be_focused()
+        with page.expect_response('**/api/studio/auto_presets'):
+            note.click()
+        self.assertEqual(saved()['world_note'], 'a busy harbour')
+
     def test_layout_switch_keyboard_touch_and_large_text(self):
         self.start()
         for width in (360,768,1440):

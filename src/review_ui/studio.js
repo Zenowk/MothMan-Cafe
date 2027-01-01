@@ -232,8 +232,8 @@
     if (adoptNotes((res?.state || res)?.schedule)) setTimeout(() => {      // after the caller has stored the new state
       const at = document.activeElement?.id;
       if (!host?.isConnected || !state) return;
-      paint(host);
-      if (at) document.getElementById(at)?.focus();
+      repaintWhileTyping(host);
+      if (at && document.activeElement?.id !== at) document.getElementById(at)?.focus();
     });
     return res;
   };
@@ -258,7 +258,7 @@
       state = await call('state');
       if (state.schedule && !scheduleInfo) {
         scheduleInfo = state.schedule;
-        t3Team = { ...state.schedule.t3_team };
+        t3Team = { ...state.role_defaults, ...state.schedule.t3_team };
         if (state.schedule.omp_runner) ompRunner = state.schedule.omp_runner;
         if (state.schedule.omp_model) ompModel = state.schedule.omp_model;
         if (state.schedule.omp_thinking) ompThinking = state.schedule.omp_thinking;
@@ -267,7 +267,7 @@
           ompPresets = { ...ompPresets, ...state.schedule.presets };
         }
       }
-      paint(container);
+      repaintWhileTyping(container);
     } catch (e) { err(e); }
     finally { loading = false; }
   }
@@ -945,6 +945,26 @@
     bind(container);
   }
 
+  // A repaint replaces the box being typed in. Put the cursor back, and still save the text when the creator leaves the box.
+  function repaintWhileTyping(container) {
+    const old = document.activeElement;
+    if (!container.contains(old) || !old.matches('textarea[id], [data-ref-note]')) return paint(container);
+    const { selectionStart, selectionEnd, scrollTop } = old;
+    const unsaved = old.dataset.unsaved || old.value !== old.defaultValue;
+    const key = old.id ? `#${old.id}` : `[data-ref-note="${old.dataset.refNote}"]`;
+    old.onchange = old.onblur = null;
+    paint(container);
+    const box = container.querySelector(key);
+    if (!box) return;
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(selectionStart, selectionEnd);
+    box.scrollTop = scrollTop;
+    if (!unsaved || !box.onchange) return;
+    box.dataset.unsaved = '1';
+    box.onblur = e => box.onchange(e);
+    box.addEventListener('change', () => { box.onblur = null; delete box.dataset.unsaved; });
+  }
+
   function bind(container) {
     container.querySelectorAll('[data-st-tab]').forEach(b => b.onclick = () => { subtab = b.dataset.stTab; paint(container); });
     const q = sel => container.querySelector(sel);
@@ -972,7 +992,7 @@
             state.omp = res.omp;
             state.harnesses = res.harnesses;
           }
-          paint(container);
+          repaintWhileTyping(container);
         } catch {}
       }, 3000);
     }
@@ -1091,7 +1111,10 @@
       try { img.src = refPictures[img.dataset.refImg] ||= (await call('reference_view', { file: img.dataset.refImg })).data; } catch { img.alt = 'This picture is missing'; }
     });
     container.querySelectorAll('[data-ref-kind]').forEach(s => s.onchange = () => { ompPresets.references[s.dataset.refKind].kind = s.value; saveNotes('Reference saved'); });
-    container.querySelectorAll('[data-ref-note]').forEach(s => s.onchange = () => { ompPresets.references[s.dataset.refNote].note = s.value.trim(); saveNotes('Reference saved'); });
+    container.querySelectorAll('[data-ref-note]').forEach(s => {
+      s.oninput = () => { ompPresets.references[s.dataset.refNote].note = s.value; };
+      s.onchange = () => { ompPresets.references[s.dataset.refNote].note = s.value.trim(); saveNotes('Reference saved'); };
+    });
     container.querySelectorAll('[data-ref-drop]').forEach(b => b.onclick = async () => { ompPresets.references.splice(+b.dataset.refDrop, 1); await saveNotes('Picture removed'); paint(container); });
     container.querySelectorAll('[data-impact]').forEach(b => b.onclick = async () => {
       ompPresets.impact_frames = b.dataset.impact;
@@ -1415,7 +1438,7 @@
   window.StudioHub = {
     render(container) {
       host = container;
-      paint(container);
+      repaintWhileTyping(container);
       refresh(container);
     },
   };

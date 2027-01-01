@@ -242,12 +242,20 @@ def _t3_team(raw) -> dict[str, str]:
             if not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,79}/[a-zA-Z0-9_][a-zA-Z0-9_.:/-]{0,127}', target):
                 raise ValueError(f'Use provider/model for {stage}, for example codex/gpt-6.3-astra.')
             team[stage] = target
+        elif stage in _ROLE_DEFAULTS:
+            team[stage] = ''        # the creator chose "Same as lead"
     return team
 
 
+def _fill_team(team: dict) -> dict[str, str]:
+    """Give roles that are newer than a saved team their recommended model. A saved choice stays."""
+    return {**_ROLE_DEFAULTS, **team}
+
+
 def _t3_prompt(prompt: str, team: dict, env: dict) -> str:
+    team = _fill_team(team)
     routes = '\n'.join(
-        f'- {stage} ({_STAGE_LABELS[stage]}): {team.get(stage, "inherit lead")}'
+        f'- {stage} ({_STAGE_LABELS[stage]}): {team.get(stage) or "inherit lead"}'
         + (f' | backup: {team["backup_" + stage]}' if f'backup_{stage}' in team else '')
         for stage in _STAGE_ORDER)
     # A server-side thread does not inherit the CLI client's render environment.
@@ -262,7 +270,7 @@ def _t3_prompt(prompt: str, team: dict, env: dict) -> str:
         'continuing from any files already written, and say in your reply which model ran it. '
         'If it has no backup or the backup also fails, report the blocked stage. Never pick any other model. '
         'Each role covers these pipeline.py stages: ' + '; '.join(f'{r} = {", ".join(s)}' for r, s in _ROLE_STAGES.items()) + '. '
-        'concept_art must run on a model with an image tool. If it has no target, use codex/gpt-6.3-astra for it. '
+        'concept_art must run on a model with an image tool. If it inherits a lead without one, use codex/gpt-6.3-astra for it. '
         'Give a role only its own brief. Use fresh readers and critics, separate from the makers. Wait for results before advancing. '
         'Report each stage via studio.cmd src/review_studio.py heartbeat --harness "T3 Code" '
         '--stage STAGE --status running|done|blocked --episode ID.\n'
@@ -571,6 +579,8 @@ _STAGE_LABELS = {
     'animation_qa': 'Ten-second critic',
     'render_critic': 'Render and package',
 }
+# Used when a saved team has no entry for the role at all.
+_ROLE_DEFAULTS = {'concept_art': 'codex/gpt-6.3-astra', 'sculptor': 'claudeAgent/claude-opus-5-6'}
 # Saved teams use these role keys. Each role covers these pipeline stages.
 _ROLE_STAGES = {'research_radar': ('premise',), 'script': ('script',), 'prose_doctor': ('script',),
                 'concept_art': ('concept',), 'sculptor': ('model',), 'model_rig': ('voice', 'film'), 'animation_qa': ('scene',), 'render_critic': ('render', 'package')}
@@ -846,6 +856,7 @@ def build_state(
         'scorecard': build_scorecard(loop_dir / 'run-metrics.jsonl'),
         'stage_order': list(_STAGE_ORDER),
         'stage_labels': _STAGE_LABELS,
+        'role_defaults': _ROLE_DEFAULTS,
         'known_harnesses': list(KNOWN_HARNESSES),
         'schedule': daily_loop.schedule_command(
             sched_saved.get('time', '08:00'),
@@ -927,8 +938,8 @@ def build_stage_prompt(
     tier_map = daily_loop.resolve_tier_models(selected_model)
     tier_cfg = tier_map.get(routing['tier'], tier_map['balanced'])
     if routing['harness'] == 'T3 Code':
-        team = _t3_team(schedule.get('t3_team'))
-        model = team.get(stage, team.get('lead', 'project default'))
+        team = _fill_team(_t3_team(schedule.get('t3_team')))
+        model = team.get(stage) or team.get('lead', 'project default')
         if f'backup_{stage}' in team:
             model += f' (backup if out of usage: {team["backup_" + stage]})'
         tier_cfg = {'model': model, 'thinking': 'auto'}

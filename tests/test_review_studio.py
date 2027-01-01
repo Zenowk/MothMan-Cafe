@@ -496,6 +496,31 @@ class ReviewStudioTests(unittest.TestCase):
                 self.assertNotIn('--provider', calls[2][0])
                 self.assertNotIn('--model', calls[2][0])
 
+    def test_old_team_gets_artist_and_builder_models(self):
+        artist, builder = 'codex/gpt-6.3-astra', 'claudeAgent/claude-opus-5-6'
+        lead = 'claudeAgent/claude-sonnet-5-6'
+        cases = [   # saved team, then the artist and builder it must end up with
+            ({'lead': lead, 'script': 'codex/gpt-6.2-sol'}, artist, builder),
+            ({'lead': lead, 'concept_art': 'antigravity/gemini-4-neon'}, 'antigravity/gemini-4-neon', builder),
+            ({'lead': lead, 'sculptor': 'codex/gpt-6.2-sol'}, artist, 'codex/gpt-6.2-sol'),
+            ({'lead': lead, 'sculptor': ''}, artist, None),      # "Same as lead" is a choice too
+        ]
+        for saved, drawn_by, built_by in cases:
+            with self.subTest(saved=saved), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                review_studio.set_auto_chain(False, runner='t3', t3_team=saved, loop_dir=root)
+                stored = review_studio.daily_loop.load_schedule(root)['t3_team']
+                self.assertEqual(stored, saved)
+                prompt = review_studio._t3_prompt('Make one video', review_studio._t3_team(stored), {})
+                self.assertIn(f'- concept_art (Character drawings): {drawn_by}\n', prompt)
+                self.assertIn(f'- sculptor (Character models): {built_by or "inherit lead"}\n', prompt)
+                self.assertIn('- model_rig (Voices and shots): inherit lead\n', prompt)
+                routing = root / 'routing.json'
+                routing.write_text(json.dumps({s: {'harness': 'T3 Code', 'tier': 'balanced'} for s in review_studio._STAGE_ORDER}))
+                for role, model in (('concept_art', drawn_by), ('sculptor', built_by or lead)):
+                    text = review_studio.build_stage_prompt(role, loop_dir=root, routing_path=routing)['text']
+                    self.assertIn(f'-> {model} / auto', text)
+
     def test_omp_start_log_stop_lifecycle(self):
         class FakeProc:
             def __init__(self, cmd, **kwargs):
