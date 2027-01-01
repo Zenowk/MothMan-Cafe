@@ -686,6 +686,7 @@ class Player:
     """Everything one person does, as a list of timed directions. Any second can be asked for in any order."""
 
     falls = dashes = ()
+    lag = 0.      # seconds the picture is behind the voice, just after an impact frame
     # A creature has its own numbers for these. This is a person.
     base, head_high, fore, girth, wide, sight, close = 1., .865, 0., .31, .74, 1.58, 1.
 
@@ -818,6 +819,7 @@ class Player:
         return x, y, yaw, v * cycles if 0 < u < 1 else 0., far
 
     def level(self, t):
+        t += self.lag
         for start, end, levels in self.voice:
             if start <= t < end:
                 if levels is None:
@@ -1583,6 +1585,7 @@ class Film:
         from mathutils import Vector
         if self.ink:
             self.ink.show(None, None)
+        clock = t
         t, drawing = slapstick.held(t, self.blows)
         shot = self.shot_at(t)
         if shot['on'] in self.players and 'facing' not in shot:
@@ -1593,7 +1596,10 @@ class Film:
         heads = {n: p.head(t) for n, p in self.players.items()}
         heads.update({k: v[:3] for k, v in self.anchors.items()})
         for p in self.players.values():
+            # The body waits for an impact frame and the voice does not, so the lips follow the voice. A drawing stays still.
+            p.lag = clock - t if drawing is None else 0.
             p.pose(t, heads)
+            p.lag = 0.
         for start, item, name, at in self.held:
             if start <= t:
                 ob = self.props[item]
@@ -1739,7 +1745,7 @@ def source_hash(slug):
 
 
 # This code never touches a picture, so changing it must not cost a new render.
-OFF_CAMERA = {'_paths', 'source_hash', 'picture_hash', 'blender', 'quiet', 'retime', 'draft_film', 'tighten', 'cut_off', 'heard_through',
+OFF_CAMERA = {'_paths', 'source_hash', 'picture_hash', 'blender', 'quiet', 'retime', 'stale_mix', 'remix', 'draft_film', 'tighten', 'cut_off', 'heard_through',
               'voice', 'misheard', 'listen', 'episodes', 'main'}
 
 
@@ -1792,22 +1798,38 @@ def quiet(data):
 def retime(slug):
     """Words, tones and holds set the timing. When they change after recording, only the changed lines are recorded again.
 
-    The mix and captions follow. Recording by hand leaves them behind, so their age is checked too."""
+    The mix and captions follow."""
     import story as words
     from review_store import read_json
-    from stories import audio_dir
-    source = _paths(slug)[0].with_suffix('.clock.json')
-    clock = read_json(source, None)
+    clock = read_json(_paths(slug)[0].with_suffix('.clock.json'), None)
     changed = bool(clock) and clock.get('script') != words.voice_hash(words.load(slug))
     if changed:
         voice(slug, draft=bool(clock.get('draft')))
-    captions = audio_dir(slug) / 'captions.json'
-    if clock and (changed or not captions.is_file() or captions.stat().st_mtime < source.stat().st_mtime):
+    remix(slug, changed)
+
+
+def stale_mix(slug):
+    """Is the mix older than the takes, or made with other sound effects? A hit, a step or an impact frame moves sounds without touching the voices."""
+    import story as words
+    import story_sound
+    from review_store import read_json
+    from stories import audio_dir
+    source, home = _paths(slug)[0].with_suffix('.clock.json'), ROOT / audio_dir(slug)
+    clock, captions, data = read_json(source, None), home / 'captions.json', words.load(slug)
+    if not clock or clock.get('script') != words.voice_hash(data):
+        return False      # new words need new takes first
+    return bool(not captions.is_file() or captions.stat().st_mtime < source.stat().st_mtime
+                or read_json(home / 'sounds.json', None) != story_sound.mark(data, clock))
+
+
+def remix(slug, force=False):
+    """Mix the recordings again when the mix no longer fits the story. It never records a voice."""
+    if force or stale_mix(slug):
         import subprocess
         done = subprocess.run([sys.executable, str(ROOT / 'src' / 'audio.py'), slug, '--recordings-only'], capture_output=True, text=True, encoding='utf-8', errors='replace')
         if done.returncode:
             raise RuntimeError(done.stderr[-800:] or done.stdout[-800:])
-        print('The recordings changed, so the film was mixed again.')
+        print('The recordings or the sound effects changed, so the film was mixed again.')
 
 
 def proof(slug, width=360):

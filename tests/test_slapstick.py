@@ -65,6 +65,47 @@ class FallTests(unittest.TestCase):
         self.assertEqual(got, ['whoosh', 'punch', 'thud'])
         self.assertTrue({n for how in slapstick.HOW for _, n in slapstick.sounds({'hit': {'Ann': how}, 'up': ['Ann'], 'pop': {'Ann': {'text': 'UP', 'color': 'gold'}}, 'aura': {'Ann': 'red'}}, 0., 3.)} <= set(story_sound.SOUNDS))
 
+    def test_every_sound_waits_for_the_picture_an_impact_frame_holds(self):
+        sound = {'flat': 'thud', 'trip': 'thud', 'fly': 'thud', 'launch': 'twinkle', 'spin': 'punch', 'squash': 'squish'}
+        for how in slapstick.HOW:
+            for cast, victim in (({'cast': {'Ann': [0, 0], 'Bob': [1, 0]}}, 'Ann'), ({'cast': {'Ann': [0, 0]}, 'creatures': {'Blob': {'body': 'blob', 'at': [2, 0, 0], 'size': 3}}}, 'Blob')):
+                line = {'hit': {victim: {'how': how, 'impact': True, 'at': 1.3}}, 'sound': {'name': 'glass', 'at': 1.5}, 'hold': 2.}
+                data = {**story(), **cast, 'impact_frames': 'big', 'lines': [line, {'who': 'Ann', 'say': 'Ow.'}]}
+                rows = [(0., 3.5, line), (3.5, 5., data['lines'][1])]
+                plan, blows = story_sound.cues(data, rows), slapstick.impacts(data, rows)
+                self.assertEqual(blows, [1.3])
+                seen = lambda film: next(i / 240 for i in range(1200) if slapstick.held(i / 240, blows)[0] >= film)      # when a viewer first sees it
+                heard = lambda name: [t for t, n, _ in plan if n == name][-1]
+                land = 1.3 + {'launch': slapstick.HOW[how] + .1, 'spin': 0., 'squash': 0.}.get(how, slapstick.HOW[how])
+                for name, film in ((sound[how], land), ('boom', 1.3), ('glass', 1.5)):
+                    self.assertLess(abs(heard(name) - seen(film)), .05, (how, victim, name))
+                self.assertGreater(heard('glass'), 1.7)      # it really waited
+                self.assertIn((1.5, 'glass', 0.), story_sound.cues({**data, 'impact_frames': 'off'}, rows))
+        times = [slapstick.shown(i / 100, [1.3]) for i in range(400)]
+        self.assertEqual(times, sorted(times))
+
+    def test_lips_stay_on_the_voice_while_the_body_catches_up(self):
+        levels, said = [round(i / 200, 3) for i in range(200)], []
+        p = stage.Player.__new__(stage.Player)
+        p.voice, p.name, p.falls = [(0., 8., levels)], 'Ann', []
+        p.here = p.head = lambda t: (0, 0, 1)
+        p.pose = lambda t, heads: said.append((t, p.level(t)))
+        film = mock.MagicMock(players={'Ann': p}, blows=[1.], held=[], flying={}, folk=[], start={}, anchors={}, hidden=[], ink=None, extra=None)
+        film.shot_at.return_value = {'on': 'Ann', 'facing': 0., 'mood': film.rig.mood}
+        film.lens.return_value = (0, 0, 0), (0, 0, 0), (0, 0, 0), 1., 1
+        maths, extras = ModuleType('mathutils'), ModuleType('bpy_extras.object_utils')
+        maths.Vector, extras.world_to_camera_view = mock.MagicMock(), lambda *a: (.5, .5)
+        times = .5, 1.5, 1.7, 2.5, 1.1
+        with mock.patch.dict('sys.modules', {'mathutils': maths, 'bpy_extras': ModuleType('bpy_extras'), 'bpy_extras.object_utils': extras}), \
+                mock.patch.object(stage, 'bpy', mock.MagicMock()), mock.patch.object(slapstick, 'Ink', mock.MagicMock()):
+            for t in times:
+                stage.Film.frame(film, t)
+        for t, (body, mouth) in zip(times[:4], said):
+            self.assertAlmostEqual(mouth, levels[int(t * stage.RATE + 1e-6)], delta=.006)
+            self.assertEqual(body < t - .05, t in (1.5, 1.7))
+        self.assertEqual(said[4][1], levels[int(1.03 * stage.RATE)])      # the drawing itself stays still
+        self.assertEqual(p.lag, 0.)
+
 
 def thing(name, *paints, parent=None, **more):
     """A stand in for a Blender object."""

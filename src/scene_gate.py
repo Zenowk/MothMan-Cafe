@@ -157,6 +157,10 @@ def render(story, at, seconds=DEFAULT, *, width=1080, fps=24) -> dict:
     import motion_qa
     from three_render import ThreeSession
     ep = get_episode(story)
+    kit = str(getattr(ep, 'scene_module', '')).endswith('.json')
+    if kit:
+        import stage
+        stage.remix(story)      # a sound effect may have moved since the mix
     start, end = window(ep, at, seconds)
     gate = evaluate(ep)
     if gate['state'] == 'blocked':
@@ -171,14 +175,13 @@ def render(story, at, seconds=DEFAULT, *, width=1080, fps=24) -> dict:
     clip, sheet = home / f'take-{number}.mp4', home / f'take-{number}.jpg'
     size = (width, round(width * 16 / 9 / 2) * 2)
     source = ''
-    if str(ep.scene_module).endswith('.json'):
-        import stage
+    if kit:
         source = stage.source_hash(story)      # before filming, so an edit made meanwhile still counts as an edit
     first, last = round(start * fps), round(end * fps)
     capture = {'eevee': render_session, 'three': ThreeSession}[ep.renderer]
     with TemporaryDirectory(dir=home) as temp:
         frames = Path(temp)
-        if str(ep.scene_module).endswith('.json'):
+        if kit:
             # These are the film's own frames, so passing the gate also finishes this part of the film.
             from eevee_render import film_frames
             bank = ROOT / 'work' / 'frames' / f'{story}-9x16'

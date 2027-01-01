@@ -230,13 +230,16 @@ def run(
         Path(__file__).resolve().parents[1] / 'work' / 'frames' / f"{story}-{aspect.replace(':', 'x')}"
     )
 
+    kit = not preview and str(getattr(ep, 'scene_module', '')).endswith('.json')
+    if kit:
+        import stage
+        stage.remix(story)      # before the gate, which listens to the mix
     if not preview:
         import scene_gate
         scene_gate.require(story, frames_dir=seq_dir, ranges=ranges, fps=use_fps)
 
     source = ''
-    if not preview and str(getattr(ep, 'scene_module', '')).endswith('.json'):
-        import stage
+    if kit:
         source = stage.source_hash(story)      # before filming, so an edit made meanwhile still counts as an edit
     cuts = ('YouTube.mp4',) if aspect == '16:9' else ('TikTok.mp4', 'Scored.mp4') if scored else ('TikTok.mp4',)
     # Only a run that looks at every frame can say which version the cut shows.

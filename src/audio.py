@@ -228,6 +228,12 @@ def produce(story, *, recordings_only=False):
     from review_speech import accepted
     from soundtrack import mix
     ep = get_episode(story)
+    sounds = ''
+    if str(ep.scene_module).endswith('.json'):
+        import story as words
+        import story_sound
+        from review_store import read_json
+        sounds = story_sound.mark(words.load(ep.id), read_json(words.path(ep.id).with_suffix('.clock.json'), None))      # before mixing, so an edit made meanwhile still counts
     labels, _ = check_script(ep)
     selected = accepted(ep)
     voices = _local_voices(ep, selected, recordings_only)
@@ -256,6 +262,8 @@ def produce(story, *, recordings_only=False):
     for name, data in [('narration', stem), ('mix', scored), ('clean', clean)]:
         sf.write(folder / f'{name}.wav', data, RATE, subtype='PCM_24')
     (folder / 'captions.json').write_text(json.dumps(cues, indent=1), encoding='utf-8')
+    if sounds:
+        (folder / 'sounds.json').write_text(json.dumps(sounds), encoding='utf-8')
     # Lets the encoder refuse stems whose hits no longer match the cue list.
     if impacts:
         from vfx import write_marker

@@ -367,10 +367,9 @@ def _test_voice(slug, data):
     if not clock:
         raise NotYet(f'No recording matches these words. Run: studio.cmd src/stage.py voice {slug}')
     out = story.check(data, clock)['problems']
-    from stories import audio_dir
-    made = ROOT / audio_dir(slug) / 'captions.json'
-    if not made.is_file() or made.stat().st_mtime < story.path(slug).with_suffix('.clock.json').stat().st_mtime:
-        out.append(f'The mix is older than the takes. Run: studio.cmd src/audio.py {slug} --recordings-only')
+    import stage
+    if stage.stale_mix(slug):
+        out.append(f'The mix is older than the takes or the sound effects. Run: studio.cmd src/audio.py {slug} --recordings-only')
     return out
 
 

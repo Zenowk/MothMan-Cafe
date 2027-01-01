@@ -375,7 +375,7 @@ class LineTests(Bench):
         for target, name, value in ((stories, 'review_dir', lambda _: review), (publish, 'review_dir', lambda _: review), (render, 'review_dir', lambda _: review),
                                     (publish, 'get_episode', lambda _: ep), (render, 'get_episode', lambda _: ep), (stories, 'get_episode', lambda _: ep),
                                     (publish, '_source_files', lambda _: {}), (publish, '_workspace_revision', lambda _: ''), (publish, 'sync_vault', mock.Mock()),
-                                    (publish, '_update_note_frontmatter', mock.Mock()), (render, 'load_captions', lambda _: []), (render, 'encode_frame_sequence', encode),
+                                    (publish, '_update_note_frontmatter', mock.Mock()), (stage, 'remix', mock.Mock()), (render, 'load_captions', lambda _: []), (render, 'encode_frame_sequence', encode),
                                     (scene_gate, 'require', mock.Mock()), (daily_loop, 'run_quality_gate', self.gate)):
             p = mock.patch.object(target, name, value)
             p.start()
@@ -398,6 +398,7 @@ class LineTests(Bench):
     def test_a_changed_character_or_story_needs_a_new_cut(self):
         data, film = self.filmed()
         film()
+        stage.remix.assert_called_once_with('lift-test')      # a moved sound reaches the cut
         self.at('render')
         self.assertEqual(pipeline.finish('lift-test')['stage'], 'package')
         self.assertEqual(pipeline._test_package('lift-test', data), [])      # nothing changed
@@ -481,6 +482,7 @@ class LineTests(Bench):
         self.at('scene')
         good = dict.fromkeys(scene_gate.CRITERIA, 4)
         scene_gate.render('lift-test', 12., 8., width=54)
+        stage.remix.assert_called_once_with('lift-test')
         scene_gate.record_verdict('lift-test', 'critic', good, heard=True, note='The fall at three seconds lands hard')
         self.assertEqual(pipeline._test_scene('lift-test', data), [])
         self.redesign(size=4)
@@ -648,6 +650,7 @@ class RetimeTests(unittest.TestCase):
             clock = source.with_suffix('.clock.json')
             clock.write_text('{"script": "same"}', encoding='utf-8')
             captions.write_text('[]', encoding='utf-8')
+            (home / 'sounds.json').write_text(json.dumps(story_sound.mark({}, {'script': 'same'})), encoding='utf-8')
             with mock.patch.object(stage, '_paths', return_value=(source, home)), mock.patch.object(stories, 'audio_dir', return_value=home), \
                     mock.patch.object(words, 'load', return_value={}), mock.patch.object(words, 'voice_hash', return_value='same'), \
                     mock.patch.object(stage, 'voice') as record, mock.patch('subprocess.run', return_value=mock.Mock(returncode=0)) as mixed:
@@ -659,6 +662,46 @@ class RetimeTests(unittest.TestCase):
                 mixed.assert_called_once()
                 record.assert_not_called()
 
+    def test_an_impact_added_after_the_mix_causes_one_new_mix_and_leaves_the_voice_alone(self):
+        import audio
+        import soundfile as sf
+        import soundtrack
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+            source, take = home / 'x.json', home / 'take.wav'
+            sf.write(take, .3 * np.sin(np.arange(24000) * .05), 24000)
+            line = {'who': 'Ann', 'say': 'Watch this.', 'hit': {'Ann': {'how': 'fly', 'at': 1.2}}, 'hold': 2.}
+            data = {'id': 'x', 'mood': 'sitcom', 'cast': {'Ann': [0, 0]}, 'impact_frames': 'big', 'lines': [line]}
+            write = lambda: source.write_text(json.dumps(data), encoding='utf-8')
+            files = lambda: [(home / n).read_bytes() for n in ('narration.wav', 'captions.json', 'clean.wav')]
+            write()
+            source.with_suffix('.clock.json').write_text(json.dumps({'script': story.voice_hash(data), 'times': [0., 3.]}), encoding='utf-8')
+            ep = stories.Episode(id='x', title='X', part=None, duration=4, script=[(0, line['say'])], scene_module='x.json', sound_key='x', recordings={0: str(take)})
+
+            def mix(*a, **k):
+                audio.produce('x', recordings_only=True)
+                return mock.Mock(returncode=0)
+            with mock.patch.object(stage, '_paths', return_value=(source, home)), mock.patch.object(stories, 'audio_dir', return_value=home), \
+                    mock.patch.object(audio, 'audio_dir', return_value=home), mock.patch.object(story, 'path', return_value=source), \
+                    mock.patch.object(audio, 'get_episode', return_value=ep), mock.patch.object(soundtrack, 'get_episode', return_value=ep), \
+                    mock.patch('check.check_script', return_value=({}, 0)), mock.patch('check.check_captions'), mock.patch('review_speech.accepted', return_value={}), \
+                    mock.patch.object(stage, 'voice') as record, mock.patch('subprocess.run', side_effect=mix) as mixed:
+                stage.retime('x'), stage.retime('x')
+                self.assertEqual(mixed.call_count, 1)
+                before = files()
+                line['see'] = 'A picture note.'
+                write()
+                stage.retime('x')
+                self.assertEqual(mixed.call_count, 1)      # a picture note moves no sound
+                line['hit']['Ann']['impact'] = True
+                write()
+                self.assertTrue(stage.stale_mix('x'))
+                stage.retime('x'), stage.retime('x'), stage.remix('x')
+                self.assertEqual(mixed.call_count, 2)
+                after = files()
+                self.assertEqual(after[:2], before[:2])      # lips and captions stay on the voice
+                self.assertNotEqual(after[2], before[2])
+                record.assert_not_called()
 
 
 class ShowTests(unittest.TestCase):

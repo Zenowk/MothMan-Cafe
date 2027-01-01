@@ -115,6 +115,14 @@ def held(t, at):
     return t, None
 
 
+def shown(t, at):
+    """Clock time when the picture reaches film time t. `held` the other way round, so a sound waits for what it belongs to."""
+    for a in at:
+        if a < t < a + INKED + CATCH:
+            return a + (t > a + .03) * (INKED + (t - a - .03) / (INKED + CATCH - .03) * CATCH)
+    return t
+
+
 def clear_of(t, start, end, at):
     """When to take a still instead of t, so nobody judges an ink drawing: after the blow, or just before it if the shot ends too soon."""
     for a in at:
