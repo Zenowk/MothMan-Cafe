@@ -283,7 +283,7 @@ def read_report(out, err=''):
     if isinstance(report, dict) and not got.get('is_error'):
         return report, '', cost
     text = str(got.get('result') or got.get('subtype') or err)[-600:]
-    if any(w in text.lower() for w in AWAY):
+    if got.get('api_error_status') in (401, 402, 403, 429, 529) or any(w in text.lower() for w in AWAY):
         raise Halt(f'The agent could not run: {text}')
     return None, f'The session ended without a report: {text}', cost
 

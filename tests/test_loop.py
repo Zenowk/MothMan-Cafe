@@ -130,6 +130,8 @@ class LoopTests(unittest.TestCase):
     def test_a_used_up_plan_stops_the_loop_and_costs_no_try(self):
         with self.assertRaisesRegex(loop.Halt, 'usage limit'):
             loop.read_report(json.dumps({'is_error': True, 'result': 'Claude usage limit reached'}))
+        with self.assertRaisesRegex(loop.Halt, '5-hour limit'):
+            loop.read_report(json.dumps({'is_error': True, 'api_error_status': 429, 'result': "You've hit your 5-hour limit"}))
         report, trouble, _ = loop.read_report(json.dumps({'structured_output': GOOD, 'total_cost_usd': 1}))
         self.assertEqual((report, trouble), (GOOD, ''))
 
