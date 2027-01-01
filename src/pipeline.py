@@ -235,7 +235,7 @@ def _fps(settings):
 
 
 def brief(run):
-    """The words an agent reads for this stage, and nothing about the other six."""
+    """The words an agent reads for this stage, and nothing about the other stages."""
     stage, label, minutes, tries, who = _info(run)
     lane, settings = story.lane(run['lane']), run.get('settings') or {}
     where = f"review/{(read_json(story.path(run['slug']), {}) or {}).get('title', run['title'])}/"

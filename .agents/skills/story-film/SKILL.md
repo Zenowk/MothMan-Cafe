@@ -49,4 +49,4 @@ One JSON file holds the words, the acting, the camera and the sound. Change the 
 
 ## Adding to the kit
 
-Add a landmark or look to `src/worlds.py` and a body or part to `src/creatures.py`. Add a pose, room, prop, mood or sound to `src/stage.py`, `src/light_kit.py` or `src/story_sound.py` when two videos would use it. Keep it general, then run `studio.cmd test test_pipeline`.
+A character or monster is a design file, not kit code: `studio.cmd src/designs.py help`. Add a landmark or look to `src/worlds.py`. Add a pose, room, prop, mood or sound to `src/stage.py`, `src/light_kit.py` or `src/story_sound.py` when two videos would use it. Keep it general, then run `studio.cmd test test_pipeline`.

@@ -1,9 +1,11 @@
 ---
 name: creature-foundry
-description: Create, validate, and reuse 3D monsters and non-human characters across the local Monster Vault (`src/monsters.py`), native Blender 5.x EEVEE/Cycles (headless `bpy` or optional `blender-mcp`), and opt-in Roblox Studio generators. Use whenever an episode needs a new or recurring creature instead of hand-coding primitive blocks or plushie-proportioned skulls.
+description: Create, validate, and reuse 3D monsters and non-human characters across the local Monster Vault (`src/monsters.py`), native Blender 5.x EEVEE/Cycles (headless `bpy` or optional `blender-mcp`), and opt-in Roblox Studio generators. Only for hand-written horror scenes, never story file videos.
 ---
 
 # Creature Foundry & Reusable Monster Library
+
+**Not for story file videos** (`src/productions/kit/`). Their characters and monsters come from `studio.cmd src/designs.py help`.
 
 Never build a hero monster out of bare primitive cubes, stick limbs, or cute toy-proportioned skulls. Follow the routing order and the **Anti-Plushie / Uncanny Anatomy** standard below so every engine (and every model, including Claude) produces grounded, genuinely unsettling horror silhouettes.
 
@@ -50,7 +52,6 @@ studio.cmd src/monsters.py list
 ```
 
 - Local vault files live in `work/monsters/catalog.json` and `studio/Roblox Studio/monsters/<slug>.md` (kept private and Git-ignored).
-- Per `Welcome.md`, skip this step for creature-free stories. When a story requires a creature, make a **new rigged creature** (new silhouette, body plan, and rig). Reuse a vault monster only when its own series returns.
 
 ### Tier 1: Optional 2D Concept-First Gate (recommended for new hero monsters)
 
@@ -92,10 +93,10 @@ Once a monster passes the **Toy vs. Terror** check:
 
 1. **Sanitize & inspect:** Confirm clean Blender `Armature` + weight paint (or `Rig.sanitize(model)` and `Rig.inspect(model)` in opt-in Roblox Studio).
 2. **Reference scale & silhouette check:** Place the monster beside a standard human actor under active episode lighting, inspect the 3-angle turnaround (`front`, `3/4`, `dim rim-lit`), and pass `studio.cmd src/motion_qa.py --silhouette <png>`.
-3. **Register into the local Monster Vault:** Per `Welcome.md`, save new monsters with `--status approved` automatically once model, 3-angle silhouette, Toy vs. Terror, and motion gates pass (episode cuts still require owner approval):
+3. **Register into the local Monster Vault:**
 
 ```bat
-studio.cmd src/monsters.py add <slug> --name "Creature Name" --engine blender-eevee --rig armature --scale 1.25 --tags "horror,predatory" --status approved
+studio.cmd src/monsters.py add <slug> --name "Creature Name" --engine blender-eevee --rig armature --scale 1.25 --tags "horror,predatory"
 ```
 
 Copy or adapt [templates/monster.md](../../../templates/monster.md) inside `studio/Roblox Studio/monsters/<slug>.md` (created automatically by `monsters.py add`) for joint contracts and appearance notes.

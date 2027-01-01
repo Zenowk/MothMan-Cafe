@@ -1,9 +1,11 @@
 ---
 name: creature-animation
-description: Specialist choreography for non-human creatures (quadrupeds, long-limbed crawlers, ceiling/wall stalkers, predatory monsters). Use when animating creatures crawling, stalking, climbing onto surfaces, pouncing, crouching, dragging, or holding unsettling horror stillness in Studio or the Three.js engine.
+description: Specialist choreography for non-human creatures (quadrupeds, long-limbed crawlers, ceiling/wall stalkers, predatory monsters). Use when animating creatures crawling, stalking, climbing onto surfaces, pouncing, crouching, dragging, or holding unsettling horror stillness in Studio or the Three.js engine. Never for story file videos.
 ---
 
 # Creature & Non-Human Animation
+
+**Not for story file videos** (`src/productions/kit/`). The kit animates their designs, see `studio.cmd src/designs.py help`.
 
 Non-human monsters fail when agents slide an entire rigid creature model with `PivotTo()` or mirror human walk cycles onto four long limbs. Before blocking creature motion, check `studio.cmd src/monsters.py list` and `.agents/skills/creature-foundry/SKILL.md` to confirm the rig's joint tree (`Motor6D` R15, custom `Motor6D`, or `Bone`). Every creature motion starts from limb contacts, weight distribution, shoulder/spine mechanics, and head-first tracking.
 

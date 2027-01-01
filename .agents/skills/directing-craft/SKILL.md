@@ -1,9 +1,11 @@
 ---
 name: directing-craft
-description: Vertical 9:16 directing, camera framing, staging by mood, blocky-character acting, and pre-render visual QA. Use when planning shots, building scenes, or inspecting storyboards in Blender EEVEE, Three.js or Roblox Studio.
+description: Vertical 9:16 directing, camera framing, staging by mood, blocky-character acting, and pre-render visual QA. Use when planning shots, building scenes, or inspecting storyboards in Blender EEVEE, Three.js or Roblox Studio. Never for story file videos.
 ---
 
 # Directing Craft for Vertical Story Shorts
+
+**Not for story file videos** (`src/productions/kit/`). Use `story-film` and the film brief.
 
 ## Stage the listener
 

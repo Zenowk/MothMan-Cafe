@@ -1,6 +1,6 @@
 # Shared agent rules
 
-Any coding agent can work here. This page holds the rules that are always true. What to do next comes from the pipeline.
+Always true, for any coding agent. The pipeline says what comes next.
 
 ## Making a video
 
@@ -13,9 +13,10 @@ studio.cmd src/pipeline.py done SLUG
 
 - `next` prints one brief. Do that stage, then `done` tests it and moves on or names the fix. Nine stages: premise, script, concept, model, voice, film, scene, render, package.
 - The brief is complete. Load a skill only when the brief or the creator asks for it.
-- Work straight through to `review/<title>/` unless the creator asks to approve steps. Fix your own flaws without asking. When a run is out of tries, run `stuck` and say why in one sentence.
+- Go straight to `review/<title>/` unless the creator wants to approve steps. Fix your own flaws unasked. Out of tries: run `stuck`, say why in one sentence.
 - The maker of a script, scene or cut does not judge it. Use a fresh reader or critic.
-- A video is one story file, `src/productions/kit/SLUG.json`, filmed by the shared kit (`src/stage.py`). Write new scene code only for the one moment the kit cannot do. Work outside the kit follows [templates/production.md](templates/production.md).
+- A video is one story file, `src/productions/kit/SLUG.json`, filmed by `src/stage.py`. Write scene code only for what the kit cannot do. Work outside the kit follows [templates/production.md](templates/production.md).
+- Non-cast, crowds too, are `src/designs.py` designs from the story's world and reference pictures. Big hits may get impact frames.
 
 ## Session start and finish
 
@@ -51,6 +52,6 @@ studio.cmd src/pipeline.py done SLUG
 | Channel numbers, upload text | `channel-growth` |
 | Study a reference video | `studio.cmd src/reference_study.py URL` and `media-researcher` |
 | Review a finished film | `video-critic` |
-| A monster or a new rig | `creature-foundry`, `creature-animation`, `animation-craft` |
+| A monster or a new rig | `studio.cmd src/designs.py help` |
 | Split writer and producer | `work/script-handoff.json`, see [README](README.md#optional-script-handoff-split-writer-mode) |
 | Roblox Studio rendering | `roblox-studio-engine`, `roblox-rigging` (off until enabled in the Skills tab) |

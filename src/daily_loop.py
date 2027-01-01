@@ -761,12 +761,9 @@ def _render_brief_md(brief: dict) -> str:
         lines.extend(f'- {t}' for t in brief['recent_titles'])
 
     lines.extend(['', '## Approved Monster Vault (reuse ONLY if it genuinely fits the story)'])
-    if brief['approved_monsters']:
-        lines.append('- Do not recycle the same recurring creature into unrelated concepts; create a fresh rigged asset or human cast when the story calls for something new.')
-        for m in brief['approved_monsters']:
-            lines.append(f"- `{m['slug']}` ({m['name']}, rig={m['rig']}, engine={m['engine']})")
-    else:
-        lines.append('- None approved in Monster Vault yet. Source/validate a rigged model before animating.')
+    lines.append('- For hand-written scenes only. A story file video builds its characters with `studio.cmd src/designs.py`.')
+    for m in brief['approved_monsters']:
+        lines.append(f"- `{m['slug']}` ({m['name']}, rig={m['rig']}, engine={m['engine']})")
 
     lines.extend(['', '## Already In `review/` (avoid duplicates)'])
     if brief['existing_review_slugs']:

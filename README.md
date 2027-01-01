@@ -29,6 +29,8 @@ studio.cmd src/pipeline.py done SLUG
 | --- | --- | --- |
 | Premise | 10 min | One premise has a ladder of seven different, growing rungs |
 | Script | 25 min | The minute keeps bringing something new. Two cold readers stay to the end, and can retell it because it was easy to follow |
+| Concept | 15 min | Everyone outside the cast has a reference sheet, size and voice |
+| Model | 45 min | Each model matches its sheet, scored 4 of 5 or better by a fresh reader |
 | Voice | 10 min | Takes match the words and the film is timed to them |
 | Film | 40 min | A still of every shot passes: lit faces, planted feet, people apart |
 | Scene | 20 min | A critic who can hear it passes the hardest ten seconds |
@@ -37,7 +39,12 @@ studio.cmd src/pipeline.py done SLUG
 
 `next` prints one short brief, so an agent reads only the stage it is on. `done` runs that stage's test. A stage that fails too often stops and asks you. Nothing approves or publishes itself.
 
-Each video is one JSON story file in the private `src/productions/kit/`. The shared kit turns it into rooms, acting, light, camera and sound: `src/stage.py`, `src/light_kit.py`, `src/story_sound.py`, `src/world_gen.py`. Places from games and anime are in `src/worlds.py`, monsters and villains in `src/creatures.py`, and fights in `src/slapstick.py`. Hand-written scenes still work, see [templates/production.md](templates/production.md).
+Each video is one JSON story file in the private `src/productions/kit/`. The shared kit turns it into rooms, acting, light, camera and sound: `src/stage.py`, `src/light_kit.py`, `src/story_sound.py`, `src/world_gen.py`. Places from games and anime are in `src/worlds.py` and fights in `src/slapstick.py`. Hand-written scenes still work, see [templates/production.md](templates/production.md).
+
+- **Designs:** everyone outside the cast is drawn and built for its story with `src/designs.py` (`studio.cmd src/designs.py help`).
+- **Crowds:** `"crowd": ["design-name"]` inside `place`. Indoors, say where they stand.
+- **References:** pictures you add in the Review App guide the designs and the film. `src/reference_study.py URL` studies a video.
+- **Impact frames:** with `"impact_frames": "big"` or `"all"`, a hit stops on bold drawings.
 
 Three commands let you see a film early:
 
@@ -117,13 +124,17 @@ studio.cmd src/daily_loop.py schedule --time 08:00
 - `channel_sync.py setup` prompts for YouTube, TikTok, and Instagram handles/URLs and saves them locally to `work/channels.json`. If TikTok or Instagram gates automated access with a login wall or anti-bot challenge, the puller logs a warning (never bypassing) and accepts CSV/JSON exports via `studio.cmd src/channel_sync.py import --platform <p> --file <path>`.
 - `daily_loop.py prepare` pulls daily stats into `work/channel-profile.json`, lists approved Monster Vault rigs, and writes `work/daily-loop/brief-YYYY-MM-DD.md` plus `agent-prompt.md`.
 - `daily_loop.py gate` runs script/pacing, model/Monster Vault, `motion_qa.py`, and `video_review.py` checks and writes `review/<slug>/loop-qa.json`. Add `--apply` to `schedule` to register the Windows Task Scheduler job, or use `/schedule` with the printed prompt. Autonomous runs stop strictly at `review/<slug>/` and never auto-publish.
-- Manage all of this from the **Channels & Agents** tab inside `Open-Review-App.cmd` (`src/review_studio.py`): add channels tagged by niche (`horror`, `comedy`, or any custom genre), pull stats and prepare daily briefs, track viral competitor channels/ideas in the **Viral Niche Radar**, follow each video through the seven stages in **Pipeline**, view live heartbeats across `OMP`, `Antigravity`, `Claude`, and `Freehand`, and copy token-efficient single-stage delegated prompts.
+- Manage all of this from the **Automated Hub** inside `Open-Review-App.cmd` (`src/review_studio.py`): add channels tagged by niche (`horror`, `comedy`, or any custom genre), pull stats and prepare daily briefs, track viral competitor channels/ideas in the **Viral Niche Radar**, follow each video through the nine stages in **Pipeline**, view live heartbeats across `OMP`, `Antigravity`, `Claude`, and `Freehand`, and copy token-efficient single-stage delegated prompts.
 
 ### T3 Code teams
 
 Open the project in T3 Code with the `t3` command available. In **Automated Hub > Sources & Loop**, select **T3 Code (multi-agent)**. Choose a lead and any stage overrides using `provider/model` IDs from your installation. A blank lead uses the project default. Blank stages inherit the lead. A team saved before the artist and builder roles existed gets the recommended model for each. The suggestions are examples and availability depends on your T3 providers.
 
 **Save T3 settings** remembers the runner and team locally without starting a job. **Start T3 Code** sends the brief to one project thread and instructs the lead to delegate the nine stages to eight roles. Review tracks the CLI result. Follow progress, answer questions and stop the thread in T3 Code. Auto-next uses the saved team when enabled. The Windows daily schedule keeps its separate command.
+
+## Improvement loop
+
+`studio.cmd src/loop.py run` (or `Run-Improvement-Loop.cmd`) has fresh agent sessions work through `work/loop/roadmap.md`, one task each. The script runs the tests, asks a fresh reviewer and commits locally. It never pushes or publishes. `src/loop.py status` shows progress.
 
 ## Optional script handoff (split writer mode)
 
@@ -139,7 +150,9 @@ Remove the JSON file and refresh to return to solo mode.
 
 | Path | Purpose |
 | --- | --- |
-| `src/pipeline.py`, `src/story.py` | The seven stages, story rules and cold readers |
+| `src/pipeline.py`, `src/story.py` | The nine stages, story rules and cold readers |
+| `src/designs.py`, `src/sculpt.py`, `src/creatures.py` | Character designs, their shapes and plain bodies |
+| `src/loop.py`, `src/reference_study.py` | The improvement loop and reference videos |
 | `src/stage.py`, `src/light_kit.py`, `src/world_gen.py`, `src/story_sound.py` | The kit: acting, camera, light, streets and sound |
 | `src/worlds.py`, `src/slapstick.py` | Anime and game worlds, where crowds stand, cartoon hits and falls, health bars and power-ups |
 | `src/scene_gate.py`, `src/render.py`, `src/check.py`, `src/motion_qa.py`, `src/video_review.py` | The ten-second gate, full render and checks |

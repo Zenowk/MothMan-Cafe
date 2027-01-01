@@ -1,6 +1,7 @@
 """The story file, its checks, its sound plan and the nine-stage line. Blender is never started here."""
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -702,6 +703,30 @@ class RetimeTests(unittest.TestCase):
                 self.assertEqual(after[:2], before[:2])      # lips and captions stay on the voice
                 self.assertNotEqual(after[2], before[2])
                 record.assert_not_called()
+
+
+class DocsTests(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parents[1]
+    PAGES = ('AGENTS.md', 'README.md', '.agents/skills/story-film/SKILL.md')
+
+    def test_every_command_in_the_pages_exists(self):
+        for page in self.PAGES:
+            text = (self.ROOT / page).read_text(encoding='utf-8')
+            for script, word in re.findall(r'src/(\w+\.py)(?: ([a-z][a-z-]*))?', text):
+                source = self.ROOT / 'src' / script
+                self.assertTrue(source.is_file(), f'{page}: src/{script}')
+                if word:
+                    self.assertRegex(source.read_text(encoding='utf-8'), f'[\'"]{word}[\'"]', f'{page}: {script} {word}')
+
+    def test_the_pages_count_the_stages_there_are(self):
+        readme = (self.ROOT / 'README.md').read_text(encoding='utf-8')
+        agents = (self.ROOT / 'AGENTS.md').read_text(encoding='utf-8')
+        table = readme.split('| Stage | Budget |')[1].split('\n\n')[0]
+        self.assertEqual(re.findall(r'^\| (\w+) \| (\d+) min', table, re.M),
+                         [(name.title(), str(minutes)) for name, _, minutes, _, _ in pipeline.STAGES])
+        self.assertIn(', '.join(pipeline.NAMES), agents)
+        for text in (readme, agents, pipeline.brief.__doc__):
+            self.assertNotRegex(text.lower(), r'(seven|six) stages|other six')
 
 
 class ShowTests(unittest.TestCase):
