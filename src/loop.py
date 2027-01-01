@@ -225,10 +225,20 @@ Repair a stuck task's cause before you build on it. Do not repeat a finished tas
 
 
 # ------------------------------------------------------------ running an agent
+def claude():
+    """Claude Code. A double-clicked file does not get its folder in PATH, so look where the installers put it too."""
+    home = Path(os.environ.get('STUDIO_ORIG_USERPROFILE') or os.environ.get('STUDIO_ORIG_HOME') or Path.home())
+    places = [home / '.local' / 'bin' / 'claude.exe', home / '.local' / 'bin' / 'claude', home / 'AppData' / 'Roaming' / 'npm' / 'claude.cmd']
+    found = shutil.which('claude') or next((str(p) for p in places if p.is_file()), None)
+    if not found:
+        raise Halt(f'Claude Code was not found in PATH or in {places[0].parent}')
+    return found
+
+
 def agent_env(renders):
     """studio.cmd moves HOME into the project. The agent needs the real one for its sign-in."""
     env = {**os.environ, **{k.removeprefix('STUDIO_ORIG_'): v for k, v in os.environ.items() if k.startswith('STUDIO_ORIG_')}}
-    for k in [k for k in env if k.startswith('STUDIO_ORIG_') or k in ('CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SSE_PORT', 'PYTHONPATH')]:
+    for k in [k for k in env if k.startswith('STUDIO_ORIG_') or k == 'PYTHONPATH' or k.startswith('CLAUDE') and k not in ('CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_GIT_BASH_PATH')]:
         del env[k]
     env['STUDIO_RENDER'], env['STUDIO_MAX_BLENDER'] = 'on' if renders else 'off', '1'
     return env
@@ -236,15 +246,12 @@ def agent_env(renders):
 
 def session(text, shape, *, model, number, kind, write=False, renders=False, minutes=MINUTES):
     """One fresh agent. Returns its report. Raises Halt when the account or the program is the problem."""
-    tool = shutil.which('claude')
-    if not tool:
-        raise Halt('Claude Code is not installed')
     look = ['Read', 'Grep', 'Glob', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)', 'Bash(git grep *)', 'Bash(git status *)', 'Bash(ls *)']
     tools = [*look, 'Edit', 'Write', 'Bash(./studio.sh *)'] if write else look
     never = [f'Bash(./studio.sh src/{f} *)' for f in ('publish.py', 'data_sync.py', 'loop.py', 'social_upload.py', 'pipeline.py start', 'pipeline.py done')] + ['Bash(git push *)', 'Bash(git commit *)', 'Bash(git reset *)', 'Bash(git checkout *)', 'Bash(git clean *)', 'Agent']
     if not write:
         never += ['Edit', 'Write', 'NotebookEdit']
-    args = [tool, '-p', '--model', model, '--output-format', 'json', '--json-schema', json.dumps(shape), '--permission-mode', 'acceptEdits' if write else 'manual',
+    args = [claude(), '-p', '--model', model, '--output-format', 'json', '--json-schema', json.dumps(shape), '--permission-mode', 'acceptEdits' if write else 'manual',
             '--strict-mcp-config', '--setting-sources', 'project', '--disable-slash-commands', '--allowedTools', *tools, '--disallowedTools', *never]
     flags = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {'start_new_session': True}
     job = subprocess.Popen(args, cwd=ROOT, env=agent_env(renders), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', **flags)
@@ -469,6 +476,7 @@ def plan(number):
 def run(sessions=6, hours=6., renders=False):
     with alone():
         (HOME / 'stop').unlink(missing_ok=True)
+        claude()      # before any task is opened
         if git('branch', '--show-current').strip() in ('main', 'master', ''):
             raise Halt('Make a work branch first. The loop commits, and main is for finished work.')
         opened = state().get('open')

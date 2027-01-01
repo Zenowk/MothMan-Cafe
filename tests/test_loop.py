@@ -133,6 +133,17 @@ class LoopTests(unittest.TestCase):
         report, trouble, _ = loop.read_report(json.dumps({'structured_output': GOOD, 'total_cost_usd': 1}))
         self.assertEqual((report, trouble), (GOOD, ''))
 
+    def test_claude_is_found_without_its_folder_in_path(self):
+        exe = self.root / '.local' / 'bin' / 'claude.exe'
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b'')
+        with mock.patch.object(loop.shutil, 'which', return_value=None), mock.patch.dict(loop.os.environ, {'STUDIO_ORIG_USERPROFILE': str(self.root)}):
+            self.assertEqual(loop.claude(), str(exe))
+            exe.unlink()
+            with self.assertRaisesRegex(loop.Halt, 'not found'):
+                loop.run(sessions=1)
+        self.assertEqual(self.status()['first'], ('todo', 0))
+
     def test_old_progress_moves_to_the_archive(self):
         for i in range(13):
             loop.note(i, 'first', 'done', [('Did', f'thing {i}')])
