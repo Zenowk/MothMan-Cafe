@@ -182,6 +182,19 @@ class LineTests(Bench):
         self.assertIn('named a world', ' '.join(pipeline._test_premise('lift-test', good_story())))
         self.assertIn('asked for creatures', pipeline._test_script('lift-test', good_story())[0])
 
+    def test_the_film_brief_shows_how_to_mark_an_impact_frame(self):
+        import json
+        import slapstick
+        form = '"hit": {"Name": {"how": "flat", "impact": true}}'
+        text = pipeline.brief({**self.start(impact_frames='big'), 'stage': 'film'})
+        self.assertIn(form, text)
+        line = {**json.loads('{' + form + '}'), 'hold': 1.}
+        self.assertEqual(slapstick.impacts({'impact_frames': 'big'}, [(0., 3., line)]), [2.])      # the kit takes the form as printed
+        run = pipeline.load('lift-test')
+        every = pipeline.brief({**run, 'settings': {'impact_frames': 'all'}, 'stage': 'film'})
+        self.assertIn('IMPACT FRAMES', every), self.assertNotIn('"impact"', every)
+        self.assertNotIn('IMPACT FRAMES', pipeline.brief({**run, 'settings': {}, 'stage': 'film'}))
+
     def test_a_parked_video_is_left_alone(self):
         self.start()
         pipeline.park('lift-test')

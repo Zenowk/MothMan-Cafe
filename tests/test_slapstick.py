@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from types import ModuleType, SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
@@ -63,6 +64,82 @@ class FallTests(unittest.TestCase):
         got = [name for _, name in slapstick.sounds(line, 0., 3.)]
         self.assertEqual(got, ['whoosh', 'punch', 'thud'])
         self.assertTrue({n for how in slapstick.HOW for _, n in slapstick.sounds({'hit': {'Ann': how}, 'up': ['Ann'], 'pop': {'Ann': {'text': 'UP', 'color': 'gold'}}, 'aura': {'Ann': 'red'}}, 0., 3.)} <= set(story_sound.SOUNDS))
+
+
+def thing(name, *paints, parent=None, **more):
+    """A stand in for a Blender object."""
+    return SimpleNamespace(name=name, type='MESH', data=object(), parent=parent, hide_render=False, children_recursive=[], material_slots=[SimpleNamespace(material=p) for p in paints], **more)
+
+
+class Home:
+    """A stand in for a collection, which refuses what Blender refuses."""
+    def __init__(self):
+        self.hide_render, self.inside, self.objects = False, [], self
+
+    def link(self, ob):
+        if ob in self.inside:
+            raise RuntimeError('already in collection')
+        self.inside.append(ob)
+
+    def unlink(self, ob):
+        self.inside.remove(ob)
+
+
+class InkTests(unittest.TestCase):
+    def setUp(self):
+        person, beast = thing('Torso', 'red', 'blue'), thing('Hide', 'fur')
+        self.face, self.mouth, self.eye = thing('FacePlane', 'face'), thing('Mouth', 'gums'), thing('Ball', 'white', parent=thing('eye.001'))
+        self.mask, self.hole, self.crown = thing('Mask', 'bone'), thing('eye or mouth.002', 'black'), thing('Round', 'gold')
+        self.pie, self.pan, self.chair = (thing(n) for n in ('Prop pie', 'Prop pan', 'Prop chair'))
+        self.crust, self.steel, self.wood = thing('Crust', 'brown', 'cream'), thing('Steel', 'grey'), thing('Wood', 'oak')
+        for root, part in ((self.pie, self.crust), (self.pan, self.steel), (self.chair, self.wood)):
+            root.children_recursive = [part]
+        self.guest, self.spare = thing('Guest', 'green'), thing('Spare', 'green')
+        self.spare.hide_render = True      # hidden before the blow, so it stays hidden after
+        camera = SimpleNamespace(matrix_basis=mock.MagicMock())
+        self.film = SimpleNamespace(
+            players={'Ann': SimpleNamespace(actor=SimpleNamespace(loose=[self.mouth], _face=SimpleNamespace(mesh=self.face.data))), 'Ogre': SimpleNamespace(actor=SimpleNamespace())},
+            bodies={'Ann': [person, self.face, self.mouth], 'Ogre': [beast, self.eye]}, costume={'Ann': {'mask': [self.mask, self.hole], 'crown': [self.crown]}, 'Ogre': {}},
+            props={'pie': self.pie, 'pan': self.pan, 'chair': self.chair}, extras=[self.guest, self.spare], world=SimpleNamespace(coll=Home()), b=SimpleNamespace(coll=Home()),
+            scene=SimpleNamespace(camera=camera, view_settings=SimpleNamespace(view_transform='Khronos', look='Punchy', exposure=.3, use_curve_mapping=True)))
+        self.inked = [person, beast, self.mask, self.crown, self.crust, self.steel]
+        self.kept = [self.face, self.mouth, self.eye, self.hole, self.wood, self.guest]
+        self.ink = ink = slapstick.Ink.__new__(slapstick.Ink)
+        ink.film, ink.up, ink.was, ink.away, ink.guests, ink.coll, ink.back = self.film, None, [], [], [], Home(), SimpleNamespace()
+        ink.coll.hide_render = True
+        sockets = lambda: SimpleNamespace(inputs=[SimpleNamespace() for _ in range(8)])
+        ink.burst, ink.body = ('burst', sockets(), [sockets(), sockets()], sockets()), ('ink', sockets(), sockets())
+        maths = ModuleType('mathutils')
+        maths.Vector = tuple
+        patch = mock.patch.dict('sys.modules', mathutils=maths)
+        patch.start(), self.addCleanup(patch.stop)
+
+    def paint(self, obs):
+        return [[s.material for s in ob.material_slots] for ob in obs]
+
+    def test_people_costumes_and_the_hitting_prop_turn_to_ink_and_all_of_it_comes_back(self):
+        before, kept = self.paint(self.inked), self.paint(self.kept)
+        for _ in range(2):      # two blows in one film
+            for drawing in (0, 1, 2):
+                self.ink.show(drawing, (.5, .5), ['pie', 'pan'])
+                self.assertEqual({p for paints in self.paint(self.inked) for p in paints}, {'ink'})
+                self.assertEqual(self.paint(self.kept), kept)
+                self.assertTrue(self.film.b.coll.hide_render and self.film.world.coll.hide_render and self.guest.hide_render)
+                self.assertFalse(self.ink.coll.hide_render)
+                self.assertEqual(self.ink.coll.inside, [self.pie, self.crust, self.pan, self.steel])      # the chair stays hidden with the set
+            self.ink.show(None, None)
+            self.assertEqual((self.paint(self.inked), self.paint(self.kept)), (before, kept))
+            self.assertFalse(self.film.b.coll.hide_render or self.film.world.coll.hide_render or self.guest.hide_render)
+            self.assertTrue(self.ink.coll.hide_render and self.spare.hide_render)
+            self.assertEqual(self.ink.coll.inside, [])
+            self.assertEqual(self.film.scene.view_settings.view_transform, 'Khronos')
+
+    def test_only_props_in_the_blow_or_in_a_hand_are_drawn(self):
+        flying = {'pie': [(5., (0, 0, 2), (1, 0, 1), (2, 0, 0))]}
+        held = [(0., 'pan', 'Ann', None), (1., 'mug', 'Bob', None), (2., 'cup', 'Ann', None), (3., 'cup', None, (0, 0, 0)), (0., 'pie', 'Ann', None), (9., 'bat', 'Ann', None)]
+        self.assertEqual(slapstick.in_play(5.03, flying, held, ['Bob']), ['pie', 'pan'])
+        self.assertEqual(slapstick.in_play(4., flying, held, ['Bob']), ['pan', 'pie'])      # still in the hand
+        self.assertEqual(slapstick.in_play(8., flying, held, ['Bob']), ['pan'])             # long since on the floor
 
 
 class WorldTests(unittest.TestCase):

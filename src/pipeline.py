@@ -114,8 +114,8 @@ BRIEFS = {
 }
 
 IMPACT = {
-    'big': 'IMPACT FRAMES are on. Mark the two to four biggest hits with "impact": true. The film stops there on three bold black, white and colour drawings. Shoot them `two` or `wide` with both fighters clear of each other, at least three seconds apart, and never waste one on a small hit.',
-    'all': 'IMPACT FRAMES are on for every hit. Keep hits at least three seconds apart, in `two` or `wide` shots with both fighters clear of each other.',
+    'big': 'IMPACT FRAMES are on. Mark the two to four biggest hits exactly like this: "hit": {"Name": {"how": "flat", "impact": true}}. The film stops there on three bold black, white and colour drawings. Shoot them `two` or `wide` with both fighters clear of each other, at least three seconds apart, and never waste one on a small hit.',
+    'all': 'IMPACT FRAMES are on for every hit, with nothing to mark. Keep hits at least three seconds apart, in `two` or `wide` shots with both fighters clear of each other.',
 }
 
 
@@ -392,7 +392,8 @@ def _test_film(slug, data):
     import slapstick
     plain = []
     if data.get('impact_frames') in ('big', 'all') and len(slapstick.impacts(data, story.timed(data, _clock(slug, data)))) < 2:
-        plain = ['The creator turned impact frames on and fewer than two hits have one. Add "impact": true to the biggest hits.']
+        plain = ['The creator turned impact frames on and fewer than two hits have one. ' + (
+            'Mark the biggest like this: "hit": {"Name": {"how": "flat", "impact": true}}.' if data['impact_frames'] == 'big' else 'Add another hit at least three seconds from the others.')]
     return report['problems'] + _unseen(data) + _still(data) + _test_model(slug, data) + plain
 
 

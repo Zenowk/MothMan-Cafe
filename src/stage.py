@@ -623,9 +623,9 @@ def wear(b, actor, kind):
     root.parent, root.parent_type, root.parent_bone = actor.arm, 'BONE', 'Head'
     root.matrix_parent_inverse = (bone.matrix_local @ Matrix.Translation((0, bone.length, 0))).inverted()
 
-    def dot(angle, z, r, rgb, out, glow=0., tall=1.):
+    def dot(angle, z, r, rgb, out, glow=0., tall=1., name='eye or mouth'):      # named like a face, so an impact frame leaves it readable
         a = radians(angle)
-        ob = b.round((out * sin(a), -out * cos(a), z), r, .02, rgb, parent=root, glow=glow)
+        ob = b.round((out * sin(a), -out * cos(a), z), r, .02, rgb, parent=root, glow=glow, name=name)
         ob.rotation_euler, ob.scale = (pi / 2, 0, a), (1, tall, 1)
     if kind == 'mask':
         n, r = 20, .9
@@ -639,7 +639,7 @@ def wear(b, actor, kind):
             dot(s * 22, 4.72, .03, (1., .95, .8), .95, 4.)
             for a, z in ((8, 4.48), (24, 4.46), (8, 4.33), (24, 4.35)):
                 dot(s * a, z, .034, (.01, .01, .012), .925)
-        dot(0, 4.9, .05, (.05, .30, .34), .925, tall=4.2)      # our own mark, not a film's
+        dot(0, 4.9, .05, (.05, .30, .34), .925, tall=4.2, name='Mark')      # our own mark, not a film's
     elif kind == 'bag':
         b.round((0, 0, 3.98), 1.08, 1.75, (.48, .32, .18), 1.0, root, 24)
         for s in (-1, 1):
@@ -1174,9 +1174,11 @@ class Film:
 
     def _extras(self, extras):
         from productions import recurring_cast as cast
+        self.extras = []
         for i, (kind, x, y, yaw) in enumerate(extras):
             arm = cast.build_npc(kind, 'neutral', (x, y, 0), radians(yaw), f'_{i:02d}')
             arm.scale *= 1.8 / 5.75
+            self.extras += arm.users_collection[0].objects
 
     def _line(self, i, start, end, line, levels):
         who = line.get('who') or ''
@@ -1620,7 +1622,7 @@ class Film:
             bpy.context.view_layer.update()
             hurt = next((p for p in self.players.values() if any(abs(f.at - t) < .05 for f in p.falls)), None)
             spot = world_to_camera_view(self.scene, cam, Vector(hurt.head(t))) if hurt else (.5, .5)
-            self.ink.show(drawing, (min(.8, max(.2, spot[0])), min(.8, max(.2, spot[1]))))
+            self.ink.show(drawing, (min(.8, max(.2, spot[0])), min(.8, max(.2, spot[1]))), slapstick.in_play(t, self.flying, self.held, self.hidden))
 
     # ------------------------------------------------------------- measuring
     def faces(self, t):

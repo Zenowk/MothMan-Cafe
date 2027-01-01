@@ -5,7 +5,8 @@ A line can carry:
            how   flat (onto his back), trip (onto his face), fly (tumbles through the air to "to"), launch (up into the sky, gone),
                  squash (flat as paper) or spin (round and round, stays standing)
            by    a person, who winds up and punches, or a prop, which flies in and bounces off. "from" is where the prop starts
-           impact  true holds this blow on bold black, white and colour impact frames, when the story has "impact_frames". Keep it for the biggest hits
+           impact  true holds this blow on bold black, white and colour impact frames, when the story has "impact_frames": "big".
+                   {"Nora": {"how": "flat", "impact": true}}. Keep it for the biggest hits. With "all" every hit gets them, so leave it out
            at    seconds into the line. Left out, it lands as the words stop, so give the line a "hold" of about 1
     up     ["Nora"]   gets back on his feet. Anyone down stays down until this, and can still talk
     pop    {"Nora": "-99"}   words that jump up over a head. "red", "gold", "blue" or "green" with {"text": "LEVEL UP", "color": "gold"}
@@ -112,6 +113,14 @@ def held(t, at):
         if a + INKED <= t < a + INKED + CATCH:
             return a + .03 + (t - a - INKED) / CATCH * (INKED + CATCH - .03), None
     return t, None
+
+
+def in_play(t, flying, held=(), hidden=()):
+    """Props an impact frame must draw: one in the air or bouncing off somebody, and whatever a person in the shot is holding."""
+    air = [item for item, throws in flying.items() if any(at - THROW <= t < at + .7 for at, *_ in throws)]
+    thrown_away = {item for item, throws in flying.items() if any(t >= at - THROW for at, *_ in throws)}
+    owner = {item: name for start, item, name, _ in held if start <= t}
+    return air + [item for item, name in owner.items() if name and name not in hidden and item not in thrown_away]
 
 
 def _ease(u):
@@ -438,14 +447,17 @@ class Effects:
 
 
 class Ink:
-    """Impact frames: the fighters as hard black and white drawings in front of a burst of rays. Three drawings, each unlike the last."""
+    """Impact frames: the fighters, what they wear and what hits them as hard black and white drawings in front of a burst of rays.
+
+    Three drawings, each unlike the last. Faces keep their own paint. The set, the crowd and the extras are hidden.
+    """
 
     # background, rays, lit side of a body, dark side, how much of a body is lit
     DRAWN = (((0, 0, 0), (1, 1, 1), (1, 1, 1), (0, 0, 0), .05), ((1, 1, 1), (.02, .02, .02), (.90, .02, .02), (0, 0, 0), .62), ((1., .62, .0), (1., .98, .86), (1, 1, 1), (.02, .0, .05), -.05))
 
     def __init__(self, film):
         import bpy
-        self.film, self.up, self.was = film, None, []
+        self.film, self.up, self.was, self.away, self.guests = film, None, [], [], []
         self.coll = bpy.data.collections.new('Ink')
         film.scene.collection.children.link(self.coll)
         me = bpy.data.meshes.new('Burst')
@@ -507,30 +519,53 @@ class Ink:
         nt.links.new(maths('MULTIPLY', lit, maths('LESS_THAN', edge.outputs['Facing'], .80)), pick.inputs[0])
         return m, pick, lit.node
 
-    def show(self, drawing, where):
-        """Put up drawing 0, 1 or 2 around a point in the picture, or None to go back to the film."""
+    def _slots(self, props):
+        """Every material slot that turns to ink."""
+        film, out = self.film, []
+        for name, p in film.players.items():
+            keep = {ob.name for ob in getattr(p.actor, 'loose', ())}
+            face = getattr(p.actor, '_face', None)
+            worn = [ob for obs in film.costume.get(name, {}).values() for ob in obs]
+            for ob in (*film.bodies[name], *worn):
+                if ob.type == 'MESH' and ob.name not in keep and not (face and ob.data is face.mesh) and not any(o and o.name.startswith(('eye', 'pupil')) for o in (ob, ob.parent)):
+                    out += ob.material_slots
+        return out + [slot for ob in props for slot in ob.material_slots]
+
+    def _on(self, props):
+        self.was = [(slot, slot.material) for slot in self._slots(props)]
+        for slot, _ in self.was:
+            slot.material = self.body[0]
+        self.away = [ob for ob in self.film.extras if not ob.hide_render]
+        for ob in self.away:
+            ob.hide_render = True
+        self.guests = list(props)      # their own collection is hidden with the set, so they visit this one
+        for ob in self.guests:
+            self.coll.objects.link(ob)
+        self._sets(True)
+
+    def _off(self):
+        for slot, was in self.was:
+            slot.material = was
+        for ob in self.away:
+            ob.hide_render = False
+        for ob in self.guests:
+            self.coll.objects.unlink(ob)
+        self.was, self.away, self.guests = [], [], []
+        self._sets(False)
+
+    def show(self, drawing, where, props=()):
+        """Put up drawing 0, 1 or 2 around a point in the picture, or None to go back to the film. `props` names the ones to draw."""
         film, view = self.film, self.film.scene.view_settings
         if drawing is None:
             if self.up is not None:
-                for slot, was in self.was:
-                    slot.material = was
+                self._off()
                 view.view_transform, view.look, view.exposure, view.use_curve_mapping = self.view
-                self._sets(False)
                 self.up = None
             return
         if self.up is None:
             self.view = view.view_transform, view.look, view.exposure, view.use_curve_mapping
-            self.was = []
-            for name, p in film.players.items():
-                keep = {ob.name for ob in getattr(p.actor, 'loose', ())}
-                for ob in film.bodies[name]:
-                    face = getattr(p.actor, '_face', None)
-                    if ob.type == 'MESH' and ob.name not in keep and not (face and ob.data is face.mesh) and not (ob.parent and ob.parent.name.startswith(('eye', 'pupil'))):
-                        self.was += [(slot, slot.material) for slot in ob.material_slots]
-            for slot, _ in self.was:
-                slot.material = self.body[0]
+            self._on([ob for name in props for ob in (film.props[name], *film.props[name].children_recursive)])
             view.look, view.view_transform, view.exposure, view.use_curve_mapping = 'None', 'Standard', 0., False
-            self._sets(True)
         self.up = drawing
         back, rays, light, dark, share = self.DRAWN[drawing]
         self.burst[1].inputs[6].default_value, self.burst[1].inputs[7].default_value = (*back, 1), (*rays, 1)
