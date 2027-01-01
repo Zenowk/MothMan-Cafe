@@ -52,7 +52,7 @@ KNOWN_HARNESSES = ('Antigravity', 'Claude', 'OMP', 'Freehand', 'T3 Code')
 VALID_STATUSES = ('idle', 'running', 'waiting', 'blocked', 'done')
 VALID_TIERS = ('lightweight', 'balanced', 'heavy')
 IDEA_STATUSES = ('watch', 'queued', 'tested')
-DEFAULT_NICHES = ('horror', 'comedy')
+DEFAULT_NICHES = ('comedy', 'action', 'horror')
 
 DEFAULT_ROUTING = {
     'research_radar': {
@@ -803,7 +803,7 @@ def build_state(
     profile = channel_metrics.load_profile(profile_path)
     metrics = channel_metrics.generate_report(profile)
     radar = _load_radar(radar_path)
-    pipeline_runs = [pipeline.summary(r) for r in pipeline.runs(pipeline_dir)[:12]]
+    pipeline_runs = [pipeline.summary(r) for r in [r for r in pipeline.runs(pipeline_dir) if r.get('state') != 'parked'][:12]]
     niches = sorted({
         *DEFAULT_NICHES,
         *(c.get('niche', 'horror') for c in channels),
@@ -1488,6 +1488,10 @@ def dispatch(
             raise ValueError('Give the video a title.')
         lane = str(body.get('lane', 'auto'))
         pipeline.start(slug, title, lane if lane in pipeline.story.LANES else pipeline.pick_lane(presets), str(body.get('idea', '')), presets)
+        return _state()
+
+    if action == 'pipeline_park':
+        pipeline.park(str(body.get('slug', '')))
         return _state()
 
     if action == 'pipeline_reopen':

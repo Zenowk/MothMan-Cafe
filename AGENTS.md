@@ -20,7 +20,7 @@ studio.cmd src/pipeline.py done SLUG
 ## Session start and finish
 
 - On a new clone: `studio.cmd bootstrap`, then `studio.cmd src/publish.py sync`.
-- If `.data-git/` exists, run `studio.cmd src/data_sync.py sync` at the start and again before you finish. It stops when it would delete many shared files. Leave it stopped and tell the creator.
+- If `.data-git/` exists, run `studio.cmd src/data_sync.py sync` at the start and again before you finish. It stops when it would delete many shared files. Leave it stopped and tell the creator. If it says sync is paused, carry on. Only the creator resumes it.
 - Read `studio.cmd src/review_app.py --inbox` for the creator's notes. Open notes come before new work.
 - Before finishing, run `studio.cmd src/publish.py sync`.
 

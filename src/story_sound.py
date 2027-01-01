@@ -160,12 +160,40 @@ def charge(rng):
     return (np.sin(2 * np.pi * np.cumsum(70 + 150 * (t / 1.5) ** 2) / RATE) * .8 + .8 * _noise(rng, t, 300, 3800) * (.6 + .4 * np.sin(2 * np.pi * 19 * t))) * np.clip(t / .12, 0, 1) * np.clip((1.5 - t) / .6, 0, 1)
 
 
+def stomp(rng):
+    t = _t(.45)
+    return np.sin(2 * np.pi * (40 * t + 3 * (1 - np.exp(-26 * t)))) * np.exp(-9 * t) + .35 * _noise(rng, t, 60, 700) * np.exp(-20 * t)
+
+
+def _throat(rng, span, hz, rough, lo, hi):
+    """A buzzing voice box pushed through a mouth that opens and closes."""
+    t = _t(span)
+    u = t / span
+    wobble = np.cumsum(hz * (1 + .25 * np.sin(np.pi * u)) * (1 + rough * _noise(rng, t, 8, 40))) / RATE
+    buzz = np.tanh(3 * np.sin(2 * np.pi * wobble) + 1.2 * np.sin(4 * np.pi * wobble + .6))
+    return (buzz * (.55 + .45 * np.sin(2 * np.pi * 23 * t)) + 1.1 * _noise(rng, t, lo, hi)) * np.clip(t / .07, 0, 1) * np.clip((span - t) / (.45 * span), 0, 1)
+
+
+def roar(rng):
+    return _throat(rng, 1.5, 78, .5, 180, 2300)
+
+
+def growl(rng):
+    return _throat(rng, 1.1, 52, .3, 90, 900)
+
+
+def clang(rng):
+    t = _t(.9)
+    return sum(a * _tone(t, hz, d) for hz, a, d in ((1180, 1., 6), (1873, .7, 8), (2790, .5, 11), (4105, .35, 15))) + .5 * _noise(rng, t, 2000, 9000) * np.exp(-60 * t)
+
+
 # name: (maker, loudest 40 ms in dB)
 SOUNDS = {'step': (step, -31), 'thud': (thud, -18), 'pop': (pop, -25), 'ding': (ding, -25), 'knocks': (knocks, -18), 'alarm': (alarm, -27),
           'boom': (boom, -14), 'whoosh': (whoosh, -26), 'rise': (rise, -25), 'sting': (sting, -22), 'door': (door, -24), 'glass': (glass, -20),
           'splat': (splat, -20), 'phone': (phone, -27), 'crowd': (crowd, -25),
           'punch': (punch, -15), 'bonk': (bonk, -18), 'boing': (boing, -23), 'squish': (squish, -19), 'whistle': (whistle, -25), 'twinkle': (twinkle, -27),
-          'coin': (coin, -26), 'levelup': (levelup, -24), 'charge': (charge, -22)}
+          'coin': (coin, -26), 'levelup': (levelup, -24), 'charge': (charge, -22),
+          'stomp': (stomp, -21), 'roar': (roar, -17), 'growl': (growl, -22), 'clang': (clang, -21)}
 
 
 def asked(line):
@@ -182,6 +210,8 @@ def cues(story, rows):
     import stage
     out, mood = [], story.get('mood')
     where = {n: tuple((*m, 0)[:3]) for n, m in (story.get('cast') or {}).items()}
+    where.update({n: tuple((*c['at'], 0)[:3]) for n, c in (story.get('creatures') or {}).items()})
+    heavy = {n for n, c in (story.get('creatures') or {}).items() if float(c.get('size', 1.8)) >= 2.3}
     sizes = {p.get('name'): float(p.get('size', 1)) for p in story.get('props') or []}
     for start, end, line in rows:
         for name, to in (line.get('move') or {}).items():
@@ -189,9 +219,9 @@ def cues(story, rows):
                 continue
             a, b = where[name], tuple((*to, where[name][2])[:3])
             far = hypot(b[0] - a[0], b[1] - a[1])
-            span = stage.walk_time(end - start - .05, far)
-            n = max(1, round(far / .29))
-            out += [(start + span * (i + .6) / n, 'step', max(-.7, min(.7, (a[0] + (b[0] - a[0]) * i / n) / 3))) for i in range(n)]
+            span = stage.walk_time(end - start - .05, far, bool(line.get('run')))
+            n = max(1, round(far / (.7 if name in heavy else .29)))
+            out += [(start + span * (i + .6) / n, 'stomp' if name in heavy else 'step', max(-.7, min(.7, (a[0] + (b[0] - a[0]) * i / n) / 3))) for i in range(n)]
             where[name] = b
         for item, at in (line.get('put') or {}).items():
             # Below the floor means the prop vanished.

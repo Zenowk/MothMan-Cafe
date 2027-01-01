@@ -1,6 +1,6 @@
 ---
 name: story-film
-description: Write and direct a one-minute comedy or horror-comedy as a story file, using the shared cast, rooms, poses, lights, camera and sound. Use when writing, fixing or re-directing any video in src/productions/kit/.
+description: Write and direct a one-minute comedy action or comedy as a story file, using the shared cast, rooms, poses, lights, camera and sound. Use when writing, fixing or re-directing any video in src/productions/kit/.
 ---
 # Story films
 
@@ -14,6 +14,19 @@ One JSON file holds the words, the acting, the camera and the sound. Change the 
 | Record and time the voices | `studio.cmd src/stage.py voice SLUG` (`--draft` is free) |
 | See every shot | `studio.cmd src/stage.py proof SLUG` |
 | List poses, faces, shots, moods, places, props, sounds | `studio.cmd src/stage.py options` |
+
+## When it is confusing
+
+- Say the goal in the first five seconds, in words a child would use.
+- Cut the second rule. Then look at whether the first one is needed.
+- Read the retellings in the verdict. What both readers got wrong is what the film never showed.
+
+## When the fight is flat
+
+- Show the plan before the blow. A hit nobody saw coming is noise.
+- Change the way he loses each time: flung, flattened, spun, outsmarted, ignored.
+- Put attacker and victim in one `two` or `wide` shot, then go `close` on the face on the floor.
+- Make the villain larger or smaller than anyone expects.
 
 ## When the script sags
 
@@ -36,4 +49,4 @@ One JSON file holds the words, the acting, the camera and the sound. Change the 
 
 ## Adding to the kit
 
-Add a pose, room, prop, mood or sound to `src/stage.py`, `src/light_kit.py` or `src/story_sound.py` when two videos would use it. Keep it general, then run `studio.cmd test test_pipeline`.
+Add a landmark or look to `src/worlds.py` and a body or part to `src/creatures.py`. Add a pose, room, prop, mood or sound to `src/stage.py`, `src/light_kit.py` or `src/story_sound.py` when two videos would use it. Keep it general, then run `studio.cmd test test_pipeline`.

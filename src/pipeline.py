@@ -1,9 +1,10 @@
 """The whole production line: seven stages, one at a time, each with a time budget and a real finish test.
 
-    studio.cmd src/pipeline.py start SLUG --title "Title" [--lane containment] [--idea "..."]
+    studio.cmd src/pipeline.py start SLUG --title "Title" [--lane brawl] [--idea "..."]
     studio.cmd src/pipeline.py next SLUG        prints this stage's brief and starts its clock
     studio.cmd src/pipeline.py done SLUG        runs this stage's test, then moves on or says what to fix
     studio.cmd src/pipeline.py stuck SLUG --why "..."     stop here and show the creator
+    studio.cmd src/pipeline.py park SLUG             the creator does not want it. Nothing picks it up again
     studio.cmd src/pipeline.py status [SLUG]
 
 An agent sees only the brief for the stage it is on. Nothing here approves or publishes.
@@ -38,17 +39,17 @@ RULES = (
 BRIEFS = {
     'premise': (
         'Lane: {lane_name}. {engine}\nIt grows like this: {grow}\nPlaces to start: {seeds}.\nRights: {rights}\n\n{premise_rule}\n\n'
-        'Real examples with timestamps are in studio/Roblox Studio/research/Comedy-horror-playbook.md, if you want them. Borrow a structure, never a plot. Skip anything close to: {recent}.\n'
+        '{clear}\n\n{action}\n\n{examples}Borrow a structure, never a plot. Skip anything close to: {recent}.\n'
         'Set `title` to two to four words that fit it. Write `premise`, `want`, `runner_up` and a `ladder` list of seven rungs into {file}.'),
     'script': (
-        'Turn the ladder into `lines` in {file}. Each line is one person speaking, or one silent action.\n\n{shape}\n\n{comedy}\n'
+        'Turn the ladder into `lines` in {file}. Each line is one person speaking, or one silent action.\n\n{clear}\n\n{action}\n\n{shape}\n\n{comedy}\n'
         'Fill in who, say, see, new, face, do and shot as you write, so every line is already a picture. '
         'Leave `new` empty when a line brings nothing new. Add "turn": true to the three turns and "laugh": true where people should laugh. '
-        'Cast from: {cast}. Use two or three.\n\n'
+        'Cast from: {cast}. Use two or three. Villains, monsters and sidekicks who are not in the cast go in `creatures`, by name, and speak like anyone else.\n\n'
         '1. `studio.cmd src/story.py check {slug}` until it passes.\n'
         '2. Give two fresh readers only this command: `studio.cmd src/story.py read {slug} --reader R1` (then R2). '
         'They get ten seconds at a time and never see the ending coming. Ask each for the lines that made them laugh, the lines no real person would say, '
-        'and whether the ending obeys the story\'s own rule.\n'
+        'whether it was ever confusing, and whether the ending obeys the story\'s own rule.\n'
         '3. `studio.cmd src/story.py verdict {slug}` names the weakest ten seconds. Rewrite that part only. Fix any hole both readers found, even when the scores pass.'),
     'voice': (
         'Run `studio.cmd src/stage.py voice {slug}`. It records each line with the locked cast voices{engine_note}, trims dead air and times the film to the takes. '
@@ -63,12 +64,14 @@ BRIEFS = {
         '- The listener always reacts. Use `react` on every turn and every laugh. On a line over two seconds, use `beats` so the speaker moves with the thought.\n'
         '- Change shot size on a new thought. Keep close-ups for faces that change. Use one wide shot every fifteen seconds.\n'
         '- Give each stretch of twenty seconds something physical: an arrival, a prop, a mood change, someone growing, snatched through the door or coming back, the door banging or opening.\n'
-        '- Anime and game places are ready made: arena, academy, blocks, village, dungeon and obby. Let their rules show: `bar` for health, `pop` for damage or LEVEL UP, `aura` for a power-up, `lines` for speed.\n'
+        '- Put the fight in the picture. Hits, chases (`move` with "run": true), throws and landings get `two` or `wide` shots, lit by day unless the story needs night. At least four lines need something physical, and the first comes before 15 s.\n'
+        '- Monsters and villains live in `creatures`: body, size, color, mouth, eyes, parts and hold. Give each one a shape you could recognise from its shadow, and a size that is a joke or a threat. They hit, get hit, grow, talk and react like people.\n'
+        '- Anime and game places are ready made: arena, academy, blocks, village, dungeon and obby, or `open` for bare ground. To make one read as a particular place, add a `look` (colours of everything) and two to five `landmarks` behind the actors. Let their rules show: `bar` for health, `pop` for damage or LEVEL UP, `aura` for a power-up, `lines` for speed.\n'
         '- Losing should look funny. `hit` knocks someone flat, trips, flings, launches, squashes or spins them, thrown by a person or a prop. '
         'Hit in a `two` or `wide` shot so we see who did it, then go `close` on the face on the floor. Hold a beat of silence before anyone speaks.\n'
         '- The face matches the voice from the first word. When someone changes their mind or realises something, give that its own silent half second before they speak.\n'
-        '- Make the horror part visible. `wear` puts a mask, paper bag, horns, crown or shadow body on anyone, and can change in the cut.\n'
-        '- Dress the place. Two or three wall `signs` with the rule or a joke make the story readable with the sound off.\n'
+        '- `wear` puts a mask, paper bag, horns, crown or shadow body on anyone, and can change in the cut.\n'
+        '- Indoors, two or three wall `signs` with the rule or a joke make the story readable with the sound off.\n'
         '- Spend real effort on one thing nobody has seen, near 50 seconds. If the kit cannot do it, write only that in a `module`.\n\n'
         'Run `studio.cmd src/stage.py proof {slug}` (about 25 seconds). It films one still per shot and measures faces, feet and spacing. '
         'Fix what it names, then look at work/stage/{slug}/proof.jpg yourself and fix what a viewer would notice.'),
@@ -115,7 +118,7 @@ def pick_lane(presets=None):
     fits = [k for k, v in story.LANES.items() if v['genre'] == primary] or [k for k, v in story.LANES.items() if v['genre'] == 'comedy']
     if 'comedy' in want and primary == 'horror':
         fits = [k for k, v in story.LANES.items() if 'horror' in (v['genre'], v['blend'])]
-    used = [r.get('lane') for r in runs()]
+    used = [r.get('lane') for r in runs() if r.get('state') != 'parked']
     return max(fits, key=lambda k: (used.index(k) if k in used else 99))
 
 
@@ -131,7 +134,7 @@ def _save(run):
     return run
 
 
-def start(slug, title, lane='containment', idea='', settings=None):
+def start(slug, title, lane='worlds', idea='', settings=None):
     if _path(slug).exists():
         raise ValueError(f'{slug} already exists. Continue it with: studio.cmd src/pipeline.py next {slug}')
     target = story.path(slug)
@@ -151,7 +154,7 @@ def _info(run):
 
 
 def _recent(run):
-    titles = [r['title'] for r in runs() if r['slug'] != run['slug']][:6]
+    titles = [r['title'] for r in runs() if r['slug'] != run['slug'] and r['state'] != 'parked'][:6]
     return ', '.join(titles) or 'nothing yet'
 
 
@@ -163,6 +166,23 @@ def _cast():
         return 'the local cast'
 
 
+def _notes(stage, settings):
+    """What the creator asked for about the world and its monsters, and what this stage must do with it."""
+    world, monsters = settings.get('world_note'), settings.get('creature_note')
+    out = []
+    if world:
+        out += ['', 'THE WORLD. The creator wants it based on this:', world, {
+            'premise': 'Write `world` into the story file: {"based_on": "...", "signs": ["...", "...", "..."]}. Signs are three to six things anyone who knows it would spot in one second: a colour, a building, a rule, an enemy, an item, a sound. The premise must use one of its rules.',
+            'script': 'Use at least two of the `signs` as things that happen, not as references people mention. Someone who does not know it must still follow.',
+            'film': 'Pick the nearest `place`, then bring the `signs` in with `look`, `landmarks`, `sign`, colours, `pop`, `bar` and sounds. Look at the proof: would a fan name it with the sound off?'}[stage]]
+    if monsters:
+        out += ['', 'CREATURES, MONSTERS AND VILLAINS. The creator asked for these:', monsters, {
+            'premise': 'At least one of them drives the trouble. Give it a small human problem.',
+            'script': 'Add each one to `creatures` with a name, body, size, color and place, so it can speak and act. `studio.cmd src/stage.py options` lists the parts.',
+            'film': 'Every one of them must be on screen as a `creature` and match the description: shape, colour, size, face and weapon. Compare the proof with the words above.'}[stage]]
+    return out + ['', story.GRANTED] if out else []
+
+
 def brief(run):
     """The words an agent reads for this stage, and nothing about the other six."""
     stage, label, minutes, tries, who = _info(run)
@@ -170,7 +190,9 @@ def brief(run):
     where = f"review/{(read_json(story.path(run['slug']), {}) or {}).get('title', run['title'])}/"
     text = BRIEFS[stage].format(
         lane_name=lane['name'], engine=lane['engine'], grow=lane['grow'], seeds=lane['seeds'], rights=lane['rights'],
-        premise_rule=story.PREMISE, shape=story.SHAPE, comedy=story.COMEDY if lane['genre'] == 'comedy' else '',
+        premise_rule=story.PREMISE, shape=story.SHAPE, comedy=story.COMEDY if story.funny(run['lane']) else '',
+        clear=story.CLEAR, action=story.ACTION if 'action' in (lane['genre'], lane['blend']) else '',
+        examples='Real examples with timestamps are in studio/Roblox Studio/research/Comedy-horror-playbook.md, if you want them. ' if 'horror' in (lane['genre'], lane['blend']) else '',
         recent=_recent(run), cast=_cast(), slug=run['slug'], file=story.path(run['slug']).relative_to(ROOT).as_posix(), review=where,
         fps=settings.get('render_fps') if str(settings.get('render_fps')).isdigit() else 24,
         engine_note='' if settings.get('voice_source', 'auto') in ('auto', 'elevenlabs') else ' (add --draft for the free local voices)')
@@ -180,6 +202,8 @@ def brief(run):
         lines += ['', "The show, in the creator's words. It outranks the lane:", story.series()['words']]
     if run.get('idea') and stage in ('premise', 'script'):
         lines += ['', "The creator's idea comes first. Keep its premise, turn and limits:", run['idea']]
+    if stage in ('premise', 'script', 'film'):
+        lines += _notes(stage, settings)
     if settings.get('direction_note'):
         lines += ['', f"Creator's direction: {settings['direction_note']}"]
     if stage == 'render' and settings.get('aspect') == 'both':
@@ -192,7 +216,7 @@ def brief(run):
 
 def begin(slug):
     run = load(slug)
-    if run['state'] in ('finished', 'stuck'):
+    if run['state'] in ('finished', 'stuck', 'parked'):
         return run
     log = run['log'].setdefault(run['stage'], {'tries': 0, 'started_at': _now().isoformat()})
     log.setdefault('started_at', _now().isoformat())
@@ -206,6 +230,10 @@ class NotYet(ValueError):
     """The work has not been done, so there is nothing to judge. This never uses up a try."""
 
 
+def _asked(slug):
+    return load(slug).get('settings') or {} if _path(slug).is_file() else {}
+
+
 def _test_premise(slug, data):
     out = [f'Fill in `{k}`.' for k in ('premise', 'want', 'runner_up') if not str(data.get(k) or '').strip()]
     rungs = [str(r).strip() for r in data.get('ladder') or [] if str(r).strip()]
@@ -215,6 +243,9 @@ def _test_premise(slug, data):
         out.append('Two rungs are the same.')
     if len(str(data.get('premise') or '').split()) > 35:
         out.append('The premise is longer than one breath. Use 35 words or fewer.')
+    world = data.get('world') if isinstance(data.get('world'), dict) else {}
+    if _asked(slug).get('world_note') and (not world.get('based_on') or len(world.get('signs') or []) < 3):
+        out.append('The creator named a world. Fill in `world` with `based_on` and at least three `signs` people would spot.')
     return out
 
 
@@ -222,6 +253,8 @@ def _test_script(slug, data):
     lead = story.series()['lead']
     if lead and not any(line.get('who') == lead and str(line.get('say') or '').strip() for line in data.get('lines') or []):
         return [f'{lead} leads every video and has no line in this one. Put {lead} in the middle of the trouble.']
+    if _asked(slug).get('creature_note') and not data.get('creatures'):
+        return ['The creator asked for creatures or villains and the story has none. Add them to `creatures`.']
     result = story.verdict(slug)
     if result['state'] == 'unread':
         raise NotYet(result['problems'][0])
@@ -245,12 +278,33 @@ def _test_voice(slug, data):
     return out
 
 
+def _unseen(data):
+    """A creature nobody films is a creature the creator never gets."""
+    seen = {n for line in data.get('lines') or [] for n in (line.get('on') or line.get('who'), *(line.get('hit') or {}), *(line.get('react') or {}), *(line.get('move') or {}), *(line.get('appear') or {}))}
+    lost = [n for n in data.get('creatures') or {} if n not in seen]
+    return [f'{", ".join(lost)} never does anything. Give each creature a line, a hit or a move, or take it out.'] if lost else []
+
+
+PHYSICAL = ('hit', 'snatch', 'grow')
+
+
+def _still(data):
+    """Comedy action needs things to happen to people, early and often."""
+    lane = story.lane(data.get('lane'))
+    if 'action' not in (lane['genre'], lane['blend']):
+        return []
+    at = [start for start, _, line in story.timed(data) if any(line.get(k) for k in PHYSICAL) or line.get('run') and line.get('move')]
+    if len(at) < 4:
+        return [f'Only {len(at)} lines have a hit, a chase, a grab or a change of size. Comedy action needs at least four.']
+    return [] if at[0] <= 15 else [f'The first physical thing happens at {at[0]:.0f} s. Bring one in before 15 s.']
+
+
 def _test_film(slug, data):
     import stage
     report = read_json(stage.OUT / slug / 'proof.json', None)
     if not report or report.get('source') != stage.source_hash(slug):
         raise NotYet(f'No proof for this version. Run: studio.cmd src/stage.py proof {slug}')
-    return report['problems']
+    return report['problems'] + _unseen(data) + _still(data)
 
 
 def _test_scene(slug, data):
@@ -296,7 +350,7 @@ def _minutes(log):
 def finish(slug):
     """Run the stage's own test. A pass moves on. Too many fails stops the run for the creator."""
     run = load(slug)
-    if run['state'] in ('finished', 'stuck'):
+    if run['state'] in ('finished', 'stuck', 'parked'):
         return run
     stage, _, budget, tries, _ = _info(run)
     log = run['log'].setdefault(stage, {'tries': 0, 'started_at': _now().isoformat()})
@@ -326,6 +380,13 @@ def stop(slug, why):
     run = load(slug)
     run['state'], run['why'] = 'stuck', ' '.join(why.split())[:300] or 'No reason given'
     _beat(run, 'blocked')
+    return _save(run)
+
+
+def park(slug):
+    """The creator has moved on. It stays on disk, but no agent continues it and no writer is steered by it."""
+    run = load(slug)
+    run['state'], run['why'] = 'parked', 'Parked by the creator.'
     return _save(run)
 
 
@@ -378,6 +439,7 @@ def main(argv=None):
     q.add_argument('slug'), q.add_argument('--why', required=True)
     q = sub.add_parser('reopen')
     q.add_argument('slug'), q.add_argument('--stage', default='')
+    sub.add_parser('park').add_argument('slug')
     sub.add_parser('status').add_argument('slug', nargs='?')
     a = p.parse_args(argv)
     try:
@@ -403,10 +465,12 @@ def main(argv=None):
                 return 1
         elif a.cmd == 'stuck':
             print(stop(a.slug, a.why)['why'])
+        elif a.cmd == 'park':
+            print(f"{park(a.slug)['slug']} is parked")
         elif a.cmd == 'reopen':
             print(f"{a.slug} is back at {reopen(a.slug, a.stage)['stage']}")
         else:
-            for run in [load(a.slug)] if a.slug else runs():
+            for run in [load(a.slug)] if a.slug else [r for r in runs() if r['state'] != 'parked']:
                 s = summary(run)
                 print(f"{s['slug']} ({s['lane']}): {s['stage']}, {s['state']}, {s['minutes']} of {s['budget']} min. {s['why']}")
                 for r in s['stages']:

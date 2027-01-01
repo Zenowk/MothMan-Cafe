@@ -446,6 +446,8 @@ def build_snapshot() -> dict:
                 extra_slugs.append(entry.name)
     for slug in extra_slugs:
         episodes.append(_unregistered_folder_payload(slug))
+    parked = {run['slug'] for run in review_studio.pipeline.runs() if run.get('state') == 'parked'}
+    episodes = [ep for ep in episodes if ep['id'] not in parked]      # dropped by the creator: kept on disk, out of every queue
     return {'generated_at': _now_iso(), 'app_fingerprint': APP_FINGERPRINT, 'episodes': episodes}
 
 

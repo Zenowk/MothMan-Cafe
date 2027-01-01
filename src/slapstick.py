@@ -171,6 +171,15 @@ def feet(state, size=1.):
     return x + w * sin(tip) * sin(yaw), y - w * sin(tip) * cos(yaw), z - w * cos(tip)
 
 
+def sprawl(state, flap):
+    """Left and right arms of someone in the air or on the floor. Once he lies still the arm nearest the lens drops, or it hides his face."""
+    left, right = (118 + flap, 46, 12), (118 - flap, 46, 12)
+    if state['loose'] <= .5:
+        low = 24 + flap, 30, 14
+        left, right = (left, low) if (state['yaw'] + 180) % 360 > 180 else (low, right)
+    return left, right
+
+
 def head(state, size=1.):
     x, y, z = state['at']
     w, tip, yaw = .66 * size, radians(state['tip']), radians(state['yaw'])
@@ -338,7 +347,7 @@ class Effects:
                 h = Vector(film.players[name].head(t))
                 shot = film.shot_at(t)
                 grow = {'close': .62, 'medium': .8, 'over': .7}.get(shot['shot'], 1. + .12 * max(0., film.high - 2))
-                self._face(root, near(h + up * ((.30 + .30 * (1 - (1 - min(1., u * 1.6)) ** 2)) * grow + .14)), grow * spring(u * 4.5) * min(1., (1 - u) / .16), cam, .06 * sin(u * 9))
+                self._face(root, near(h + up * ((.30 + .30 * (1 - (1 - min(1., u * 1.6)) ** 2)) * grow + .14 + .3 * max(0., film.players[name].base - 1))), grow * spring(u * 4.5) * min(1., (1 - u) / .16), cam, .06 * sin(u * 9))
         for name, steps in self.bars.items():
             root, fills = self._bar(name)
             past = [s for s in steps if s[0] <= t]
@@ -354,7 +363,8 @@ class Effects:
                     ob.scale.x = max(1e-4, now / 100)
                 jolt = .03 * sin(t * 70) * max(0., 1 - (t - past[-1][0]) / .4) if was != full else 0.
                 grow = max(.42, min(1., .18 + .19 * film.high))
-                self._face(root, near(Vector(film.players[name].head(t)) + right * jolt + up * (.33 + .09 * grow)), grow, cam)
+                over = .3 * max(0., film.players[name].base - 1)      # clear of a big head
+                self._face(root, near(Vector(film.players[name].head(t)) + right * jolt + up * (.33 + .09 * grow + over)), grow, cam)
         for name, steps in self.auras.items():
             now = next((s for s in reversed(steps) if s[0] <= t), None)
             for (kind, who, color), made in [(k, v) for k, v in self.made.items() if k[0] == 'aura' and k[1] == name]:

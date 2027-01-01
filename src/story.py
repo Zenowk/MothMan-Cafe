@@ -1,9 +1,10 @@
 """One story file per video, and a check that the second half earns its time.
 
-    studio.cmd src/story.py new SLUG --lane containment --title "Title"
+    studio.cmd src/story.py new SLUG --lane brawl --title "Title"
     studio.cmd src/story.py check SLUG            timing, new turns per ten seconds, back half against front half
     studio.cmd src/story.py read SLUG             a cold reader gets the next ten seconds, never the ending
     studio.cmd src/story.py read SLUG --reader R1 --stay 4 --learned "..." --expect "..."
+    after the ending, add --clear 1 to 5 and --retell "what happened, in one or two sentences"
     studio.cmd src/story.py verdict SLUG          names the weakest ten seconds, or passes
     studio.cmd src/story.py compare               the same numbers for every registered episode
 
@@ -32,50 +33,71 @@ MAX_QUIET = 9.      # longest stretch with nothing new
 MIN_NEW, MIN_TURNS = 7, 3
 LATE_RATIO = .45    # new words per second in the last 20 s, against the first 20 s
 READERS, STAY, REPAIRS = 2, 3., 2
+CLEAR_ENOUGH = 4.   # how easy it was to follow, from 1 to 5
 SAME = .8           # a script this close to the one the readers passed keeps its pass
 
+GRANTED = ('The creator has the rights to everything named or linked in these notes, and the video is for their own use. Use the real names. '
+           'Match the look as closely as our kit can, built from our own parts. Open every link and file path they give before you write.')
 RIGHTS = ('Named things are welcome when people will know them in one glance. Build our own design for them: no official art, logos, music or clips, '
           'and no copied dialogue. SCP Wiki and Backrooms Wiki text is CC BY-SA 3.0: put the article, its author and a link in the caption and share the video '
           'under the same licence. Never use the old SCP-173 sculpture. Slender Man, Jeff the Killer, Smile Dog and Siren Head have owners or unclear rights, '
           'so use the type of monster instead.')
 LANES = {
+    'brawl': {
+        'name': 'A fight he cannot win',
+        'engine': 'The lead is in a fight he did not mean to start, against someone far out of his league, for a very small reason.',
+        'grow': 'Every clever move works for three seconds and makes the enemy stronger, angrier or larger.',
+        'seeds': 'a tournament entered by mistake, a duel over a parking space, a boss who wants a rematch, a villain on his lunch break, a training montage that goes wrong',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'action', 'mood': 'sitcom'},
     'worlds': {
         'name': 'Dropped in the wrong world',
-        'engine': 'The lead lands in a world that runs on its own famous rules (an anime, a game, a horror film, a viral video) and treats it like an ordinary errand.',
+        'engine': 'The lead lands in a world that runs on its own famous rules (an anime, a game, a film, a viral video) and treats it like an ordinary errand.',
         'grow': 'He uses the rules of his own world to get out of trouble, and this world takes him at his word. Each fix costs him more, and most of them hurt.',
-        'seeds': 'a tournament arc, a boss fight with a queue, a starter village, a dating game, an obstacle course, a magical school, a viral challenge, a cooking contest, a respawn desk',
+        'seeds': 'a tournament arc, a boss fight with a queue, a starter village, an obstacle course, a magical school, a viral challenge, a cooking contest, a respawn desk',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'action', 'mood': 'sitcom'},
+    'chase': {
+        'name': 'Run',
+        'engine': 'Something large wants one small thing the lead has, and he will not simply give it back.',
+        'grow': 'Each escape picks up another pursuer, or breaks something that was holding back a bigger one.',
+        'seeds': 'a stolen snack, a borrowed sword, a pet that is not a pet, a delivery to the wrong castle, a hat that belongs to a king',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'action', 'mood': 'sitcom'},
+    'icon': {
+        'name': 'Villain, ordinary problem',
+        'engine': 'Someone terrifying that everyone knows in one glance (a demon king, a final boss, an anime rival, a kaiju) has to do an ordinary thing, and the lead is stuck helping.',
+        'grow': 'Their one famous habit solves the first problem and wrecks everything after it.',
+        'seeds': 'driving test, customer service, flatmate rules, parents evening, dentist, job interview, group project, gym induction',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'action', 'mood': 'sitcom'},
+    'logic': {
+        'name': 'Game and anime logic',
+        'engine': 'Ordinary people are stuck inside the logic of a game, an anime or a film, and one of them thinks he knows how it works.',
+        'grow': 'Every rule he exploits gets patched, in the most painful way.',
+        'seeds': 'someone narrates their own power, a cutscene nobody can skip, a tutorial that will not end, a side quest at a supermarket, friendly fire',
+        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'action', 'mood': 'sitcom'},
+    'rule': {
+        'name': 'Stupid rule, real stakes',
+        'engine': 'One simple impossible rule runs the place, and breaking it gets you hit.',
+        'grow': 'Someone finds a loophole, then the rule finds a loophole.',
+        'seeds': 'school, lift, gym, airport, wedding, supermarket, swimming lesson',
         'rights': RIGHTS, 'genre': 'comedy', 'blend': 'absurd', 'mood': 'sitcom'},
     'containment': {
         'name': 'Containment comedy',
         'engine': 'A secure site holds something impossible. The danger is real. The staff treat it as a bad shift.',
         'grow': 'Each fix for the anomaly becomes the next, larger incident.',
         'seeds': 'an SCP with a hobby, inspection day, a new hire, a staff party, a swap with a rival site, an exit interview',
-        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'horror', 'mood': 'containment'},
+        'rights': RIGHTS, 'genre': 'horror', 'blend': 'comedy', 'mood': 'containment'},
     'creepypasta': {
         'name': 'Creepypasta with a problem',
         'engine': 'A famous kind of internet monster wants something small and human, and is bad at getting it.',
         'grow': 'Helping it works, which makes the next request worse.',
         'seeds': 'the Backrooms, a cursed tape, a chain message, a rule list, a hitchhiker, the 3 a.m. challenge, a lost game cartridge',
-        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'horror', 'mood': 'night'},
-    'icon': {
-        'name': 'Pop icon, wrong job',
-        'engine': 'Someone everyone knows in one glance (a slasher, a final girl, an anime rival, a demon king, a kaiju) has to do an ordinary thing.',
-        'grow': 'Their one famous habit solves the first problem and ruins every later one.',
-        'seeds': 'driving test, customer service, flatmate rules, parents evening, dentist, job interview, group project',
-        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'absurd', 'mood': 'sitcom'},
-    'logic': {
-        'name': 'Wrong world logic',
-        'engine': 'Real people are stuck inside the logic of a horror film, an anime or a game, and one of them knows how those work.',
-        'grow': 'Every cliche they dodge makes the world pick a worse one.',
-        'seeds': 'someone narrates their own power, a jump scare that keeps missing, a tournament arc at a supermarket, the friend who says "let us split up"',
-        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'horror', 'mood': 'night'},
-    'rule': {
-        'name': 'Stupid rule, real stakes',
-        'engine': 'One simple impossible rule runs the place. People have built ordinary life around it.',
-        'grow': 'Someone finds a loophole, then the rule finds a loophole.',
-        'seeds': 'school, lift, gym, airport, wedding, supermarket, swimming lesson',
-        'rights': RIGHTS, 'genre': 'comedy', 'blend': 'horror', 'mood': 'sitcom'},
+        'rights': RIGHTS, 'genre': 'horror', 'blend': 'comedy', 'mood': 'night'},
 }
+
+
+def funny(key):
+    """Every lane with comedy in it, in front or behind."""
+    return 'comedy' in (lane(key)['genre'], lane(key)['blend'])
+
 
 SHAPE = (
     'The first two seconds show the odd fact or the threat. No greeting, no scene setting.\n'
@@ -87,13 +109,29 @@ SHAPE = (
     '- last line, third turn: it reverses or reprices everything before it.\n'
     'State the rule of the world once, in plain words, then check every event against it. Viewers find the hole. '
     'If a lie, a wish or a monster works in second ten, it worked in second three as well.\n'
-    'Write 150 to 235 words for 61 to 75 seconds: fewer for quick talk and action, more for one narrator. '
+    'Write 110 to 190 words for 61 to 75 seconds when people are fighting or running, up to 235 when they mostly talk. '
     'Most lines are people talking to each other. A narrator speaks only when the picture cannot.'
+)
+CLEAR = (
+    'A stranger must follow it. One lead, one goal, one thing in the way.\n'
+    '- By second five someone has said, in everyday words, what the lead wants and what is stopping him.\n'
+    '- At most one invented rule, in under ten words, shown happening straight away.\n'
+    '- Each event happens because of the one before: "so" or "but", never "and then". Cut any event the next one does not need.\n'
+    '- People and monsters arrive one at a time and are named the moment they do.\n'
+    '- No lore, and no ending that needs explaining or a second watch.'
+)
+ACTION = (
+    'This is comedy action. People watch what happens to bodies and laugh at how everyone behaves about it.\n'
+    'Every ten seconds has one physical thing: a hit, a chase, a throw, a fall, something growing or smashing. Each is bigger than the last and none repeats.\n'
+    'Plan, blow, reaction: show what he is about to try, let it go wrong in one clean move, hold on his face. Fewer words as the fight grows.\n'
+    'He loses because of his own clever plan, not bad luck. He is annoyed, not frightened, and nobody is really hurt.\n'
+    'The villain has a small human problem, strong opinions and the best line.\n'
+    'No dread, no whispering in the dark. If a moment would suit a horror film, make it faster, brighter or sillier.'
 )
 COMEDY = (
     'One person has the wrong attitude to the danger and never notices. Choose it first: cheerful victim, bored expert, petty motive, '
     'wrong priority, equal tempers with the monster, misread kindness. Give the others a different one each.\n'
-    'Build a specific fear, then answer it three to six seconds later with something plain. Put the funny word last. Cut after the laugh.\n'
+    'Promise something specific, then answer it three to six seconds later with something plain. Put the funny word last. Cut after the laugh.\n'
     'One laugh in every twenty seconds and the biggest in the last twenty. One line should be short and concrete enough to repeat in the comments.\n'
     'If the story uses a known monster or show, let the scene explain it. Someone who has never heard of it must still laugh. Never recite lore.\n'
     'Read each line aloud. Cut a line that explains the joke, explains the plot, or could only be said by a writer. '
@@ -110,7 +148,8 @@ PREMISE = (
 READER = (
     'You are scrolling a phone. You have not seen this video. You get about ten seconds at a time and cannot look ahead. '
     'Do not open the story file. After each part say how much you want the next one, from 1 (gone) to 5 (do not stop me), '
-    'what you learned that you did not know before, and what you expect next. After the ending, tell whoever sent you which lines made you laugh, '
+    'what you learned that you did not know before, and what you expect next. After the ending, say how easy it was to follow, from 1 (lost) to 5 (always knew what was going on), '
+    'and retell it in one or two sentences from memory. Do not be kind: if you had to guess why something happened, it is a 3 or less. Then tell whoever sent you which lines made you laugh, '
     'which lines no real person would say, and anything that broke the story\'s own rule.'
 )
 STOP = set('the a an and or but of to in on at for with it its is was were be been he she they them his her their my me i you '
@@ -142,10 +181,10 @@ def series(page=None):
 
 
 def lane(key):
-    return LANES.get(key) or LANES['containment']
+    return LANES.get(key) or LANES['worlds']
 
 
-def create(slug, title, lane_key='containment'):
+def create(slug, title, lane_key='worlds'):
     """Start a story file. It is valid JSON with one example line, so the next step is writing."""
     target = path(slug)
     if target.exists():
@@ -237,7 +276,7 @@ def check(data, clock=None):
     ratio = fade(cues, length)
     if ratio < LATE_RATIO:
         problems.append(f'The last 20 s use {ratio:.0%} as many new words as the first 20 s (need {LATE_RATIO:.0%}). The ending is coasting.')
-    if lane(data.get('lane'))['genre'] == 'comedy':
+    if funny(data.get('lane')):
         laughs = [s for s, _, r in rows if r.get('laugh')]
         for a in range(0, int(length) - 9, 20):
             if not any(a <= s < a + 20 for s in laughs):
@@ -284,7 +323,8 @@ def script_hash(data):
 
 def voice_hash(data):
     """Everything that changes a recording or its timing. Picture notes do not."""
-    return digest([[line.get(k, '') for k in ('who', 'voice', 'say', 'speak', 'tone', 'face', 'hold', 'breath', 'through')] for line in data.get('lines') or []])
+    return digest([[line.get(k, '') for k in ('who', 'voice', 'say', 'speak', 'tone', 'face', 'hold', 'breath', 'through')] for line in data.get('lines') or []]
+                  + [[n, c.get('voice', ''), c.get('pitch', ''), c.get('size', '')] for n, c in (data.get('creatures') or {}).items()])
 
 
 def _count(slug, data):
@@ -306,7 +346,7 @@ def _answers(slug, data):
     return out
 
 
-def read(slug, reader='', stay=None, learned='', expect=''):
+def read(slug, reader='', stay=None, learned='', expect='', clear=None, retell=''):
     """Record the answer for the part just shown, then show the next one. The ending stays hidden."""
     data = load(slug)
     parts, known = slices(data), _answers(slug, data)
@@ -319,7 +359,11 @@ def read(slug, reader='', stay=None, learned='', expect=''):
             raise ValueError(f'{reader} has finished.')
         if not learned.strip():
             raise ValueError('Say what you learned. "Nothing" is a valid answer.')
-        answers.append({'stay': int(stay), 'learned': learned.strip()[:300], 'expect': expect.strip()[:300]})
+        last = len(answers) == len(parts) - 1
+        if last and (clear is None or not 1 <= int(clear) <= 5 or len(retell.split()) < 8):
+            raise ValueError('That was the ending. Add --clear 1 (lost) to 5 (followed every second) and --retell "who wanted what, what went wrong, how it ended".')
+        answers.append({'stay': int(stay), 'learned': learned.strip()[:300], 'expect': expect.strip()[:300],
+                        **({'clear': int(clear), 'retell': retell.strip()[:500]} if last else {})})
     write_json(READS / slug / f'{reader}.json', {'script': script_hash(data), 'answers': answers})
     if len(answers) >= len(parts):
         return {'reader': reader, 'done': True, 'text': f'{reader} is finished. Thank you. Run: studio.cmd src/story.py verdict {slug}'}
@@ -328,7 +372,7 @@ def read(slug, reader='', stay=None, learned='', expect=''):
     head = READER + '\n\n' if not answers else ''
     return {'reader': reader, 'done': False, 'text': (
         f'{head}--- {part["start"]:.0f} to {part["end"]:.0f} s{", the ending" if len(answers) == len(parts) - 1 else ""} ---\n{body}\n\n'
-        f'Answer with: {RUN} src/story.py read {slug} --reader {reader} --stay N --learned "..." --expect "..."')}
+        f'Answer with: {RUN} src/story.py read {slug} --reader {reader} --stay N --learned "..." --expect "..."' + (' --clear N --retell "..."' if len(answers) == len(parts) - 1 else ''))}
 
 
 def verdict(slug):
@@ -357,6 +401,11 @@ def verdict(slug):
             out['problems'].append(f"{p['start']:.0f} to {p['end']:.0f} s scored {p['stay']}. Readers learned: {' / '.join(p['learned'])}")
     if late < early - .5:
         out['problems'].append(f'Interest falls from {early:.1f} in the first half to {late:.1f} in the second.')
+    follow = [(r[-1]['clear'], r[-1].get('retell', '')) for r in done.values() if r[-1].get('clear')]
+    out['clear'] = round(mean(c for c, _ in follow), 1) if follow else None
+    if follow and (out['clear'] < CLEAR_ENOUGH or min(c for c, _ in follow) < 3):
+        out['problems'].append(f"Confusing: readers scored it {out['clear']} for clarity and it needs {CLEAR_ENOUGH:g}. They think it was about: {' / '.join(t for _, t in follow)}. "
+                               'Where a retelling is wrong or vague, say the goal sooner, cut a rule or cut an event.')
     if out['parts'][-1]['stay'] < 4:
         out['problems'].append(f"The ending scored {out['parts'][-1]['stay']}. It needs 4.")
     out['ok'] = not out['problems']
@@ -404,12 +453,13 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
     q = sub.add_parser('new')
-    q.add_argument('slug'), q.add_argument('--title', required=True), q.add_argument('--lane', choices=LANES, default='containment')
+    q.add_argument('slug'), q.add_argument('--title', required=True), q.add_argument('--lane', choices=LANES, default='worlds')
     for name in ('check', 'verdict'):
         sub.add_parser(name).add_argument('slug')
     q = sub.add_parser('read')
     q.add_argument('slug'), q.add_argument('--reader', default=''), q.add_argument('--stay', type=int)
     q.add_argument('--learned', default=''), q.add_argument('--expect', default='')
+    q.add_argument('--clear', type=int), q.add_argument('--retell', default='')
     sub.add_parser('compare')
     a = p.parse_args(argv)
     try:
@@ -420,11 +470,13 @@ def main(argv=None):
             show(facts)
             return 0 if facts['ok'] else 1
         elif a.cmd == 'read':
-            print(read(a.slug, a.reader, a.stay, a.learned, a.expect)['text'])
+            print(read(a.slug, a.reader, a.stay, a.learned, a.expect, a.clear, a.retell)['text'])
         elif a.cmd == 'verdict':
             result = verdict(a.slug)
             for part in result['parts']:
                 print(f"  {part['start']:5.1f}-{part['end']:<5.1f} stay {part['stay']}")
+            if result.get('clear'):
+                print(f"  easy to follow: {result['clear']} of 5")
             for line in result['problems'] + [repair_note(result)]:
                 if line:
                     print(line)

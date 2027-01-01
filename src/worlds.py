@@ -6,6 +6,11 @@
     village   the first town of a fantasy game: cottages, quest board, windmill, castle on the hill
     dungeon   boss room: torches, pillars, throne, treasure, glowing runes
     obby      obstacle course over lava: bright pads, a sweeping bar, a finish arch
+    open      bare ground, hills and a horizon, to build any other place on
+
+A place can also carry "look" (candy, frost, lava and so on), which repaints everything, and "landmarks":
+    [{"kind": "castle", "x": -14, "y": 40, "size": 22, "color": [.8, .2, .3]}]     size is the height in metres, "z" lifts it into the air
+Three landmarks and a look are enough to make a place read as the one the creator named.
 
 People play between x -3 and 3 and y -3 and 3, like everywhere else. The set fills the half circle behind them, because the
 camera turns up to 52 degrees and every angle needs something worth seeing. Uses the sky, clouds and sun from world_gen.
@@ -18,8 +23,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from world_gen import TIMES, Mesh, Shade, World
 
-WORLDS = ('arena', 'academy', 'blocks', 'village', 'dungeon', 'obby')
-HOUR = {'arena': 'day', 'academy': 'golden', 'blocks': 'day', 'village': 'day', 'dungeon': 'night', 'obby': 'day'}
+WORLDS = ('arena', 'academy', 'blocks', 'village', 'dungeon', 'obby', 'open')
+HOUR = {'arena': 'day', 'academy': 'golden', 'blocks': 'day', 'village': 'day', 'dungeon': 'night', 'obby': 'day', 'open': 'day'}
 # What a line can frame or look at by name: x, y, z and how tall the view is.
 ANCHORS = {
     'arena': {'crowd': (0., 15.5, 3.4, 7.), 'board': (0., 13.2, 6.1, 5.)},
@@ -28,7 +33,62 @@ ANCHORS = {
     'village': {'board': (-2.5, 3.6, 1.35, 2.6), 'mill': (8.5, 20., 6., 11.)},
     'dungeon': {'throne': (0., 7.4, 1.9, 4.4), 'chest': (2.5, 4.2, .5, 1.8)},
     'obby': {'finish': (0., 19., 4.2, 7.), 'bar': (0., 8.6, .9, 4.5)},
+    'open': {'horizon': (0., 60., 5., 16.)},
 }
+
+
+# A look repaints a whole world. tone and how much of it, colour strength, sky from the horizon up, sunlight.
+LOOKS = {
+    'candy': ((1., .46, .70), .60, 1.15, ((1., .80, .88), (.98, .62, .80), (.62, .50, .95), (.40, .38, .86)), (1., .88, .84)),
+    'frost': ((.62, .84, 1.), .54, 0.8, ((.86, .95, 1.), (.62, .83, 1.), (.28, .55, .92), (.10, .30, .72)), (.88, .95, 1.)),
+    'lava': ((.34, .10, .06), .40, 0.9, ((1., .34, .06), (.66, .13, .04), (.24, .05, .05), (.07, .02, .03)), (1., .62, .38)),
+    'toxic': ((.30, .78, .10), .50, 1.1, ((.62, .92, .22), (.34, .66, .24), (.18, .26, .36), (.10, .07, .24)), (.90, 1., .66)),
+    'neon': ((.16, .08, .44), .48, 1.3, ((1., .16, .62), (.44, .10, .66), (.12, .06, .40), (.03, .02, .16)), (.80, .66, 1.)),
+    'desert': ((.96, .66, .32), .48, 0.8, ((1., .86, .62), (.72, .82, .88), (.26, .60, .90), (.08, .34, .74)), (1., .90, .68)),
+    'jungle': ((.16, .50, .12), .48, 1.1, ((.80, .94, .74), (.46, .80, .78), (.18, .54, .74), (.06, .28, .52)), (1., .96, .74)),
+    'spooky': ((.26, .18, .42), .42, 0.8, ((.98, .52, .14), (.50, .24, .40), (.18, .11, .36), (.06, .04, .18)), (.84, .74, 1.)),
+    'space': ((.40, .34, .62), .50, 0.8, ((.20, .12, .42), (.08, .06, .24), (.03, .02, .11), (.008, .006, .04)), (.90, .90, 1.)),
+    'ocean': ((.10, .52, .74), .45, 1.1, ((.66, .96, .96), (.26, .82, .92), (.06, .50, .84), (.02, .24, .60)), (1., .97, .86)),
+    'retro': ((.98, .60, .30), .18, 1.45, ((1., .78, .36), (.98, .46, .36), (.50, .22, .52), (.16, .10, .38)), (1., .84, .66)),
+}
+LANDMARKS = ('castle', 'tower', 'volcano', 'pyramid', 'portal', 'statue', 'crystal', 'mushroom', 'tree', 'ship', 'skyscraper', 'island', 'loop', 'skull',
+             'gate', 'sword', 'dome', 'planet', 'pipe', 'rocks')
+
+
+def check(place):
+    """Name every look and landmark the kit cannot build."""
+    bad = []
+    if place.get('look') and place['look'] not in LOOKS:
+        bad.append(f'place.look is {", ".join(LOOKS)}')
+    if place.get('landmarks') and place.get('kind') == 'dungeon':
+        bad.append('place.landmarks need open sky, so not in a dungeon')
+    marks = place.get('landmarks') or []
+    if not isinstance(marks, list) or len(marks) > 12:
+        return bad + ['place.landmarks is a list of up to 12']
+    for m in marks:
+        if not isinstance(m, dict) or m.get('kind') not in LANDMARKS:
+            bad.append(f'landmark kind is {", ".join(LANDMARKS)}')
+        elif not all(isinstance(m.get(k), (int, float)) for k in ('x', 'y')) or m['y'] < 6 or not 1 <= m.get('size', 8) <= 80:
+            bad.append(f'landmark {m["kind"]}: x and y in metres with y 6 or more (behind the actors), size 1 to 80 metres tall')
+    return bad
+
+
+def landmark_anchors(place):
+    """A landmark can be framed by its kind, or by its own name."""
+    out = {}
+    for m in place.get('landmarks') or []:
+        if isinstance(m, dict) and m.get('kind') in LANDMARKS:
+            size = float(m.get('size', 8))
+            out[m.get('name') or m['kind']] = (float(m.get('x', 0)), float(m.get('y', 20)), size * .5 + float(m.get('z', 0)), size * 1.25)
+    return out
+
+
+def _tinted(rgb, look):
+    """Keep each colour's own brightness and pull its hue toward the look."""
+    tone, much, strong = LOOKS[look][:3]
+    grey = .30 * rgb[0] + .59 * rgb[1] + .11 * rgb[2]
+    out = [grey + (c - grey) * strong for c in rgb]
+    return tuple(min(1., max(0., c * (1 - much) + much * t * (.25 + 1.25 * grey))) for c, t in zip(out, tone))
 
 
 def hour(place):
@@ -57,6 +117,15 @@ class Realm(World):
             # Game skies are bluer than real ones.
             self.look.update(stops=((.55, .84, 1.), (.22, .58, 1.), (.06, .34, .95), (.03, .18, .74)), haze=700,
                              key=((-.5, -.25, .8), (1., .90, .74), 3.9))
+        self.paint = place.get('look')
+        if self.paint:
+            sky, light = LOOKS[self.paint][3:]
+            if self.kind != 'dungeon':
+                dim = {'night': .35, 'dusk': .7}.get(self.time, 1.)
+                self.look.update(stops=tuple(_grow(c, dim) for c in sky), stars=1. if self.paint == 'space' else self.look['stars'])
+                self.look.update(lit=_grow(tuple(.35 + .9 * c for c in sky[0]), dim), shade=_grow(sky[1], .75 * dim), glow=_grow(sky[0], .35 * dim))
+            way, _, power = self.look['key']
+            self.look['key'] = way, light, power
         self.rng, self.words = random.Random(f'realm-{self.kind}-{self.seed}'), place.get('sign')
         self.coll = bpy.data.collections.new('World')
         scene.collection.children.link(self.coll)
@@ -72,6 +141,8 @@ class Realm(World):
             self._cumulus(1.)
         self._sun()
         getattr(self, '_' + self.kind)()
+        for mark in place.get('landmarks') or []:
+            self._landmark(mark)
         self.update(0.)
 
     def mat(self, key):
@@ -80,6 +151,8 @@ class Realm(World):
             return super().mat(key)
         import bpy
         rgb, glow, rough = key[:3], key[3] if len(key) > 3 else 0., key[4] if len(key) > 4 else .7
+        if self.paint and not glow:
+            rgb = _tinted(rgb, self.paint)
         if self.kind != 'dungeon' and not glow:
             rgb = tuple(c ** 1.35 for c in rgb)      # a whole sky of light washes toy colours out, so start deeper
         m = self.mats[key] = bpy.data.materials.new('Realm %.2f %.2f %.2f' % rgb)
@@ -186,6 +259,168 @@ class Realm(World):
         m.span((x - .5, y - .03, h - .12), (x + .5, y + .03, h - .04), pole)
         m.prism([(x - .42, h - .12), (x + .42, h - .12), (x + .42, h - 1.9), (x, h - 2.3), (x - .42, h - 1.9)], y - .05, y - .02, rgb)
         m.prism([(x + .2 * sin(tau * k / 20), h - 1. + .2 * cos(tau * k / 20)) for k in range(20)], y - .065, y - .045, (.97, .93, .82))
+
+    # -------------------------------------------------------------- landmarks
+    def _landmark(self, k):
+        """One big shape people know the place by. Built at its own size around (0, 0), then put where the story wants it."""
+        kind, h, q = k['kind'], float(k.get('size', 8)), self.rng
+        rgb = tuple(k['color']) if k.get('color') else {'castle': (.62, .60, .66), 'tower': (.58, .46, .36), 'volcano': (.26, .16, .14), 'pyramid': (.88, .68, .34), 'portal': (.30, .28, .36),
+               'statue': (.56, .58, .58), 'crystal': (.42, .30, 1.), 'mushroom': (.90, .12, .10), 'tree': (.20, .56, .16), 'ship': (.44, .24, .12), 'skyscraper': (.30, .40, .54), 'island': (.26, .58, .20),
+               'loop': (.95, .66, .10), 'skull': (.88, .84, .72), 'gate': (.84, .14, .08), 'sword': (.74, .78, .86), 'dome': (.72, .80, .88), 'planet': (.90, .56, .34), 'pipe': (.12, .66, .18), 'rocks': (.44, .38, .34)}[kind]
+        m, dark, pale = Mesh('Landmark ' + kind), _grow(rgb, .6), _grow(rgb, 1.3)
+        glass = (1., .82, .34, 1.3)
+        if kind == 'castle':
+            m.span((-.5 * h, -.18 * h, 0), (.5 * h, .18 * h, .34 * h), rgb)
+            m.prism([(-.09 * h, 0), (.09 * h, 0), (.09 * h, .14 * h), (0, .21 * h), (-.09 * h, .14 * h)], -.185 * h, -.17 * h, (.10, .06, .05))
+            for i in range(9):
+                m.span(((-.48 + .115 * i) * h, -.19 * h, .33 * h), ((-.48 + .115 * i + .06) * h, -.13 * h, .385 * h), pale)
+            for x, top, r in ((-.5, .62, .10), (.5, .62, .10), (-.2, .80, .09), (.2, .74, .09), (0., .60, .13)):
+                m.tube((x * h, .02 * h, 0), (x * h, .02 * h, (top - .18) * h), r * h, r * h, rgb, 14)
+                m.tube((x * h, .02 * h, (top - .18) * h), (x * h, .02 * h, (top + .2) * h), r * 1.3 * h, .002, (.20, .26, .66) if not k.get('color') else dark, 14)
+                m.span((x * h - .018 * h, .02 * h - r * h - .004 * h, (top - .32) * h), (x * h + .018 * h, .02 * h, (top - .25) * h), glass)
+        elif kind == 'tower':
+            for i in range(5):
+                m.tube((0, 0, .17 * i * h), (0, 0, (.17 * i + .165) * h), (.16 - .016 * i) * h, (.15 - .016 * i) * h, rgb if i % 2 == 0 else pale, 12)
+                m.span((-.02 * h, -.165 * h, (.17 * i + .06) * h), (.02 * h, -.05 * h, (.17 * i + .12) * h), glass)
+            m.tube((0, 0, .84 * h), (0, 0, h), .15 * h, .002, dark, 12)
+        elif kind == 'volcano':
+            m.tube((0, 0, -.02 * h), (0, 0, .8 * h), .85 * h, .22 * h, rgb, 18)
+            m.tube((0, 0, .80 * h), (0, 0, .84 * h), .22 * h, .17 * h, dark, 18)
+            m.blob((0, 0, .80 * h), (.18 * h, .18 * h, .07 * h), (1., .30, .03, 2.6), 0, .1, 14)
+            for a in (-2.2, -1.4, -.7):
+                m.tube((.20 * h * cos(a), .20 * h * sin(a), .81 * h), (.58 * h * cos(a), .58 * h * sin(a), .38 * h), .03 * h, .05 * h, (1., .28, .03, 2.2), 8)
+            for i in range(5):
+                m.blob((.06 * h * i, 0, (.96 + .12 * i) * h), .10 * h + .03 * h * i, (.30, .26, .27), i, .3, 12)
+        elif kind == 'pyramid':
+            steps = 9
+            for i in range(steps):
+                w = .62 * h * (1 - i / steps)
+                m.span((-w, -w, i / steps * h), (w, w, (i + 1) / steps * h), rgb if i % 2 else pale)
+        elif kind in ('portal', 'loop'):
+            n, c, r = 24, .5 * h, .42 * h
+            for i in range(n):
+                a, b = tau * i / n, tau * (i + 1.05) / n
+                m.tube((r * sin(a), 0, c + r * cos(a)), (r * sin(b), 0, c + r * cos(b)), .065 * h, .065 * h, rgb if i % 4 or kind == 'loop' else pale, 8)
+            if kind == 'portal':
+                m.prism([(r * .96 * sin(tau * i / 32), c + r * .96 * cos(tau * i / 32)) for i in range(32)], -.01 * h, .01 * h, (.42, .12, 1., 1.6))
+                m.prism([(r * .6 * sin(tau * i / 32), c + r * .6 * cos(tau * i / 32)) for i in range(32)], -.02 * h, .0, (.40, .72, 1., 1.9))
+                m.span((-.5 * h, -.12 * h, 0), (.5 * h, .12 * h, .06 * h), dark)
+        elif kind == 'statue':
+            m.span((-.2 * h, -.16 * h, 0), (.2 * h, .16 * h, .16 * h), dark)
+            for s in (-1, 1):
+                m.span((s * .03 * h if s > 0 else -.13 * h, -.05 * h, .16 * h), (.13 * h if s > 0 else -.03 * h, .05 * h, .42 * h), rgb)
+            m.span((-.14 * h, -.06 * h, .40 * h), (.14 * h, .06 * h, .68 * h), rgb)
+            m.span((-.24 * h, -.05 * h, .44 * h), (-.145 * h, .05 * h, .67 * h), pale)
+            m.span((.145 * h, -.05 * h, .62 * h), (.24 * h, .05 * h, .90 * h), pale)
+            m.span((-.09 * h, -.08 * h, .69 * h), (.09 * h, .08 * h, .87 * h), pale)
+            for s in (-1, 1):
+                m.span((s * .04 * h - .015 * h, -.085 * h, .77 * h), (s * .04 * h + .015 * h, -.07 * h, .81 * h), (.05, .05, .06))
+        elif kind == 'crystal':
+            for i in range(7):
+                a, t = tau * i / 7, .5 + .5 * (i == 0) + .12 * (i % 3)
+                x, y, lean = (0., 0., 0.) if i == 0 else (.14 * h * cos(a), .14 * h * sin(a), .16 * h)
+                top = (x + lean * cos(a), y + lean * sin(a), t * h * .8)
+                c = (*(_grow(rgb, 1. + .2 * (i % 2))), .55, .15)
+                m.tube((x, y, -.02 * h), top, .05 * h, .085 * h, c, 6)
+                m.tube(top, (top[0] + lean * .25 * cos(a), top[1] + lean * .25 * sin(a), t * h), .085 * h, .002, c, 6)
+        elif kind == 'mushroom':
+            m.tube((0, 0, 0), (0, 0, .62 * h), .13 * h, .10 * h, (.94, .88, .74), 14)
+            m.blob((0, 0, .62 * h), (.48 * h, .48 * h, .36 * h), rgb, 0, 0, 24)
+            for a, z, r in ((-1.57, .80, .10), (-.7, .74, .07), (-2.4, .74, .07), (-1.2, .92, .06), (-2.0, .93, .055)):
+                w = (1 - ((z - .62) / .36) ** 2) ** .5 * .47
+                m.blob((w * h * cos(a), w * h * sin(a), z * h), (r * h, r * h, r * h * .8), (.97, .95, .90), 0, 0, 12)
+        elif kind == 'tree':
+            self._tree(m, 0, 0, h, rgb, puffs=9)
+        elif kind == 'ship':
+            hull = [(-.55, .30), (.62, .36), (.46, .08), (-.42, .08)]
+            m.prism([(x * h, z * h) for x, z in hull], -.13 * h, .13 * h, rgb)
+            m.span((-.56 * h, -.14 * h, .28 * h), (-.28 * h, .14 * h, .44 * h), dark)
+            for x, t in ((-.16, .95), (.22, .84)):
+                m.tube((x * h, 0, .3 * h), (x * h, 0, t * h), .018 * h, .014 * h, dark)
+                m.prism([((x - .17) * h, .44 * h), ((x + .17) * h, .44 * h), ((x + .13) * h, (t - .06) * h), ((x - .13) * h, (t - .06) * h)], -.05 * h, -.035 * h, (.94, .90, .80))
+            m.span((-.16 * h, -.01 * h, .95 * h), (0, .01 * h, 1.02 * h), (.08, .08, .10))
+        elif kind == 'skyscraper':
+            m.span((-.15 * h, -.15 * h, 0), (.15 * h, .15 * h, .86 * h), rgb)
+            m.span((-.10 * h, -.10 * h, .86 * h), (.10 * h, .10 * h, .95 * h), dark)
+            m.tube((0, 0, .95 * h), (0, 0, 1.1 * h), .01 * h, .003 * h, dark)
+            for i in range(14):
+                for j in range(5):
+                    if q.random() < .72:
+                        x, z = (-.125 + .055 * j) * h, (.05 + .057 * i) * h
+                        m.span((x, -.153 * h, z), (x + .035 * h, -.149 * h, z + .034 * h), q.choice((glass, (.60, .80, .96), (1., .70, .30, 1.))))
+        elif kind == 'island':
+            m.tube((0, 0, .70 * h), (.05 * h, 0, 0), .55 * h, .03 * h, (.42, .30, .20), 12)
+            m.blob((0, 0, .70 * h), (.58 * h, .58 * h, .08 * h), rgb, 1, .06, 20)
+            self._tree(m2 := Mesh('Island tree'), .12 * h, 0, .42 * h, (.24, .60, .18))
+            m.poly([(x, y, z + .74 * h) for x, y, z in m2.v], m2.f, _grow(rgb, .9))
+        elif kind == 'skull':
+            m.blob((0, 0, .58 * h), (.42 * h, .40 * h, .42 * h), rgb, 0, 0, 24)
+            m.span((-.25 * h, -.36 * h, .04 * h), (.25 * h, .1 * h, .34 * h), rgb)
+            for s in (-1, 1):
+                m.blob((s * .16 * h, -.34 * h, .54 * h), (.10 * h, .09 * h, .11 * h), (.03, .02, .03), 0, 0, 14)
+                m.blob((s * .16 * h, -.42 * h, .54 * h), .025 * h, (1., .30, .05, 3.), 0, 0, 8)
+            m.prism([(-.045 * h, .34 * h), (.045 * h, .34 * h), (0, .43 * h)], -.42 * h, -.36 * h, (.03, .02, .03))
+            for i in range(6):
+                m.span(((-.22 + .075 * i) * h, -.375 * h, .06 * h), ((-.22 + .075 * i + .06) * h, -.35 * h, .22 * h), pale)
+        elif kind == 'gate':
+            for s in (-1, 1):
+                m.tube((s * .42 * h, 0, 0), (s * .38 * h, 0, .82 * h), .05 * h, .045 * h, rgb, 12)
+                m.span((s * .42 * h - .07 * h, -.07 * h, 0), (s * .42 * h + .07 * h, .07 * h, .08 * h), (.06, .05, .06))
+            m.span((-.50 * h, -.03 * h, .64 * h), (.50 * h, .03 * h, .71 * h), rgb)
+            m.prism([(-.64 * h, .90 * h), (-.56 * h, .80 * h), (.56 * h, .80 * h), (.64 * h, .90 * h), (.60 * h, .95 * h), (0, .89 * h), (-.60 * h, .95 * h)], -.06 * h, .06 * h, dark)
+        elif kind == 'sword':
+            m.prism([(-.07 * h, .0), (.07 * h, .0), (.07 * h, .70 * h), (-.07 * h, .70 * h)], -.018 * h, .018 * h, rgb)
+            m.prism([(-.015 * h, .0), (.015 * h, .0), (.015 * h, .68 * h), (-.015 * h, .68 * h)], -.024 * h, .024 * h, dark)
+            m.span((-.20 * h, -.035 * h, .70 * h), (.20 * h, .035 * h, .75 * h), (.95, .66, .10))
+            m.tube((0, 0, .75 * h), (0, 0, .93 * h), .024 * h, .022 * h, (.30, .12, .10))
+            m.blob((0, 0, .96 * h), .045 * h, (.95, .10, .12, .4), 0, 0, 12)
+            m.blob((0, 0, 0), (.30 * h, .24 * h, .09 * h), (.36, .32, .30), 2, .3, 14)
+        elif kind == 'dome':
+            m.tube((0, 0, 0), (0, 0, .22 * h), .62 * h, .62 * h, dark, 28)
+            m.blob((0, 0, .22 * h), (.60 * h, .60 * h, .72 * h), rgb, 0, 0, 28)
+            for i in range(12):
+                a = tau * i / 12
+                m.span((.63 * h * cos(a) - .03 * h, .63 * h * sin(a) - .03 * h, .07 * h), (.63 * h * cos(a) + .03 * h, .63 * h * sin(a) + .03 * h, .16 * h), glass)
+            m.tube((0, 0, .9 * h), (0, 0, 1.12 * h), .012 * h, .004 * h, pale)
+        elif kind == 'planet':
+            m.blob((0, 0, .5 * h), .40 * h, (*rgb, .25), 3, .0, 32)
+            for i in range(40):
+                a, b = tau * i / 40, tau * (i + 1) / 40
+                m.face([(r * h * cos(c), r * h * sin(c) * .9, .5 * h + .22 * h * cos(c) * .9) for r, c in ((.52, a), (.52, b), (.68, b), (.68, a))], (*pale[:3], .35))
+        elif kind == 'pipe':
+            m.tube((0, 0, 0), (0, 0, .78 * h), .30 * h, .30 * h, rgb, 24)
+            m.tube((0, 0, .76 * h), (0, 0, h), .37 * h, .37 * h, pale, 24)
+            m.tube((0, 0, .97 * h), (0, 0, 1.003 * h), .28 * h, .28 * h, (.01, .02, .01), 24)
+            m.span((-.24 * h, -.31 * h, 0), (-.18 * h, -.2 * h, .76 * h), pale)
+        elif kind == 'rocks':
+            for i in range(7):
+                a = q.random() * tau
+                r = h * (.5 if i == 0 else q.uniform(.15, .34))
+                m.blob((.5 * h * cos(a) * (i > 0), .4 * h * sin(a) * (i > 0), r * .55), (r, r * .9, r * (1.5 if i == 0 else 1.)), _grow(rgb, q.uniform(.8, 1.2)), i * 2.3, .35, 12)
+        ob = self.put(m, (float(k['x']), float(k['y']), float(k.get('z', 0))), turn=float(k.get('turn', 0)), bevel=0, shadow=False)
+        if kind in ('planet', 'island'):
+            base = ob.location.z
+            self.live.append(lambda t, ob=ob, base=base, n=len(self.live): setattr(ob.location, 'z', base + .015 * h * sin(t * .7 + n)))
+
+    def _open(self):
+        """Bare ground and a horizon. The look and the landmarks decide what it is."""
+        self._ground((.34, .58, .22))
+        m = Mesh('Open ground')
+        for i in range(90):
+            a, q = self.rng.uniform(-1.3, 1.3), self.rng.uniform(4.5, 46)
+            x, y = q * sin(a), q * cos(a)
+            if i % 3:
+                for d in (-.07, 0, .07):
+                    m.tube((x + d, y, 0), (x + d * 2.4, y, self.rng.uniform(.18, .42)), .035, .004, (.26, .50, .16), 5)
+            else:
+                r = self.rng.uniform(.14, .5)
+                m.blob((x, y, r * .3), (r, r * .9, r * .8), (.48, .46, .42), i, .3, 10)
+        for s in (-1, 1):
+            for y in range(7, 60, 9):
+                m.span((s * 1.6 - .25 + .02 * y * s, y - .5, .0), (s * 1.6 + .25 + .02 * y * s, y + .5, .05), (.60, .56, .48))
+        self.put(m)
+        self._hills([(.24, .48, .18), (.30, .54, .20)], 62, 120, 13, 13)
+        self._peaks((.34, .40, .52), (.88, .92, 1.), 220, 9, 62)
 
     # ------------------------------------------------------------------ anime
     def _arena(self):

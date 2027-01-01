@@ -129,8 +129,8 @@ def update_pipeline_stage(
 
 PRESET_CHOICES = {
     'lane': ('auto', *story.LANES),
-    'genre_primary': ('auto', 'horror', 'comedy', 'sci-fi', 'mystery', 'thriller', 'anime', 'litrpg', 'wuxia', 'true-story'),
-    'genre_blend': ('none', 'comedy', 'horror', 'deadpan', 'absurd', 'sci-fi', 'mystery', 'thriller', 'cosmic', 'anime', 'wuxia'),
+    'genre_primary': ('auto', 'action', 'horror', 'comedy', 'sci-fi', 'mystery', 'thriller', 'anime', 'litrpg', 'wuxia', 'true-story'),
+    'genre_blend': ('none', 'action', 'comedy', 'horror', 'deadpan', 'absurd', 'sci-fi', 'mystery', 'thriller', 'cosmic', 'anime', 'wuxia'),
     'genre_ratio': ('70/30', '80/20', '50/50', '30/70'),
     'style': ('auto', 'roblox', 'analog', 'lowpoly'),
     'renderer': ('auto', 'eevee', 'three'),
@@ -168,6 +168,8 @@ DEFAULT_AUTO_PRESETS = {
     'render_fps': '24',
     'direction_note': '',
     'idea_seed': '',
+    'world_note': '',
+    'creature_note': '',
 }
 
 
@@ -246,7 +248,8 @@ def normalize_presets(raw: dict | None) -> dict:
         val = raw_voice.lower()
         out['voice'] = val if val in PRESET_CHOICES['voice'] else 'auto'
     out['direction_note'] = ' '.join(str(raw.get('direction_note', '') or '').split())[:240]
-    out['idea_seed'] = '\n'.join(' '.join(ln.split()) for ln in str(raw.get('idea_seed', '') or '').splitlines()).strip()[:1200]
+    for key in ('idea_seed', 'world_note', 'creature_note'):
+        out[key] = '\n'.join(' '.join(ln.split()) for ln in str(raw.get(key, '') or '').splitlines()).strip()[:1200]
     return out
 
 
@@ -617,7 +620,7 @@ def prepare_daily_brief(
         active_niche = ', '.join(sorted({str(c.get('niche') or '').strip().lower() for c in configured if str(c.get('niche') or '').strip()}))
     active_presets = normalize_presets(sched_cfg.get('presets') if presets is None else presets)
     if previous_approved and presets is None:
-        active_presets['idea_seed'] = ''
+        active_presets.update(idea_seed='', world_note='', creature_note='')      # notes belong to one video
     if active_presets['genre_primary'] != 'auto' or active_presets['genre_blend'] != 'none':
         parts = []
         if active_presets['genre_primary'] != 'auto':
@@ -763,6 +766,10 @@ def _render_brief_md(brief: dict) -> str:
         lines.append(f"- Direction note: {p['direction_note']}")
     if p['idea_seed']:
         lines.extend(['', '## Creator Idea & Notes (Priority Seed)', p['idea_seed']])
+    if p['world_note']:
+        lines.extend(['', '## World it is based on', p['world_note']])
+    if p['creature_note']:
+        lines.extend(['', '## Creatures, monsters and villains', p['creature_note']])
     if p['recurring_cast'] == 'on':
         cast_info = _load_recurring_cast_summary()
         lines.extend(['', '## Recurring R6 Cast & Background NPCs'])
@@ -795,6 +802,12 @@ def _render_agent_prompt(brief: dict, md_path: Path) -> str:
         lines.append(f'Genre: {genre}.')
     if p['idea_seed']:
         lines += ['', '## The creator\'s idea (start here, keep its premise and turn)', p['idea_seed'], '']
+    if p['world_note']:
+        lines += ['', '## The world it is based on', p['world_note'], '']
+    if p['creature_note']:
+        lines += ['', '## Creatures, monsters and villains to use', p['creature_note'], '']
+    if p['world_note'] or p['creature_note']:
+        lines += [pipeline.story.GRANTED, '']
     lines += [
         f"Channel facts: {hits or 'no results logged yet'}.",
         f"Recent titles to stay away from: {', '.join(brief['recent_titles']) or 'none'}.",

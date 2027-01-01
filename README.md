@@ -1,6 +1,6 @@
 # 3D Story Video Toolkit
 
-Make vertical comedy-horror shorts with blocky 3D characters. You or an AI agent write one JSON story file. The toolkit records the voices, builds the set, animates, lights, films, mixes, checks and packages it.
+Make vertical comedy action shorts with blocky 3D characters. You or an AI agent write one JSON story file. The toolkit records the voices, builds the set, animates, lights, films, mixes, checks and packages it.
 
 It runs on Windows with Blender 5.3. Voices come from ElevenLabs, or from the free offline Kokoro voice. No cloud rendering, Node.js or Roblox Studio is needed.
 
@@ -28,7 +28,7 @@ studio.cmd src/pipeline.py done SLUG
 | Stage | Budget | It moves on when |
 | --- | --- | --- |
 | Premise | 10 min | One premise has a ladder of seven different, growing rungs |
-| Script | 25 min | The minute keeps bringing something new, and two cold readers stay to the end |
+| Script | 25 min | The minute keeps bringing something new. Two cold readers stay to the end, and can retell it because it was easy to follow |
 | Voice | 10 min | Takes match the words and the film is timed to them |
 | Film | 40 min | A still of every shot passes: lit faces, planted feet, people apart |
 | Scene | 20 min | A critic who can hear it passes the hardest ten seconds |
@@ -37,7 +37,7 @@ studio.cmd src/pipeline.py done SLUG
 
 `next` prints one short brief, so an agent reads only the stage it is on. `done` runs that stage's test. A stage that fails too often stops and asks you. Nothing approves or publishes itself.
 
-Each video is one JSON story file in the private `src/productions/kit/`. The shared kit turns it into rooms, acting, light, camera and sound: `src/stage.py`, `src/light_kit.py`, `src/story_sound.py`, `src/world_gen.py`. Hand-written scenes still work, see [templates/production.md](templates/production.md).
+Each video is one JSON story file in the private `src/productions/kit/`. The shared kit turns it into rooms, acting, light, camera and sound: `src/stage.py`, `src/light_kit.py`, `src/story_sound.py`, `src/world_gen.py`. Places from games and anime are in `src/worlds.py`, monsters and villains in `src/creatures.py`, and fights in `src/slapstick.py`. Hand-written scenes still work, see [templates/production.md](templates/production.md).
 
 Three commands let you see a film early:
 
@@ -50,6 +50,8 @@ Three commands let you see a film early:
 To hand the job to an agent, say:
 
 > Make one video. Run `studio.cmd src/pipeline.py start SLUG --title "..."` and follow each brief until it says FINISHED or STUCK.
+
+In the Review App you can add notes for the next video: your idea, the game, anime or movie its world is based on, and the creatures, monsters or villains in it. The writer and the director both get them, and the script does not pass without what you asked for.
 
 Press **Start** in the Review App to send the same prompt with your channel settings filled in.
 
@@ -161,4 +163,6 @@ These stay private and ignored by Git: `src/productions/`, `work/`, `review/`, `
 - Never force-add an ignored folder. Read `git diff --cached` before you commit.
 - A new clone recovers only the toolkit. To share private work with a collaborator, create a private GitHub repo, run `studio.cmd src/data_sync.py init <url>` once, then `studio.cmd src/data_sync.py sync`. Scripts, notes, models and voice takes travel. Videos and `STATUS.md` stay on each machine.
 - Sync stops when it would delete more than 25 shared files. Check with your collaborator, then run `sync --allow-deletes`.
+- `data_sync.py pause` stops sync on this computer until `data_sync.py resume`. Agents that run sync then send nothing.
+- `pipeline.py park SLUG` drops a video from every queue and keeps its files.
 - To free space, close the studio and delete `.tools/` and `.venv/`. `studio.cmd bootstrap` restores them.

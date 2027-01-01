@@ -12,7 +12,7 @@ A line in the story file can direct:
     do     a pose from POSES for the speaker                      face    an expression
     beats  [{"at": .5, "look": "door", "do": "recoil"}, {"at": 1.1, "do": "brace", "face": "terrified"}]   the speaker changes pose, face or gaze mid line
     react  {"Gus": "shock"} or {"Gus": {"face": "shock", "do": "recoil"}}
-    move   {"Nora": [x, y, yaw]}   walks there during the line
+    move   {"Nora": [x, y, yaw]}   walks there during the line. With "run": true everyone who moves sprints
     hold   extra seconds after the line     mood   change the lighting     on   who or which prop to frame
     sound  "knocks" or {"name": "thud", "at": 0.6}. Footsteps, alarms and landing props already have sound
     breath 0.5   longest pause left inside the spoken line, normally 0.2
@@ -27,7 +27,8 @@ A line in the story file can direct:
     through  door, radio or deep   how the voice reaches us, for someone unseen
 The place can hold "sign" (over the desk), "signs" [{"text": "NO\\nLYING", "x": -1.4, "z": 2, "color": [.85, .1, .1]}] on the back wall
 (x from -1.1 to 0.3, or 2.8), and "behind": "eyes" for something watching when the door opens, or "stairs" for a lit way down to a basement.
-Anime and game worlds live in worlds.py: arena, academy, blocks, village, dungeon, obby. They need no doors and can hold a "sign".
+Anime and game worlds live in worlds.py: arena, academy, blocks, village, dungeon, obby. They need no doors and can hold a "sign", a "look" and "landmarks".
+Monsters and villains live in creatures.py: "creatures": {"Name": {...}}. They take every direction a person takes, except wear.
 Slapstick and game graphics live in slapstick.py: hit, up, pop, bar, aura and lines. `options` prints how to use them.
 For the one thing a kit cannot do, set "module": "productions.kit.NAME" with setup(film) returning frame(t).
 """
@@ -43,6 +44,7 @@ except ImportError:
     bpy = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))      # Blender starts this file on its own
+import creatures
 import slapstick
 from slapstick import Fall, hold_still
 
@@ -80,14 +82,14 @@ PROPS = ('box', 'ball', 'phone', 'clipboard', 'mug', 'sign', 'cone', 'folder', '
 LENS, SENSOR = 40., 24.
 # Places in every room that a line can frame by name: x, y, z and how tall the view is.
 ANCHORS = {'door': (-2.35, 2.8, 1.25, 3.1), 'window': (1.4, 2.8, 1.75, 1.9), 'desk': (-.5, 2.1, .95, 1.5)}
-WORLDS = ('arena', 'academy', 'blocks', 'village', 'dungeon', 'obby')
+WORLDS = ('arena', 'academy', 'blocks', 'village', 'dungeon', 'obby', 'open')
 
 
-def anchors(kind):
+def anchors(kind, place=None):
     """Places a line can frame or look at by name."""
     if kind in WORLDS:
         import worlds
-        return worlds.ANCHORS[kind]
+        return {**worlds.ANCHORS[kind], **worlds.landmark_anchors(place or {})}
     return ANCHORS if kind in ROOMS else {}
 
 
@@ -114,9 +116,9 @@ def stresses(levels, start, done):
     return out
 
 
-def walk_time(line, far):
+def walk_time(line, far, run=False):
     """Seconds a walk takes. It may run on into the next line, but it never goes faster than a jog."""
-    return min(max(.5, far / 1.35), max(line, far / 2.1, .5))
+    return max(.45, far / 4.6) if run else min(max(.5, far / 1.35), max(line, far / 2.1, .5))
 
 
 def clock_hour(place):
@@ -130,16 +132,23 @@ def validate(story):
     """Name every direction the kit cannot perform before Blender starts."""
     import light_kit
     from story_sound import SOUNDS, asked
-    bad, cast = [], set(story.get('cast') or {})
+    people = set(story.get('cast') or {})
+    bad, cast = creatures.check(story, ROOMS), people | set(story.get('creatures') or {})
     props = {p.get('name') for p in story.get('props') or []}
     kind = (story.get('place') or {}).get('kind')
     if kind not in ROOMS + STREETS + WORLDS:
         bad.append(f'place.kind {kind!r}: use {", ".join(ROOMS + STREETS + WORLDS)}')
-    spots, down = set(anchors(kind)), set()
+    place = story.get('place') or {}
+    if kind in WORLDS:
+        import worlds
+        bad += worlds.check(place)
+    elif place.get('look') or place.get('landmarks'):
+        bad.append(f'place.look and place.landmarks need an anime or game place: {", ".join(WORLDS)}')
+    spots, down = set(anchors(kind, place)), set()
     for p in story.get('props') or []:
         if p.get('kind') not in PROPS:
             bad.append(f'prop {p.get("name")!r}: kind must be {", ".join(PROPS)}')
-    if not cast:
+    if not people:
         bad.append('cast is empty')
     moods = set(light_kit.MOODS)
     hour = clock_hour(story.get('place') or {})
@@ -150,9 +159,9 @@ def validate(story):
     if story.get('mood') not in moods:
         bad.append(f'mood {story.get("mood")!r}: use {", ".join(sorted(moods))}')
     for name, what in (story.get('wear') or {}).items():
-        if name not in cast or not set(_list(what)) <= set(WEAR):
+        if name not in people or not set(_list(what)) <= set(WEAR):
             bad.append(f'wear {name}: use {", ".join(WEAR)}')
-    gone = set()
+    gone = {n for n, c in (story.get('creatures') or {}).items() if isinstance(c, dict) and c.get('hidden')}
     if (story.get('place') or {}).get('behind', 'dark') not in ('dark', 'eyes', 'stairs'):
         bad.append('place.behind is dark, eyes or stairs')
     for i, line in enumerate(story.get('lines') or []):
@@ -183,7 +192,7 @@ def validate(story):
         seen = line.get('on') or (who if who in cast else '')
         want(seen not in gone, f'{seen} has vanished. Frame someone or something else with "on"')
         for name, what in (line.get('wear') or {}).items():
-            want(name in cast and set(_list(what)) <= set(WEAR), f'wear {name}: use {", ".join(WEAR)}, or "" for nothing')
+            want(name in people and set(_list(what)) <= set(WEAR), f'wear {name}: use {", ".join(WEAR)}, or "" for nothing')
         for name in line.get('snatch') or []:
             want(name in cast and float(line.get('hold', .2)) >= SNATCH, f'snatch needs someone in the cast and "hold" of at least {SNATCH}')
             gone.add(name)
@@ -666,7 +675,9 @@ def wood_or(c):
 class Player:
     """Everything one person does, as a list of timed directions. Any second can be asked for in any order."""
 
-    falls = ()
+    falls = dashes = ()
+    # A creature has its own numbers for these. This is a person.
+    base, head_high, fore, girth, wide, sight, close = 1., .865, 0., .31, .74, 1.58, 1.
 
     def __init__(self, name, mark, height=1.):
         from productions.wall_cast import Actor
@@ -675,7 +686,7 @@ class Player:
         self.events, self.walks, self.voice = [(-9., {}, 'neutral', None)], [(-9., -8., (x, y), (x, y), yaw, yaw, [(0., x, y, yaw)])], []
         self.offset = sum(map(ord, name)) * .37
         self.sizes, self.scale, self.gone = [(-9., 1.)], self.actor.arm.scale.copy(), []
-        self.stress, self.snatches, self.tucks, self.falls = [], [], [], []
+        self.stress, self.snatches, self.tucks, self.falls, self.dashes = [], [], [], [], []
 
     def here(self, t):
         return not any(a <= t < b for a, b in self.gone)
@@ -727,13 +738,13 @@ class Player:
     def direct(self, at, do, face, look=None):
         self.events.append((at, POSES[do], face, look))
 
-    def walk(self, start, end, to):
+    def walk(self, start, end, to, run=False):
         """Travel time follows distance. A long way in a short line becomes a run, never a slide."""
         x0, y0, yaw0 = self.place(start)[:3]
         x1, y1, yaw1 = (*to, yaw0)[:3]
         path = self._curve((x0, y0), (x1, y1), yaw0, yaw1)
         far = path[-1][0]
-        need = walk_time(end - start, far) + (TURN if abs((path[0][3] - yaw0 + 180) % 360 - 180) > 25 else 0)
+        need = walk_time(end - start, far, run) + (TURN * (.5 if run else 1) if abs((path[0][3] - yaw0 + 180) % 360 - 180) > 25 else 0)
         self.walks.append((start, start + need, (x0, y0), (x1, y1), yaw0, yaw1, path))
 
     @staticmethod
@@ -811,7 +822,7 @@ class Player:
         off = (degrees(atan2(hx - x, -(hy - y))) - yaw + 180) % 360 - 180
         # Stage cheat: eyes go most of the way to the other person, so the lens still sees the face.
         pan = max(-56., min(56., off)) if strong else max(-38., min(38., off * .62))
-        return pan, max(-20., min(24., degrees(atan2(hz - 1.58, max(.4, hypot(hx - x, hy - y))))))
+        return pan, max(-20., min(24., degrees(atan2(hz - self.sight, max(.4, hypot(hx - x, hy - y))))))
 
     def pose(self, t, heads):
         i = max(0, bisect_right([e[0] for e in self.events], t) - 1)
@@ -898,7 +909,7 @@ class Player:
             if flat == 1.:
                 air = loose > .5
                 flap = (34 if air else 5) * sin(t * (31 if air else 7) + self.offset)
-                spread = (118 + flap, 46, 12), (118 - flap, 46, 12)
+                spread = slapstick.sprawl(down, flap)
                 m = smooth(loose / .4)
                 left, right = (tuple(p * (1 - m) + q * m for p, q in zip(a, b)) for a, b in zip((left, right), spread))
                 right = right[0] - 46 * level * m, right[1], right[2]
@@ -964,6 +975,8 @@ class Film:
         self.flat = {p['name'] for p in data.get('props') or [] if p['kind'] in ('clipboard', 'folder')}
         self.level, self.turned = {n: o.location.z for n, o in self.props.items()}, {n: o.rotation_euler.z for n, o in self.props.items()}
         self.players = {n: Player(n, mark) for n, mark in data['cast'].items()}
+        self.beasts = {n: creatures.make(n, c, scene) for n, c in (data.get('creatures') or {}).items()}
+        self.players.update(self.beasts)
         self.worn = {n: [(-9., tuple(_list((data.get('wear') or {}).get(n))))] for n in self.players}
         for start, _, line in self.rows:
             for n, what in (line.get('wear') or {}).items():
@@ -1011,7 +1024,7 @@ class Film:
     def _place(self, place):
         from world_gen import World
         time, seed = place.get('time', 'night'), int(place.get('seed', 1))
-        self.inside, self.anchors = place['kind'] in ROOMS, anchors(place['kind'])
+        self.inside, self.anchors = place['kind'] in ROOMS, anchors(place['kind'], place)
         if place['kind'] in WORLDS:
             from worlds import Realm
             self.world = Realm(self.scene, place)
@@ -1105,7 +1118,9 @@ class Film:
         who = line.get('who') or ''
         others = [n for n, p in self.players.items() if n != who and p.here(start)]
         for name, to in (line.get('move') or {}).items():
-            self.players[name].walk(start, end - .05, to)
+            self.players[name].walk(start, end - .05, to, bool(line.get('run')))
+            if line.get('run'):
+                self.players[name].dashes.append((start, self.players[name].walks[-1][1]))
         if who in self.players:
             p = self.players[who]
             # The body starts a moment before the words, the way people do.
@@ -1150,7 +1165,7 @@ class Film:
         if line.get('door'):
             self.door.append((start, line['door']))
         for name, size in (line.get('grow') or {}).items():
-            self.players[name].sizes.append((start, float(size)))
+            self.players[name].sizes.append((start, float(size) * self.players[name].base))
         for name in line.get('vanish') or []:
             shut = line.get('door') == 'slam'
             self.players[name].leave(start + .15 * shut)      # the door hides them, not the cut
@@ -1159,11 +1174,27 @@ class Film:
         for item, at in (line.get('put') or {}).items():
             self.held.append((start, item, None, at))
 
+    def _dash(self, q, p, at):
+        """A blow lands from arm's length. Anyone further away rushes in first."""
+        (x, y, yaw), (gx, gy) = q.place(at)[:3], p.place(at)[:2]
+        far, arm = hypot(gx - x, gy - y), .55 + q.girth * q.size(at) + p.girth * p.size(at) + q.fore * q.size(at) * .6
+        if far < arm + .35:
+            return
+        k = (far - arm) / far
+        end = x + (gx - x) * k, y + (gy - y) * k
+        span = min(.9, max(.3, (far - arm) / 6))
+        head = degrees(atan2(gx - x, -(gy - y)))
+        path = [(0., x, y, head), (far - arm, *end, head)]
+        q.walks.append((at - .06 - span, at - .06, (x, y), end, yaw, head, path))
+        q.walks.sort(key=lambda w: w[0])
+        q.dashes.append((at - .06 - span, at))
+
     def _hit(self, name, h, start, end, line):
         p, at, by, from_ = self.players[name], slapstick.moment(line, start, end, h), h.get('by'), h.get('from')
         was = p.events[-1][2]
         if by in self.players:
             q = self.players[by]
+            self._dash(q, p, at)
             from_ = q.place(at)[:2]
             keep = q.events[-1]
             q.direct(at - slapstick.WIND, 'wind_up', keep[2] if line.get('who') == by else 'angry', name)
@@ -1190,6 +1221,8 @@ class Film:
         weld([ob for ob in self.b.coll.objects if not ob.parent and ob not in (self.b.eyes if self.inside else [])])
         weld([ob for root in (*self.props.values(), *([self.b.door] if self.inside else [])) for ob in root.children_recursive])
         for p in self.players.values():
+            if p.name in self.beasts:
+                continue      # its joints were joined when it was built
             a = p.actor
             worn = {ob.name for obs in self.costume[p.name].values() for ob in obs}
             feet = {ob.name: side for side, obs in a.shoes.items() for ob in obs}
@@ -1282,6 +1315,9 @@ class Film:
         obs.foreach_get('matrix_basis', spots), obs.foreach_get('hide_render', hidden)
         h.update((np.round(spots, 4) + 0.).tobytes()), h.update(hidden.tobytes())
         for p in self.players.values():
+            if p.name in self.beasts:
+                h.update(repr(p.drawn).encode())
+                continue
             bones = p.actor.arm.pose.bones
             turn = np.empty(len(bones) * 16, np.float32)
             bones.foreach_get('matrix_basis', turn)
@@ -1303,11 +1339,16 @@ class Film:
             names = list(self.players)
             on = line.get('on') or (line.get('who') if line.get('who') in self.players else names[0])
             shot = line.get('shot', 'medium')
+            # A fight needs both fighters in the picture. Otherwise the person spoken to, then the one reacting.
+            hits = line.get('hit') or {}
+            fight = [n for v, h in hits.items() for n in (v, slapstick.spec(h).get('by')) if n in self.players]
+            pair = fight or [n for n in (line.get('to'), *(line.get('react') or {})) if n in self.players][:1]
             last = self.shots[-1] if self.shots else None
             if last and not line.get('camera') and (last['shot'], last['on'], last['mood'], last['zoom']) == (shot, on, mood, float(line.get('zoom', 1))) and end - last['start'] < 5:
                 last['end'] = end
+                last['with'] += [n for n in pair if n not in last['with']]
                 continue
-            self.shots.append({'start': start, 'end': end, 'shot': shot, 'on': on, 'camera': line.get('camera', 'push'), 'mood': mood, 'zoom': float(line.get('zoom', 1))})
+            self.shots.append({'start': start, 'end': end, 'shot': shot, 'on': on, 'camera': line.get('camera', 'push'), 'mood': mood, 'zoom': float(line.get('zoom', 1)), 'with': pair})
 
     def lens(self, shot, t):
         """Camera position, aim and frame height. Faces sit in the upper half, above the captions."""
@@ -1325,8 +1366,11 @@ class Film:
                 yaw = shot['facing'] = p.facing
                 # A bowed head sinks under the captions unless the camera sinks with it.
                 bpy.context.view_layer.update()
-                shot['sink'] = max(0., .78 * p.tall(mid) - p.middle().z)
-            focus = [x, y, .865 * p.tall(mid) - 1.5 * shot['sink'] * (kind in ('close', 'medium', 'over', 'low', 'high'))]
+                shot['sink'] = max(0., (p.head_high - .085) * p.tall(mid) - p.middle().z)
+            high *= p.close
+            body = radians(p.place(mid)[2])
+            x, y = x + sin(body) * p.fore * p.size(mid), y - cos(body) * p.fore * p.size(mid)
+            focus = [x, y, p.head_high * p.tall(mid) - 1.5 * shot['sink'] * (kind in ('close', 'medium', 'over', 'low', 'high'))]
         else:
             if on in self.props:
                 x, y, z = self.props[on].matrix_world.translation
@@ -1344,10 +1388,12 @@ class Film:
             still = f.land <= shot['start']
             (x, y, z), yaw = p.head(t), 0.
             if still:
-                focus, high, kind = [x, y, z + .05], max(1.5, high), 'down'
+                focus, high, kind = [x, y, z + .05], max(1.5, high * (1.4 if on in self.beasts else 1)), 'down'
             else:
                 cx, cy = p.place(t)[:2]
                 cz = (p.fallen(t) or {'at': (0, 0, .9)})['at'][2]
+                k = .8 * smooth((t - f.land) / .5)      # settle on the face once he has stopped
+                cx, cy = cx + (x - cx) * k, cy + (y - cy) * k
                 focus, high, kind = [cx, cy, max(.75, cz + .1)], max(3., high * 1.4), 'fall'
         rest = [self.players[n].place(shot['end'] if kind == 'wide' else mid) for n in others]
         if kind == 'wide' and on in self.players:
@@ -1358,13 +1404,23 @@ class Film:
         near = min(rest, key=lambda q: hypot(q[0] - x, q[1] - y)) if rest else None
         if kind in ('two', 'wide') and rest:
             # Someone waiting down the street would shrink everyone else to dots.
-            group = [q for q in rest if hypot(q[0] - x, q[1] - y) < 3.2] or [near] if kind == 'wide' else [near]
-            for f in path:      # whoever threw the punch, the whole flight and the body lying at the end of it
-                over = .95 if f.end[0] >= f.start[0] else -.95
+            wanted = [q for n, q in zip(others, rest) if n in shot.get('with', ())]
+            group = [q for q in rest if hypot(q[0] - x, q[1] - y) < 3.2 or q in wanted] or [near] if kind == 'wide' else wanted or [near]
+            hurt = [(1., f) for f in path] + [(self.players[n].size(mid), f) for n in shot.get('with', ()) if n != on
+                                              for f in self.players[n].falls if f.how != 'spin' and shot['start'] < f.land and f.at < shot['end']]
+            for size, f in hurt:      # whoever threw the punch, the whole flight and the body lying at the end of it
+                over = .95 * size * (1 if f.end[0] >= f.start[0] else -1)
                 group = group + [q for q in rest if q not in group and hypot(q[0] - f.start[0], q[1] - f.start[1]) < 2.6] + [f.start, (f.end[0] + over, f.end[1])]
             xs, ys = [x] + [q[0] for q in group], [y] + [q[1] for q in group]
+            big = [p for n, p in self.players.items() if n in self.beasts and p.here(mid) and (n == on or any(hypot(p.place(mid)[0] - q[0], p.place(mid)[1] - q[1]) < .1 for q in group))]
+            for p in big:      # a monster is wider than the spot it stands on
+                bx, r = p.place(mid)[0], p.girth * p.size(mid)
+                xs += [bx - r + .3, bx + r - .3]
             focus = [(min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, 1.3 if kind == 'two' else .8]
             high, turn, rise = max(high, (max(xs) - min(xs) + (1.25 if kind == 'wide' else 1.05)) * 16 / 9), 6. * side, 7. if kind == 'wide' else 4.
+            tallest = max([p.tall(mid) for p in big] or [0])
+            if tallest > 1.9:      # room for its head above and the captions below
+                high, focus[2] = max(high, tallest * 1.5), max(focus[2], tallest * .5)
         elif kind == 'wide':
             focus[2], turn, rise = 1.25, 8. * side, 6.
         elif kind == 'low':
@@ -1374,7 +1430,7 @@ class Film:
         elif kind == 'insert':
             turn, rise = 12., 18.
         elif kind == 'down':
-            turn, rise = 4., 30.
+            turn, rise = 4., 42.
         elif kind == 'fall':
             turn, rise = 5., 7.
         elif kind == 'place':
@@ -1422,7 +1478,7 @@ class Film:
             for n, (x, y) in spots.items():
                 along = (x - focus[0]) * dx + (y - focus[1]) * dy
                 across = abs((x - focus[0]) * dy - (y - focus[1]) * dx)
-                if .12 < along < far + .3 and across < .74 * self.players[n].size(mid) + .42 * high * 9 / 16 * (1 - along / far):
+                if .12 < along < far + .3 and across < self.players[n].wide * self.players[n].size(mid) + .42 * high * 9 / 16 * (1 - along / far):
                     out.append(n)
             return out
         # Seeing the face matters most, so the camera only moves a little before people are asked to step out.
@@ -1508,7 +1564,7 @@ class Film:
             if name in self.hidden or {'mask', 'bag', 'shadow'} & set(worn) or self.inside and c.y > 3.05 or Vector((sin(yaw), -cos(yaw), 0)).dot(away.normalized()) < .6:
                 continue
             v = world_to_camera_view(self.scene, cam, c)
-            tall = .12 / max(.1, v.z) * LENS / SENSOR
+            tall = .12 * p.base / max(.1, v.z) * LENS / SENSOR
             if v.z > 0 and .04 < v.x < .96 and .04 < v.y < .96 and tall > .025:
                 wide = tall * 16 / 9 * 1.1
                 out[name] = (v.x - wide, 1 - v.y - tall, v.x + wide, 1 - v.y + tall)
@@ -1534,7 +1590,7 @@ class Film:
             for n, p in self.players.items():
                 if not p.here(t) or p.fallen(t) or walking[n] == 0 and i % 6:
                     continue
-                for side in ('.L', '.R'):
+                for side in () if n in self.beasts else ('.L', '.R'):
                     low, mid = 9., Vector((0, 0, 0))
                     for ob in p.actor.shoes[side]:
                         pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
@@ -1548,7 +1604,7 @@ class Film:
                     if was and low < .004 and was[1] < .004 and walking[n]:
                         slip = hypot(mid.x - was[0].x, mid.y - was[0].y) * rate
                         # A push-off or a landing rolls the shoe a little. Above this the eye reads skating.
-                        if slip > .8:
+                        if slip > .8 and not any(a <= t <= b for a, b in p.dashes):
                             note('slide', t, f'{n} slides a planted foot ({slip:.1f} m/s)')
                     last[n, side] = mid.copy(), low
                     for hand in 'LR':
@@ -1559,7 +1615,8 @@ class Film:
             for a in range(len(names)):
                 for c in names[a + 1:]:
                     p, q = heads[names[a]], heads[c]
-                    if hypot(p[0] - q[0], p[1] - q[1]) < .62:
+                    near = sum(self.players[n].girth * (self.players[n].size(t) if n in self.beasts else 1) for n in (names[a], c))
+                    if hypot(p[0] - q[0], p[1] - q[1]) < near:
                         note('space', t, f'{names[a]} and {c} stand inside each other')
         return [{'kind': k[0], 'at': round(v[0], 2), 'text': v[1]} for k, v in found.items()]
 
@@ -1590,7 +1647,7 @@ def picture_hash(story):
     import hashlib
     h = hashlib.sha1()
     here = Path(__file__).parent
-    files = [here / (n + '.py') for n in ('stage', 'light_kit', 'slapstick', 'worlds', 'world_gen', 'eevee_worker', 'productions/recurring_cast', 'productions/wall_cast')]
+    files = [here / (n + '.py') for n in ('stage', 'light_kit', 'slapstick', 'creatures', 'worlds', 'world_gen', 'eevee_worker', 'productions/recurring_cast', 'productions/wall_cast')]
     if story.get('module'):
         files.append(here / (story['module'].replace('.', '/') + '.py'))
     for f in files:
@@ -1602,7 +1659,7 @@ def picture_hash(story):
                 if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef)) and ast.get_docstring(node, clean=False) is not None:
                     node.body = node.body[1:]
             h.update(ast.dump(tree).encode())
-    h.update(json.dumps({k: story.get(k) for k in ('place', 'cast', 'wear', 'props', 'extras', 'module')}, sort_keys=True).encode())
+    h.update(json.dumps({k: story.get(k) for k in ('place', 'cast', 'creatures', 'wear', 'props', 'extras', 'module')}, sort_keys=True).encode())
     return h.hexdigest()
 
 
@@ -1673,7 +1730,8 @@ def proof(slug, width=360):
         for name, box in s['faces'].items():
             s.setdefault('light', {})[name] = reading = light_kit.measure(im, box)
             if name == s['on'] or len(s['faces']) == 1:
-                flaws += [f'{name} {p}' for p in light_kit.problems(reading)]
+                whole = (words.load(slug).get('creatures') or {}).get(name, {}).get('body') in ('blob', 'serpent')      # all face, so what surrounds it is more of itself
+                flaws += [f'{name} {p}' for p in light_kit.problems(reading) if not (whole and 'melts' in p)]
             if name == s['on'] and box[1] < CAPTION < box[3]:
                 flaws.append(f'captions cover the face of {name}')
         found += [f"{s['t']:.1f} s {s['shot']}: {f}" for f in flaws]
@@ -1774,7 +1832,8 @@ def voice(slug, *, draft=False):
 
     def record(job):
         i, line = job
-        who, whole = line.get('voice') or line.get('who') or next(iter(data['cast'])), str(line.get('speak') or line['say']).strip()
+        who = line.get('voice') or (creatures.voice_of(data, line.get('who')) or [line.get('who')])[0] or next(iter(data['cast']))
+        whole = str(line.get('speak') or line['say']).strip()
         out = takes / f'{"draft" if draft else "cue"}_{i:02d}_{who.lower()}.wav'
         return i, (out, whole, cast_voices.synthesize_line(
             who, whole, out_wav=out, expression_hint=line.get('tone') or line.get('face', ''), use_elevenlabs=not draft, timed='speak' in line))
@@ -1797,6 +1856,9 @@ def voice(slug, *, draft=False):
             # Dead air inside a take makes a conversation sag, so each take is cut to its own speech.
             wave = wave[max(0, loud[0] - rate // 50):loud[-1] + rate // 12]
             wave = tighten(wave, rate, float(line.get('breath', .2)))
+            made = creatures.voice_of(data, line.get('who'))
+            if made:
+                wave = creatures.shifted(wave, made[1])
             if line.get('through'):
                 wave = heard_through(wave, rate, line['through'])
             sf.write(out, wave, rate, subtype='PCM_24')
@@ -1954,7 +2016,10 @@ def main(argv=None):
             import worlds
             for kind, spots in worlds.ANCHORS.items():
                 print(f'look at or frame in {kind}: {", ".join(spots)}')
+            print(f'place.look: {", ".join(worlds.LOOKS)}')
+            print(f'place.landmarks kind: {", ".join(worlds.LANDMARKS)}   ' + worlds.__doc__.split('"landmarks":')[1].split('\n\n')[0].strip())
             print(slapstick.__doc__.split('\n\n', 1)[1].rstrip())
+            print('A story can hold monsters and villains:\n' + creatures.__doc__.split('\n\n', 1)[1].rstrip())
     except (ValueError, RuntimeError, OSError) as error:
         print(error)
         return 1

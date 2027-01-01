@@ -6,6 +6,7 @@ the studio reads them. Videos, renders, caches and tools are never added.
   studio.cmd src/data_sync.py init <private repo url>   once per machine
   studio.cmd src/data_sync.py sync                      commit, merge and push
   studio.cmd src/data_sync.py sync --allow-deletes      the same, when many files were removed on purpose
+  studio.cmd src/data_sync.py pause | resume            stop or allow sharing from this computer
 
 Other people share this repo. A sync that would delete many of their files stops and asks first.
 """
@@ -16,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GIT_DIR = ROOT / '.data-git'
+PAUSED = GIT_DIR / 'PAUSED'
 MAX_DELETES = 25
 PATHS = (
     'src/productions',
@@ -76,6 +78,9 @@ def unmerged():
 
 
 def sync(allow_deletes=False):
+    if PAUSED.is_file():
+        print('Shared sync is paused by the creator. Nothing was sent or fetched. Carry on without it.')
+        return
     if not GIT_DIR.exists():
         raise SystemExit('Run: studio.cmd src/data_sync.py init <private repo url>')
     marked = [name for name in unmerged()
@@ -107,6 +112,12 @@ if __name__ == '__main__':
     match sys.argv[1:]:
         case ['init', url]:
             init(url)
+        case ['pause']:
+            PAUSED.write_text('Paused by the creator.\n', encoding='utf-8')
+            print('Shared sync is paused on this computer')
+        case ['resume']:
+            PAUSED.unlink(missing_ok=True)
+            print('Shared sync is on')
         case ['sync']:
             sync()
         case ['sync', '--allow-deletes']:

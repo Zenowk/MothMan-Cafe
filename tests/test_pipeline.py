@@ -151,6 +151,51 @@ class Scale:
 
 
 class LineTests(Bench):
+    def read_all(self, slug, data, reader, clear=5):
+        parts = story.slices(data)
+        for i in range(len(parts)):
+            last = dict(clear=clear, retell='A lift wants rent and the man inside has to pay it.') if i == len(parts) - 1 else {}
+            story.read(slug, reader, stay=5, learned='a thing', expect='more', **last)
+
+    def test_a_confusing_story_fails_even_when_people_stay(self):
+        self.start()
+        data = self.write(good_story())
+        self.read_all('lift-test', data, 'R1', clear=4), self.read_all('lift-test', data, 'R2', clear=2)
+        result = story.verdict('lift-test')
+        self.assertFalse(result['ok'])
+        self.assertIn('Confusing', result['problems'][0])
+
+    def test_the_ending_needs_a_retelling(self):
+        self.start()
+        data = self.write(good_story())
+        for _ in story.slices(data)[:-1]:
+            story.read('lift-test', 'R1', stay=5, learned='a thing')
+        with self.assertRaisesRegex(ValueError, 'retell'):
+            story.read('lift-test', 'R1', stay=5, learned='a thing')
+
+    def test_the_creators_notes_reach_the_stages_that_use_them(self):
+        run = self.start(world_note='A ninja village exam arc', creature_note='A demon king who fears geese')
+        for name in ('premise', 'script', 'film'):
+            text = pipeline.brief({**run, 'stage': name})
+            self.assertIn('ninja village', text), self.assertIn('fears geese', text), self.assertIn('rights to everything', text)
+        self.assertNotIn('ninja village', pipeline.brief({**run, 'stage': 'voice'}))
+        self.assertIn('named a world', ' '.join(pipeline._test_premise('lift-test', good_story())))
+        self.assertIn('asked for creatures', pipeline._test_script('lift-test', good_story())[0])
+
+    def test_a_parked_video_is_left_alone(self):
+        self.start()
+        pipeline.park('lift-test')
+        self.assertEqual(pipeline.begin('lift-test')['state'], 'parked')
+        self.assertEqual(pipeline.finish('lift-test')['state'], 'parked')
+        self.assertNotIn('Lift Test', pipeline._recent({'slug': 'other'}))
+
+    def test_comedy_action_needs_things_to_happen(self):
+        data = {**good_story(), 'lane': 'brawl'}
+        self.assertIn('at least four', pipeline._still(data)[0])
+        for i in (1, 4, 7, 10):
+            data['lines'][i]['hit'] = {'Nora': 'flat'}
+        self.assertEqual(pipeline._still(data), [])
+
     def start(self, **settings):
         return pipeline.start('lift-test', 'Lift Test', 'containment', settings=settings)
 
@@ -161,7 +206,7 @@ class LineTests(Bench):
         for later in ('proof', 'scene_gate', 'render.py', 'thumbnail'):
             self.assertNotIn(later, text)
         for name in pipeline.NAMES:
-            self.assertLess(len(pipeline.brief({**run, 'stage': name}).split()), 640, name)
+            self.assertLess(len(pipeline.brief({**run, 'stage': name}).split()), 750, name)
 
     def test_empty_work_cannot_move_on_and_too_many_fails_stops_for_the_creator(self):
         self.start()
@@ -181,8 +226,7 @@ class LineTests(Bench):
         run = pipeline.finish('lift-test')
         self.assertEqual((run['stage'], run['log']['script']['tries']), ('script', 0))     # no reader yet is not a failed try
         for reader in ('R1', 'R2'):
-            for _ in story.slices(data):
-                story.read('lift-test', reader, stay=5, learned='a thing', expect='more')
+            self.read_all('lift-test', data, reader)
         run = pipeline.finish('lift-test')
         self.assertEqual(run['stage'], 'voice', run['log'].get('script'))
         self.assertIn('No recording matches', pipeline.finish('lift-test')['log']['voice']['problems'][0])

@@ -108,7 +108,15 @@
     render_fps: '24',
     direction_note: '',
     idea_seed: '',
+    world_note: '',
+    creature_note: '',
   };
+  // What the creator writes for one video. Each box saves itself and goes to the writer and the director.
+  const NOTE_BOXES = [
+    ['idea_seed', 'st-idea-seed', 'Your idea', 'The premise, a twist, a character or a joke. Leave it blank and the writer finds six premises in your chosen kind of video.'],
+    ['world_note', 'st-world-note', 'World it is based on', 'A game, anime, movie, show or meme, and what matters about it. Example: a ninja village anime, the exam arc, everyone is too serious. Links and file paths work too.'],
+    ['creature_note', 'st-creature-note', 'Creatures, monsters and villains', 'Who he is up against and who helps. Example: a three metre demon king with a red cape who is scared of geese, and a tiny blue slime with a crown.'],
+  ];
   const genreBlendLabel = p => {
     const pri = p.genre_primary || 'auto';
     const bld = p.genre_blend || 'none';
@@ -367,18 +375,20 @@
           </div>
           <div style="font-size:.84rem">${esc((state.lanes || {})[ompPresets.lane]?.engine || 'Takes turns between the kinds that fit your genre.')}</div>
         </div>
-        <div class="studio-card" style="gap:6px;padding:10px 12px">
+        <div class="studio-card" style="gap:12px;padding:10px 12px">
           <div class="studio-card-head">
-            <span class="studio-mono"><strong>Creator Idea / Story Notes (optional)</strong></span>
-            ${ompPresets.idea_seed ? '<button class="btn ghost" id="st-idea-clear" type="button" style="padding:2px 8px;font-size:.74rem">Clear</button>' : '<span class="studio-mono">The writer starts from this when filled</span>'}
+            <span class="studio-mono"><strong>Notes for the next video (all optional)</strong></span>
+            ${NOTE_BOXES.some(([key]) => ompPresets[key]) ? '<button class="btn ghost" id="st-notes-clear" type="button" style="padding:2px 8px;font-size:.74rem">Clear all</button>' : '<span class="studio-mono">Saved as you leave each box</span>'}
           </div>
-          <textarea id="st-idea-seed" class="studio-prompt" style="min-height:68px" maxlength="1200" placeholder="Enter your idea, premise, twist, character, or notes here. Leave blank and the writer finds six premises in your chosen kind of video.">${esc(ompPresets.idea_seed || '')}</textarea>
+          ${NOTE_BOXES.map(([key, id, label, hint]) => `<label style="display:grid;gap:4px;font-size:.84rem"><strong>${label}</strong>
+            <textarea id="${id}" class="studio-prompt" style="min-height:64px" maxlength="1200" placeholder="${esc(hint)}">${esc(ompPresets[key] || '')}</textarea></label>`).join('')}
         </div>
         <details class="st-drawer" id="st-presets-drawer"${presetsDrawerOpen ? ' open' : ''}>
           <summary>Automation Presets <span class="studio-mono" id="st-presets-summary" style="margin-left:8px;opacity:.8">${esc(presetSummary(ompPresets))}</span></summary>
           <form class="studio-form" id="st-presets-form" style="margin-top:8px">
             <label>Primary Genre<select name="genre_primary">
               <option value="auto"${(ompPresets.genre_primary || 'auto') === 'auto' ? ' selected' : ''}>Auto (from channel)</option>
+              <option value="action"${ompPresets.genre_primary === 'action' ? ' selected' : ''}>Action</option>
               <option value="horror"${ompPresets.genre_primary === 'horror' ? ' selected' : ''}>Horror</option>
               <option value="comedy"${ompPresets.genre_primary === 'comedy' ? ' selected' : ''}>Comedy</option>
               <option value="sci-fi"${ompPresets.genre_primary === 'sci-fi' ? ' selected' : ''}>Sci-Fi</option>
@@ -391,6 +401,7 @@
             </select></label>
             <label>Blend Genre<select name="genre_blend">
               <option value="none"${(ompPresets.genre_blend || 'none') === 'none' ? ' selected' : ''}>None (pure primary)</option>
+              <option value="action"${ompPresets.genre_blend === 'action' ? ' selected' : ''}>Action</option>
               <option value="comedy"${ompPresets.genre_blend === 'comedy' ? ' selected' : ''}>Comedy</option>
               <option value="horror"${ompPresets.genre_blend === 'horror' ? ' selected' : ''}>Horror</option>
               <option value="deadpan"${ompPresets.genre_blend === 'deadpan' ? ' selected' : ''}>Deadpan</option>
@@ -656,6 +667,7 @@
               </div>
               <div class="studio-bar-group">
                 ${run.state === 'finished' ? '' : `<button class="btn primary" type="button" data-pipe-prompt="${esc(run.slug)}">Copy this stage's brief</button>`}
+                <button class="btn ghost" type="button" data-pipe-park="${esc(run.slug)}">Drop it</button>
                 ${run.state === 'stuck' ? `<button class="btn ghost" type="button" data-pipe-reopen="${esc(run.slug)}">Try this stage again</button>` : ''}
               </div>
             </div>
@@ -974,30 +986,26 @@
         toast(`Experimentation set to ${info.level}% (${info.band}) for ${res.experiment?.niche || sNiche}`);
       } catch (ex) { err(ex); }
     });
-    on('#st-idea-seed', 'oninput', e => {
-      ompPresets.idea_seed = e.target.value;
-    });
-    on('#st-idea-seed', 'onchange', async e => {
-      ompPresets.idea_seed = e.target.value.trim();
+    const saveNotes = async done => {
       try {
         const res = await call('auto_presets', { presets: ompPresets });
-        state = res.state;
-        ompPresets = { ...ompPresets, ...(res.presets || {}) };
+        state = res.state;      // keep what is being typed in the other boxes
         scheduleInfo = state.schedule;
-        toast(ompPresets.idea_seed ? 'Idea / story notes saved' : 'Idea notes cleared');
-        paint(container);
+        toast(done);
       } catch (ex) { err(ex); }
+    };
+    NOTE_BOXES.forEach(([key, id, label]) => {
+      on(`#${id}`, 'oninput', e => { ompPresets[key] = e.target.value; });
+      // No repaint here: the next box may already have the cursor.
+      on(`#${id}`, 'onchange', e => {
+        ompPresets[key] = e.target.value.trim();
+        saveNotes(`${label}: ${ompPresets[key] ? 'saved' : 'cleared'}`);
+      });
     });
-    on('#st-idea-clear', 'onclick', async () => {
-      ompPresets.idea_seed = '';
-      try {
-        const res = await call('auto_presets', { presets: ompPresets });
-        state = res.state;
-        ompPresets = { ...ompPresets, ...(res.presets || {}) };
-        scheduleInfo = state.schedule;
-        toast('Idea notes cleared');
-        paint(container);
-      } catch (ex) { err(ex); }
+    on('#st-notes-clear', 'onclick', async () => {
+      NOTE_BOXES.forEach(([key]) => { ompPresets[key] = ''; });
+      await saveNotes('Notes cleared');
+      paint(container);
     });
     const collectPresetsFromForm = form => {
       const next = { ...ompPresets, ...Object.fromEntries(new FormData(form)) };
@@ -1011,7 +1019,7 @@
         next.voice = customEl?.value.trim() || 'auto';
       }
       delete next.voice_custom;
-      next.idea_seed = q('#st-idea-seed')?.value ?? ompPresets.idea_seed ?? '';
+      NOTE_BOXES.forEach(([key, id]) => { next[key] = q(`#${id}`)?.value ?? ompPresets[key] ?? ''; });
       return next;
     };
     const presetsDrawer = q('#st-presets-drawer');
@@ -1091,8 +1099,7 @@
       ompModel = selectedModel;
       const form = q('#st-presets-form');
       if (form) ompPresets = collectPresetsFromForm(form);
-      const ideaEl = q('#st-idea-seed');
-      if (ideaEl) ompPresets.idea_seed = ideaEl.value.trim();
+      NOTE_BOXES.forEach(([key, id]) => { const el = q(`#${id}`); if (el) ompPresets[key] = el.value.trim(); });
       try {
         const res = await call('omp_start', { runner: ompRunner, model: selectedModel, thinking: ompThinking, experiment_level: ompExperiment, presets: ompPresets, idea_seed: ompPresets.idea_seed, niche: nicheFilter === 'all' ? '' : nicheFilter, prewalk: true, new_console: true, t3_team: t3Team, auto_next_on_approve: ompRunner === 't3' ? Boolean(state.schedule.auto_next_on_approve) : ompRunner !== 'freehand' });
         state = res.state;
@@ -1139,10 +1146,9 @@
       } catch (e) { err(e); }
     });
     on('#st-run-now', 'onclick', async () => {
-      const ideaEl = q('#st-idea-seed');
-      if (ideaEl) ompPresets.idea_seed = ideaEl.value.trim();
+      NOTE_BOXES.forEach(([key, id]) => { const el = q(`#${id}`); if (el) ompPresets[key] = el.value.trim(); });
       try {
-        const res = await call('loop_run_now', { skip_pull: false, idea_seed: ompPresets.idea_seed });
+        const res = await call('loop_run_now', { skip_pull: false, presets: ompPresets });
         state = res.state;
         promptOut = res.prompt || '';
         promptMeta = `Autonomous run ready (${res.brief?.date || 'today'})`;
@@ -1246,6 +1252,11 @@
         promptOut = res.text; promptMeta = `${b.dataset.pipePrompt}: ${res.stage}`;
         await copy(promptOut, `Copied the ${res.stage} brief`); paint(container);
       } catch (ex) { err(ex); }
+    });
+    container.querySelectorAll('[data-pipe-park]').forEach(b => b.onclick = async () => {
+      if (!confirm('Drop this video? Agents will stop working on it. Its files stay on disk.')) return;
+      try { state = await call('pipeline_park', { slug: b.dataset.pipePark }); toast('Dropped'); paint(container); }
+      catch (ex) { err(ex); }
     });
     container.querySelectorAll('[data-pipe-reopen]').forEach(b => b.onclick = async () => {
       try { state = await call('pipeline_reopen', { slug: b.dataset.pipeReopen }); toast('Ready to try again'); paint(container); }
