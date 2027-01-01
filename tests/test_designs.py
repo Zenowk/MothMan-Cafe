@@ -511,6 +511,26 @@ class BodyTests(unittest.TestCase):
             self.assertEqual(open_[0], 0)
             self.assertTrue(10 < open_[1] < open_[2] <= 30, open_)
 
+    def test_animals_hit_and_react_on_the_same_clock_as_people(self):
+        for base in ('beast', 'blob'):
+            with mock.patch.object(designs, 'load', return_value={'who': 'a test subject', 'base': base}), mock.patch.object(sculpt, 'cover'):
+                one = creatures.make('It', {'design': 'guard', 'at': [0, 0, 0]}, mock.MagicMock())
+            one.direct(1., 'wind_up', 'angry'), one.direct(2. - stage.PUNCH, 'punch', 'angry')
+            one.direct(4., 'recoil', 'shock', None, stage.FACE_LEADS)
+            bend, face = [], []
+            for t in (1.9, 2., 3.9, 4.15, 4.6):
+                one.pose(t, {})
+                bend.append(np.degrees(one.actor.body.rotation_euler[0])), face.append(one.drawn[0])
+            self.assertLess(bend[0], -5, base)
+            self.assertGreater(bend[1], 15, base)      # the whole lunge is there at the blow
+            self.assertAlmostEqual(bend[1], bend[2], delta=2, msg=base)
+            self.assertAlmostEqual(bend[2], bend[3], delta=2, msg=base)      # the face is shocked and the body has not moved yet
+            self.assertLess(bend[4], -4, base)
+            self.assertEqual(face[2:4], ['angry', 'shock'])
+            one.pose(4., {})
+            self.assertEqual(one.drawn[-1], 1.)      # eyes shut as the face changes
+            self.assertLess(one.actor.lids[0].scale[2], .15)
+
     def test_a_person_with_a_bill_opens_it_with_either_face(self):
         for mask in (None, creatures.Face.__new__(creatures.Face)):
             jaw = SimpleNamespace(rotation_euler=SimpleNamespace(x=0.))

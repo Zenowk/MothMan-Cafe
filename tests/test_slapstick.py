@@ -1,4 +1,4 @@
-"""Cartoon falls, the anime and game worlds, and filming only what changed."""
+"""Cartoon falls, acting and cutting on the clock of the references, the anime and game worlds, and filming only what changed."""
 from contextlib import contextmanager
 from math import hypot
 from pathlib import Path
@@ -80,7 +80,9 @@ class FallTests(unittest.TestCase):
                 for name, film in ((sound[how], land), ('boom', 1.3), ('glass', 1.5)):
                     self.assertLess(abs(heard(name) - seen(film)), .05, (how, victim, name))
                 self.assertGreater(heard('glass'), 1.7)      # it really waited
-                self.assertIn((1.5, 'glass', 0.), story_sound.cues({**data, 'impact_frames': 'off'}, rows))
+                plain = [t for t, n, _ in story_sound.cues({**data, 'impact_frames': 'off'}, rows) if n == 'glass']
+                self.assertEqual(plain, [slapstick.shown(1.5, [], [1.3])])      # no drawing, so it only waits for the short stop
+                self.assertTrue(1.5 < plain[0] < 1.56)
         times = [slapstick.shown(i / 100, [1.3]) for i in range(400)]
         self.assertEqual(times, sorted(times))
 
@@ -239,6 +241,191 @@ class FilmFramesTests(unittest.TestCase):
         self.assertTrue(all(callable(getattr(stage, name)) for name in stage.OFF_CAMERA))
         self.assertEqual(a, stage.picture_hash(story(say='Other words.')))
         self.assertNotEqual(a, stage.picture_hash({**story(), 'place': {'kind': 'obby'}}))
+
+
+# ---- the timings measured in the references
+class Scale:
+    x = y = z = 1.
+
+    def __mul__(self, k):
+        return Scale()
+
+
+def person(name='Ann', at=(0, 0), events=()):
+    """A player on a stand in rig. Everything he is asked to do lands in `seen`."""
+    p = stage.Player.__new__(stage.Player)
+    p.name, p.seen = name, []
+    p.actor = SimpleNamespace(height=1.8, stride=.6, arm=SimpleNamespace(scale=mock.MagicMock(), rotation_euler=SimpleNamespace(x=0.)),
+                              pose=lambda t, xyz, yaw, **k: p.seen.append(k))
+    p.start(at)
+    p.scale, p.offset = Scale(), 0.
+    for e in events:
+        p.direct(*e)
+    return p
+
+
+def acted(p, t):
+    p.pose(t, {})
+    return p.seen[-1]
+
+
+def film(lines, cast=None, **more):
+    """The story half of a film: who does what when, and which shots, with no set and no lights."""
+    f = stage.Film.__new__(stage.Film)
+    f.story = {'mood': 'sitcom', 'lines': [l for _, _, l in lines], **more}
+    f.players = {n: person(n, at) for n, at in (cast or {'Ann': (0, 0), 'Bob': (1, 0), 'Cy': (-2, 1)}).items()}
+    f.rows, f.fx, f.props, f.beasts, f.anchors, f.inside = lines, mock.MagicMock(), {}, {}, {}, False
+    f.held, f.door, f.flying = [], [], {}
+    for i, (start, end, line) in enumerate(lines):
+        f._line(i, start, end, line, None)
+    for p in f.players.values():
+        p.events.sort(key=lambda e: e[0])
+    f._shots()
+    return f
+
+
+def changes(p, face):
+    return next(e for e in p.events if e[2] == face)
+
+
+PUNCH = {'hit': {'Ann': {'how': 'fly', 'by': 'Bob'}}, 'hold': 1.2, 'shot': 'two', 'who': ''}
+
+
+class BlowTests(unittest.TestCase):
+    def test_the_arm_is_all_the_way_out_when_the_punch_lands(self):
+        f = film([(0., 3., {**PUNCH})])
+        at, reach = 3. - 1.2, stage.POSES['punch']['right'][0]
+        arm = lambda t: acted(f.players['Bob'], t)['right'][0]
+        self.assertAlmostEqual(arm(at), reach, delta=3)
+        self.assertLess(arm(at - stage.PUNCH - .01), 0)      # still drawn back just before
+        self.assertAlmostEqual(arm(at + 8 / 30), reach, delta=3)      # and it stays out
+
+    def test_flights_and_falls_are_as_short_as_the_references(self):
+        self.assertTrue(7 <= slapstick.HOW['fly'] * 30 <= 14)
+        for how in ('flat', 'trip'):
+            self.assertTrue(8 <= slapstick.HOW[how] * 30 <= 11, how)
+
+    def test_every_plain_blow_stops_the_film_for_four_frames(self):
+        rows = [(0., 3., {**PUNCH}), (3., 6., {'hit': {'Bob': 'trip'}, 'hold': 1.})]
+        for mode, inked, plain in (('off', [], [1.8, 5.]), ('all', [1.8, 5.], [])):
+            tale = {'impact_frames': mode}
+            self.assertEqual((slapstick.impacts(tale, rows), slapstick.stops(tale, rows)), (inked, plain), mode)
+        still = {round(slapstick.held(1.8 + i / 30, [], [1.8])[0], 6) for i in range(4)}
+        self.assertEqual(len(still), 1)
+        self.assertIsNone(slapstick.held(1.85, [], [1.8])[1])      # no drawing
+        self.assertEqual(slapstick.held(1.8 + slapstick.STOP + slapstick.RUSH, [], [1.8])[0], 1.8 + slapstick.STOP + slapstick.RUSH)
+        film_time = [slapstick.held(i / 240, [], [1.8])[0] for i in range(900)]
+        self.assertEqual(film_time, sorted(film_time))
+        for i in range(500):      # `shown` really is `held` the other way round
+            t = i / 100
+            self.assertTrue(abs(slapstick.held(slapstick.shown(t, [], [1.8]), [], [1.8])[0] - t) <= .0301, t)
+
+    def test_two_stops_never_overlap(self):
+        rows = [(0., 4., {'hit': {'A': {'at': 1.}, 'B': {'at': 1.}, 'C': {'at': 1.2}, 'D': {'how': 'flat', 'at': 2.9}, 'E': {'at': 3., 'impact': True}}})]
+        self.assertEqual(slapstick.stops({'impact_frames': 'big'}, rows), [1.])
+        self.assertEqual(slapstick.stops({}, rows), [1., 2.9])
+
+    def test_the_thud_waits_with_the_picture(self):
+        line = {'hit': {'Ann': {'how': 'flat', 'at': 1.}}, 'hold': 1.}
+        heard = [t for t, name, _ in story_sound.cues({'cast': {'Ann': [0, 0]}}, [(0., 3., line)]) if name == 'thud']
+        self.assertEqual(heard, [slapstick.shown(1. + slapstick.HOW['flat'], [], [1.])])
+        self.assertGreater(heard[0], 1. + slapstick.HOW['flat'])
+
+    def test_dust_hangs_for_a_second_and_thins_out_instead_of_shrinking(self):
+        sizes, solid = zip(*(slapstick.dust(i / 30) for i in range(31)))
+        self.assertEqual(list(sizes), sorted(sizes))
+        self.assertEqual(list(solid), sorted(solid, reverse=True))
+        self.assertEqual((solid[0], solid[-1]), (1., 0.))
+        self.assertGreater(slapstick.dust(20 / 30)[1], .3)      # still there after the 20 frames the references show
+
+
+class ReactionTests(unittest.TestCase):
+    def test_a_witness_reacts_to_the_blow_and_not_to_the_line(self):
+        for who in ('Ann', ''):
+            f = film([(0., 4., {**PUNCH, 'who': who, 'react': {'Cy': {'face': 'shock', 'do': 'recoil'}}})])
+            at, *_, look, late = changes(f.players['Cy'], 'shock')
+            self.assertTrue(5 <= (at - 2.8) * 30 <= 11, at)
+            self.assertEqual(look, 'Ann')      # the one who was hit
+            self.assertEqual(late, stage.FACE_LEADS)
+        calm = film([(0., 4., {'who': 'Ann', 'say': 'Hi.', 'react': {'Cy': 'shock'}})])
+        self.assertLess(changes(calm.players['Cy'], 'shock')[0], .4)      # no blow, so the words are the news
+
+    def test_a_late_blow_still_gets_its_reaction_inside_the_line(self):
+        f = film([(0., 2., {'who': 'Ann', 'say': 'Hi.', 'hit': {'Ann': {'how': 'flat', 'at': 1.7}}, 'react': {'Cy': 'shock'}})])
+        self.assertTrue(1.7 < changes(f.players['Cy'], 'shock')[0] < 2.)
+
+    def test_the_face_changes_before_the_arms_move(self):
+        for pose in ('recoil', 'hands_up'):
+            p = person(events=[(1., pose, 'shock', None, stage.FACE_LEADS)])
+            before, face, arms = acted(p, .99), acted(p, 1.01), acted(p, 1. + stage.FACE_LEADS + stage.ARRIVE)
+            self.assertEqual((before['face'], face['face']), ('neutral', 'shock'))
+            self.assertAlmostEqual(acted(p, 1.19)['left'][0], before['left'][0], delta=.01)
+            self.assertAlmostEqual(arms['left'][0], stage.POSES[pose]['left'][0], delta=.01)
+
+    def test_a_beat_with_a_new_face_leads_with_the_face(self):
+        f = film([(0., 3., {'who': 'Ann', 'say': 'Oh no.', 'beats': [{'at': 1., 'do': 'recoil', 'face': 'shock'}, {'at': 2., 'do': 'brace'}]})])
+        self.assertEqual([e[4] for e in f.players['Ann'].events if e[0] in (1., 2.)], [stage.FACE_LEADS, 0.])
+
+    def test_an_interrupted_pose_never_jumps(self):
+        p = person(events=[(1., 'cheer', 'happy'), (1.1, 'cower', 'shock', None, .2), (1.2, 'point_up', 'angry'), (3., 'crossed', 'smug')])
+        arm = [p.part(t / 240, lambda e: e.get('right', (0,))[0], max(0, sum(e[0] <= t / 240 for e in p.events) - 1), .13) for t in range(900)]
+        self.assertLess(max(abs(a - b) for a, b in zip(arm, arm[1:])), 9)      # `spring` sets off at 5% of the way per step, and the longest way is 164 degrees
+
+    def test_the_eyes_are_shut_for_three_frames_while_the_face_changes(self):
+        p = person(events=[(1., 'idle', 'shock'), (2., 'idle', 'shock')])
+        shut = [i / 100 for i in range(300) if acted(p, i / 100)['shut'] > .99]
+        self.assertAlmostEqual(shut[-1] - shut[0], stage.BLINK, delta=.011)
+        self.assertTrue(shut[0] < 1. < shut[-1])      # and not when the face stays the same
+        self.assertEqual(acted(p, 1.1)['shut'], 0)
+        self.assertEqual(p.drawn[3], 0)      # part of the fingerprint, or an old frame would be kept
+
+    def test_a_blow_lands_on_open_eyes(self):
+        f = film([(0., 4., {**PUNCH})])
+        self.assertEqual(acted(f.players['Ann'], 2.8)['shut'], 0)
+
+    def test_a_laugh_beats_one_arm_and_rocks_the_body(self):
+        p = person(events=[(0., 'laugh', 'happy')])
+        arm = [acted(p, 2 + i / 100)['right'][0] for i in range(240)]      # a little over four beats
+        tops = [i for i in range(1, 239) if arm[i - 1] < arm[i] >= arm[i + 1]]
+        self.assertEqual(len(tops), 4)
+        self.assertAlmostEqual((tops[-1] - tops[0]) / 300, stage.LAUGH, delta=.01)
+        lean = [acted(p, 2 + i / 100)['lean'] for i in range(57)]
+        self.assertGreater(max(lean) - min(lean), 10)
+        self.assertEqual(stage.validate({'id': 'x', 'mood': 'sitcom', 'place': {'kind': 'office'}, 'cast': {'Ann': [0, 0]}, 'lines': [{'who': 'Ann', 'say': 'Ha.', 'do': 'laugh'}]}), [])
+
+
+class CutTests(unittest.TestCase):
+    def shots(self, line, then=None, end=3.):
+        return [(round(s['start'], 2), round(s['end'], 2), s['shot'], s['on']) for s in film([(0., end, line), (end, end + 2, then or {'who': 'Bob', 'say': 'Ha.'})]).shots]
+
+    def test_a_wide_hit_cuts_to_the_floor_after_he_has_landed(self):
+        self.assertTrue(.4 <= stage.CUT <= .6)
+        for how in ('fly', 'flat', 'trip'):
+            self.assertLessEqual(slapstick.HOW[how], stage.CUT)
+            line = {**PUNCH, 'hit': {'Ann': {'how': how, 'by': 'Bob'}}}
+            self.assertEqual(self.shots(line)[:2], [(0., 2.3, 'two', 'Ann'), (2.3, 3., 'medium', 'Ann')], how)
+
+    def test_the_next_look_at_him_is_the_same_shot(self):
+        self.assertEqual(self.shots(PUNCH, {'who': 'Ann', 'say': 'Ow.', 'shot': 'close'}), [(0., 2.3, 'two', 'Ann'), (2.3, 5., 'close', 'Ann')])
+        self.assertEqual(self.shots(PUNCH, {'who': 'Ann', 'say': 'Ow.', 'camera': 'snap'}), [(0., 2.3, 'two', 'Ann'), (2.3, 5., 'medium', 'Ann')])
+
+    def test_some_hits_keep_their_shot(self):
+        for line in ({**PUNCH, 'camera': 'hold'}, {**PUNCH, 'hold': .7}, {**PUNCH, 'hit': {'Ann': 'launch'}}, {**PUNCH, 'shot': 'medium'},
+                     {'who': 'Bob', 'say': 'A long speech.', 'shot': 'two', 'hit': {'Ann': {'how': 'flat', 'at': .3}}}):
+            self.assertEqual(len([s for s in self.shots(line) if s[0] < 3.]), 1, line)
+
+    def test_a_snap_comes_half_again_closer_in_five_frames_then_stops(self):
+        f = film([(0., 3., {'who': 'Ann', 'say': 'What?', 'camera': 'snap', 'beats': [{'at': 1., 'face': 'shock'}]})], {'Ann': (0, 0)})
+        f.shots[0].update(facing=0., sink=0.)
+        high = lambda t: f.lens(f.shots[0], t)[3]
+        self.assertEqual(high(.2), high(.99))
+        self.assertAlmostEqual(high(.99) / high(1. + stage.SNAP), stage.CLOSER, places=5)
+        self.assertEqual(high(1. + stage.SNAP), high(2.9))
+        self.assertTrue(4 <= stage.SNAP * 30 <= 6)
+        far = lambda t: -f.lens(f.shots[0], t)[0][1]
+        self.assertAlmostEqual(far(.5) / far(2.), stage.CLOSER, places=5)
+        said = lambda shot: ' '.join(stage.validate({'id': 'x', 'mood': 'sitcom', 'place': {'kind': 'office'}, 'cast': {'Ann': [0, 0]}, 'lines': [{'who': 'Ann', 'say': 'What?', 'shot': shot, 'camera': 'snap'}]}))
+        self.assertEqual(said('medium'), ''), self.assertIn('needs room', said('close'))
 
 
 if __name__ == '__main__':

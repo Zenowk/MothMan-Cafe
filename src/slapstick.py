@@ -8,6 +8,7 @@ A line can carry:
            impact  true holds this blow on bold black, white and colour impact frames, when the story has "impact_frames": "big".
                    {"Nora": {"how": "flat", "impact": true}}. Keep it for the biggest hits. With "all" every hit gets them, so leave it out
            at    seconds into the line. Left out, it lands as the words stop, so give the line a "hold" of about 1
+           A "two" or "wide" shot then cuts to him on the floor. "camera": "hold" stays wide
     up     ["Nora"]   gets back on his feet. Anyone down stays down until this, and can still talk
     pop    {"Nora": "-99"}   words that jump up over a head. "red", "gold", "blue" or "green" with {"text": "LEVEL UP", "color": "gold"}
     bar    {"Nora": 35}      a health bar over the head, 0 to 100. Set it again to drain it, null takes it away
@@ -16,7 +17,7 @@ A line can carry:
 """
 from math import atan2, cos, degrees, hypot, pi, radians, sin
 
-HOW = {'flat': .42, 'trip': .46, 'fly': .95, 'launch': .8, 'squash': .1, 'spin': 1.3}      # seconds from the hit to the landing
+HOW = {'flat': .33, 'trip': .33, 'fly': .45, 'launch': .8, 'squash': .1, 'spin': 1.3}      # seconds from the hit to the landing
 RISE = .6                 # seconds to get back up
 WIND = .34                # seconds a punch is drawn back before it lands
 THROW = .38               # seconds a thrown prop is in the air
@@ -89,6 +90,9 @@ def sounds(line, start, end):
 INKED = .375             # seconds an impact frame is held: three drawings of three frames each, long enough to read
 CATCH = .45              # seconds the action then takes to catch up with the clock
 APART = 2.5              # seconds between two of them. More often is a strobe, not an accent
+STOP = .13               # seconds every other blow freezes the film, so the eye gets the contact
+RUSH = .25               # seconds the action then takes to catch up. Shorter than any flight that matters
+DUST = 1.                # seconds a cloud of dust hangs about
 
 
 def impacts(story, rows):
@@ -105,22 +109,41 @@ def impacts(story, rows):
     return out
 
 
-def held(t, at):
-    """Film time at clock time t, with the blow frozen while the impact frames show. Also which drawing is up, or None."""
-    for a in at:
-        if a <= t < a + INKED:
-            return a + .03, min(2, int((t - a) / INKED * 3 + 1e-6))
-        if a + INKED <= t < a + INKED + CATCH:
-            return a + .03 + (t - a - INKED) / CATCH * (INKED + CATCH - .03), None
+def stops(story, rows):
+    """When the film freezes for a moment without a drawing: every blow that has no impact frame and is clear of the last freeze."""
+    inked, out, span = impacts(story, rows), [], STOP + RUSH
+    for at in sorted(moment(line, start, end, spec(what)) for start, end, line in rows for what in (line.get('hit') or {}).values()):
+        if all(not a - span < at < a + INKED + CATCH for a in inked) and (not out or at - out[-1] >= span):
+            out.append(at)
+    return out
+
+
+def _freezes(inked, plain):
+    return [(a, INKED, CATCH) for a in inked] + [(a, STOP, RUSH) for a in plain]
+
+
+def held(t, at, plain=()):
+    """Film time at clock time t, with the blow frozen. `at` are impact frames, `plain` the short stops. Also which drawing is up, or None."""
+    for a, still, catch in _freezes(at, plain):
+        if a <= t < a + still:
+            return a + .03, min(2, int((t - a) / still * 3 + 1e-6)) if still == INKED else None
+        if a + still <= t < a + still + catch:
+            return a + .03 + (t - a - still) / catch * (still + catch - .03), None
     return t, None
 
 
-def shown(t, at):
+def shown(t, at, plain=()):
     """Clock time when the picture reaches film time t. `held` the other way round, so a sound waits for what it belongs to."""
-    for a in at:
-        if a < t < a + INKED + CATCH:
-            return a + (t > a + .03) * (INKED + (t - a - .03) / (INKED + CATCH - .03) * CATCH)
+    for a, still, catch in _freezes(at, plain):
+        if a < t < a + still + catch:
+            return a + (t > a + .03) * (still + (t - a - .03) / (still + catch - .03) * catch)
     return t
+
+
+def dust(since):
+    """How big and how solid a puff is, from 0 to 1. It swells and thins out. Shrinking reads as a pop."""
+    u = min(1., max(0., since / DUST))
+    return .7 + .3 * (1 - (1 - u) ** 2), 1 - _ease((u - .25) / .75)
 
 
 def clear_of(t, start, end, at):
@@ -339,6 +362,14 @@ class Effects:
             root.rotation_euler.rotate_axis('Z', spin)
 
     @staticmethod
+    def _fades(m):
+        """Let each object's own colour set how see-through this material is."""
+        nt = m.node_tree
+        if not any(n.type == 'OBJECT_INFO' for n in nt.nodes):
+            nt.links.new(nt.nodes.new('ShaderNodeObjectInfo').outputs['Alpha'], nt.nodes['Principled BSDF'].inputs['Alpha'])
+            m.surface_render_method = 'DITHERED'
+
+    @staticmethod
     def _show(root, on):
         for ob in (root, *root.children_recursive):
             ob.hide_render = not on
@@ -353,7 +384,7 @@ class Effects:
             p = Vector(p)
             return p + (Vector(cam.location) - p).normalized() * far
         for i, (at, where, size, star) in enumerate(self.hits):
-            k, live = (t - at) / .2, at - .001 <= t < at + .7
+            k, live = (t - at) / .2, at - .001 <= t < at + DUST
             if ('hit', i) not in self.made:
                 if not live:
                     continue
@@ -364,6 +395,7 @@ class Effects:
                 for n in range(9):
                     ob = self.b.round((0, 0, 0), 1., .9, (.80, .76, .68), .55, n=10, name='Dust', glow=.25)
                     ob.visible_shadow = False
+                    self._fades(ob.data.materials[0])
                     puffs.append(ob)
                 self.made['hit', i] = root, puffs
             root, puffs = self.made['hit', i]
@@ -375,13 +407,14 @@ class Effects:
             p = where(at)
             if star and k < 1:
                 self._face(root, near(p), size * .5 * (.45 + .75 * _ease(k * 3)) * (1 if k < .6 else (1 - k) / .4), cam, .25 * k)
-            u = (t - at) / .7
+            u, (grow, solid) = (t - at) / DUST, dust(t - at)
             low = Vector((p[0], p[1], max(.08, min(p[2], .15 if not star else p[2]))))
             for n, ob in enumerate(puffs):
                 a = 2 * pi * n / len(puffs) + i
                 run = size * (.25 + .75 * (1 - (1 - u) ** 2.5)) * (.75 + .25 * (n % 3))
                 ob.location = low + (Vector((cos(a) * run, sin(a) * run * .7, .10 + .3 * u * (n % 2))) if not star else right * cos(a) * run * .7 + up * sin(a) * run * .7)
-                ob.scale = (max(1e-4, size * (.13 if not star else .05) * (1 - u) ** .8),) * 3
+                ob.scale = (size * (.13 if not star else .05) * grow,) * 3
+                ob.color = 1, 1, 1, solid
                 ob.rotation_euler = a, u * 3, 0
         for name, p in film.players.items():
             dizzy = next((f for f in p.falls if f.how in ('flat', 'trip', 'fly') and f.land + .15 <= t < (f.up or 1e9) + .2 or f.how == 'spin' and f.land - .25 <= t < f.land + 1.1), None)

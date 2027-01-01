@@ -2,7 +2,7 @@
 
 A line can carry "sound": "knocks" or {"name": "thud", "at": 0.6} (seconds into the line), or a list of them.
 Footsteps, arrivals, alarms and prop landings are added without being asked. Music stops for every turn,
-because the quiet is what makes the next word land. Impact frames hold the picture, and every effect waits with it.
+because the quiet is what makes the next word land. A blow holds the picture, and every effect waits with it.
 """
 import numpy as np
 
@@ -214,7 +214,7 @@ def cues(story, rows):
     where.update({n: tuple((*c['at'], 0)[:3]) for n, c in (story.get('creatures') or {}).items()})
     heavy = {n for n, c in (story.get('creatures') or {}).items() if float(creatures.full(c).get('size', 1.8)) >= 2.3}
     sizes = {p.get('name'): float(p.get('size', 1)) for p in story.get('props') or []}
-    blows = slapstick.impacts(story, rows)
+    blows, stops = slapstick.impacts(story, rows), slapstick.stops(story, rows)
     for at in blows:
         out.append((at, 'boom', 0.))
     for start, end, line in rows:
@@ -241,7 +241,7 @@ def cues(story, rows):
         mood = now
         out += [(at, name, 0.) for at, name in slapstick.sounds(line, start, end)]
         out += [(start + at, name, 0.) for name, at in asked(line)]
-    return sorted((slapstick.shown(at, blows), name, pan) for at, name, pan in out)
+    return sorted((slapstick.shown(at, blows, stops), name, pan) for at, name, pan in out)
 
 
 def rests(rows):

@@ -333,10 +333,10 @@ class Face:
         self.mouth.data.vertices.foreach_set('co', [v for p in out for v in p])
         self.mouth.data.update()
 
-    def emote(self, t, offset, was, face, q, level):
+    def emote(self, t, offset, was, face, q, level, closed=0.):
         """Eyes, brows and mouth on their way from one look to the next."""
         tilt, lift, wide, pupil, curve, _ = (p + (r - p) * q for p, r in zip(LOOKS[was], LOOKS[face]))
-        shut = max(0., 1 - abs((t + offset) % 3.4 - .12) / .07)
+        shut = max(closed, 1 - abs((t + offset) % 3.4 - .12) / .07)      # its own blinks, and one to change the face
         for lid, one in zip(self.lids, self.pupils):
             lid.scale = 1, 1, max(.08, wide * (1 - .92 * shut))
             one.scale = pupil, 1, pupil / max(.3, wide)
@@ -644,7 +644,7 @@ def make(name, spec, scene):
     """A creature that takes the same directions as a person."""
     from mathutils import Matrix, Vector
     import slapstick
-    from stage import POSES, SNATCH, Player, smooth, spring
+    from stage import POSES, SNATCH, Player, smooth
 
     import designs
     design, spec = designs.load(spec['design']) if spec.get('design') else None, full(spec)
@@ -680,35 +680,35 @@ def make(name, spec, scene):
         def pose(self, t, heads):
             a, body = self.actor, self.actor.body
             i = max(0, bisect_right([e[0] for e in self.events], t) - 1)
-            at, now, face, look = self.events[i]
-            was, was_face = (self.events[i - 1][1], self.events[i - 1][2]) if i else ({}, face)
-            k = spring((t - at) / .34)
+            seen, now, face = self.events[i][:3]
+            was_face, at = self.events[i - 1][2] if i else face, self.begins(i)      # the face is seen first, then the body starts
             x, y, yaw, step, _ = self.place(t)
             size, level = self.size(t), self.level(t)
-            value = lambda key: was.get(key, 0.) + (now.get(key, 0.) - was.get(key, 0.)) * k
-            arm = lambda key: [p + (q - p) * k for p, q in zip(was.get(key, (0, 0, 0)), now.get(key, (0, 0, 0)))]
+            value = lambda key: self.part(t, lambda e: e.get(key, 0.), i)
+            arm = lambda key: [self.part(t, lambda e: e.get(key, (0, 0, 0))[n], i) for n in range(3)]
             hit, way = self.hit(t)
             left, right = arm('left'), arm('right')
             for one, much in ((left, 9 if way > 0 else 4), (right, 9 if way < 0 else 4)):
                 one[0] += much * hit + 2 * sin(t * 1.7 + self.offset)
                 one[1] += 5 + 1.5 * sin(t * 1.3 + self.offset)
                 one[2] += 10 + 6 * hit
-            right[0] += value('beat') * level
+            slap, rock, jolt = self.mirth(t, i)
+            right[0] += value('beat') * level + 42 * slap
+            right[2] += 20 * slap
             right[1] += value('wag') * sin(t * 13)
             shake = {'terrified': 1., 'crying': .5}.get(face, 0.) * sin(t * 41 + self.offset)
-            u = smooth((t - at) / .26)
+            u = smooth((t - seen) / .26)
             before, after = (self._aim(e[3], heads, x, y, yaw) for e in (self.events[max(0, i - 1)], self.events[i]))
             turn, nod = (p + (q - p) * u for p, q in zip(before, after))
-            nod += value('down') - 5 * hit + 1.5 * sin(t * 1.2 + self.offset)
+            nod += value('down') - 5 * hit + 1.5 * sin(t * 1.2 + self.offset) + 3 * jolt
             # A blow is the whole body going forward, which is all an armless thing has to hit with.
-            push = lambda e: {id(POSES['punch']): 1., id(POSES['wind_up']): -.45}.get(id(e), 0.)
-            lunge = push(was) + (push(now) - push(was)) * k
+            lunge = self.part(t, lambda e: 1. if e is POSES['punch'] else -.45 if e is POSES['wind_up'] else 0., i)
             hop = value('bob') * .16 * abs(sin(pi * (t - at) / .42)) if now.get('bob') else 0.
             move = smooth(abs(step) * 4)
             soft = spec['body'] in ('blob', 'floater', 'serpent')
             if spec['body'] == 'blob':
                 hop += .26 * move * abs(sin(tau * step))
-            lean, crouch = value('lean') + 2 * level + 3 * hit + .8 * sin(t + self.offset) + .5 * shake, value('crouch')
+            lean, crouch = value('lean') + 2 * level + 3 * hit + .8 * sin(t + self.offset) + .5 * shake + 7 * rock, value('crouch')
             tip, flat = 0., 1.
             for began, (gx, gy, gz) in self.snatches:
                 if began <= t < began + SNATCH + .05:
@@ -764,10 +764,11 @@ def make(name, spec, scene):
                 wing.rotation_euler.y = radians(-side * (22 * sin(t * (15 if airborne else 2.6)) + 6))
             a.head.rotation_euler = (Matrix.Rotation(radians(turn), 3, 'Z') @ Matrix.Rotation(radians(-nod + 2 * level), 3, 'X') @ Matrix.Rotation(radians(value('tilt') + shake), 3, 'Y')).to_euler()
             # ---- face
-            drawn = a.emote(t, self.offset, was_face, face, smooth((t - at) / .14), level)
+            shut = self.shut(t)
+            drawn = a.emote(t, self.offset, was_face, face, smooth((t - seen) / .14), level, shut)
             open_jaws(a.hinged, drawn[1])
             self.facing = yaw + turn
-            self.drawn = face, round(level, 3), *drawn
+            self.drawn = face, round(level, 3), *drawn, round(shut, 2)
 
     return Creature()
 
@@ -795,7 +796,7 @@ def _person(name, spec, design):
             down = any(x <= t < x + 1 for x, _ in self.snatches)
             look = self.events[i - 1][2] if i else face, 'terrified' if down else face, smooth((t - at) / .14), self.level(t)
             if a.mask:
-                self.drawn = *self.drawn[:3], *a.mask.emote(t, self.offset, *look)
+                self.drawn = *self.drawn[:4], *a.mask.emote(t, self.offset, *look, self.shut(t))
             open_jaws(a.hinged, opening(*look))
             move = smooth(abs(self.place(t)[3]) * 4)
             for root, much, late, home in a.sway:

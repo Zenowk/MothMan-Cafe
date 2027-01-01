@@ -8,7 +8,7 @@
 Coordinates are metres, Z up. The camera stays on the -Y side, so screen direction never flips.
 At yaw 0 a person faces the camera. A positive yaw turns them to screen right.
 A line in the story file can direct:
-    shot   close, medium, wide, two, over, low, high, insert      camera  push, pull, hold, shake
+    shot   close, medium, wide, two, over, low, high, insert      camera  push, pull, hold, shake, snap (1.5 times closer as the face changes. For shocks only)
     do     a pose from POSES for the speaker                      face    an expression
     beats  [{"at": .5, "look": "door", "do": "recoil"}, {"at": 1.1, "do": "brace", "face": "terrified"}]   the speaker changes pose, face or gaze mid line
     react  {"Gus": "shock"} or {"Gus": {"face": "shock", "do": "recoil"}}
@@ -65,11 +65,18 @@ POSES = {
     'loom': dict(tilt=17, down=-7, lean=5), 'whisper': dict(right=(74, 10, 112), lean=11), 'brace': dict(left=(30, 30, 30), right=(30, 30, 30), crouch=.4, lean=7),
     'wind_up': dict(right=(-62, 26, 96), left=(54, 4, 70), lean=-9, crouch=.18), 'punch': dict(right=(92, -4, 0), left=(-30, 20, 80), lean=17, crouch=.1),
     'fight': dict(right=(52, -4, 96), left=(70, -2, 82), crouch=.28, lean=8), 'power': dict(left=(-8, 34, 74), right=(-8, 34, 74), crouch=.45, lean=-5),
+    'laugh': dict(left=(34, -14, 92), right=(38, 16, 74), lean=-6, down=8, laugh=1),
 }
+ARRIVE, PUNCH = .34, .07      # seconds to settle into a pose, and into the one that has to land
+FACE_LEADS = .2        # seconds a changed face shows before the body answers it
+BLINK = .1             # seconds the eyes stay shut while the face changes
+LAUGH = .57            # seconds between two beats of a laughing arm
+CUT = .5               # seconds from a blow to the shot of where he landed
+SNAP, CLOSER = .17, 1.5       # seconds a snap takes, and how much larger the face gets
 CAPTION = .67       # where the caption sits, from the top of the frame
 FACES = ('neutral', 'deadpan', 'shock', 'happy', 'angry', 'crying', 'smug', 'terrified', 'touched')      # touched smiles through wet eyes, for the step between sad and glad
 SHOTS = {'close': 1.3, 'medium': 1.8, 'wide': 4.0, 'two': 2.2, 'over': 1.45, 'low': 1.9, 'high': 2.6, 'insert': .7}
-MOVES = ('push', 'pull', 'hold', 'shake')
+MOVES = ('push', 'pull', 'hold', 'shake', 'snap')
 ROOMS = ('office', 'containment', 'bedroom', 'kitchen', 'diner', 'shop', 'classroom')
 STREETS = ('suburb', 'town', 'city', 'country')
 BANGS = (0., .42, .84)
@@ -184,6 +191,7 @@ def validate(story):
         want(line.get('face', 'neutral') in FACES, f'unknown face {line.get("face")!r}')
         want(line.get('shot', 'medium') in SHOTS, f'unknown shot {line.get("shot")!r}')
         want(line.get('camera', 'push') in MOVES, f'unknown camera move {line.get("camera")!r}')
+        want(line.get('camera') != 'snap' or line.get('shot', 'medium') not in ('close', 'insert'), 'a snap needs room to come closer. Start it from medium or wider')
         want(line.get('mood', story.get('mood')) in moods, f'unknown mood {line.get("mood")!r}')
         want(not line.get('on') or line['on'] in cast | props | spots, f'cannot frame {line.get("on")!r}')
         for name, r in (line.get('react') or {}).items():
@@ -751,8 +759,37 @@ class Player:
     def tall(self, t):
         return self.actor.height * self.size(t)
 
-    def direct(self, at, do, face, look=None):
-        self.events.append((at, POSES[do], face, look))
+    def direct(self, at, do, face, look=None, late=0.):
+        """The face and the eyes change at `at`. The body follows `late` seconds after."""
+        self.events.append((at, POSES[do], face, look, late))
+
+    def begins(self, i):
+        """When the body starts on direction i."""
+        return self.events[i][0] + sum(self.events[i][4:])
+
+    def part(self, t, get, i, sag=0.):
+        """One number of the pose, `get(pose)`, at any second. A direction that interrupts another starts from wherever the body had got to."""
+        at, now = self.begins(i), get(self.events[i][1])
+        span = PUNCH if self.events[i][1] is POSES['punch'] else ARRIVE
+        now *= 1 - sag * smooth((t - at - .5) / 1.1)
+        if not i or t >= at + span:
+            return now
+        was = self.part(min(t, at), get, i - 1, sag)
+        return was + (now - was) * spring((t - at) / span)
+
+    def shut(self, t):
+        """How far the eyes are closed to change the face, 0 to 1. A blow is too quick for that, so its eyes stay open."""
+        i, most = max(0, bisect_right([e[0] for e in self.events], t) - 1), 0.
+        for j in range(max(1, i), min(i + 2, len(self.events))):
+            at = self.events[j][0]
+            if self.events[j][2] != self.events[j - 1][2] and not any(abs(f.at - at) < .1 for f in self.falls):
+                most = max(most, smooth((BLINK / 2 + .03 - abs(t - at)) / .03))
+        return most
+
+    def mirth(self, t, i):
+        """A laugh: how far the arm is up, the rock of the body and the jolt of the head."""
+        much, u = self.part(t, lambda e: e.get('laugh', 0.), i), (t + self.offset) / LAUGH
+        return much * (.5 - .5 * cos(2 * pi * u)), much * sin(2 * pi * u), much * sin(2 * pi * (t + self.offset) / .1)
 
     def walk(self, start, end, to, run=False):
         """Travel time follows distance. A long way in a short line becomes a run, never a slide."""
@@ -843,40 +880,36 @@ class Player:
 
     def pose(self, t, heads):
         i = max(0, bisect_right([e[0] for e in self.events], t) - 1)
-        at, now, face, look = self.events[i]
-        was = self.events[i - 1][1] if i else {}
-        k = spring((t - at) / .34)
+        seen, now, face = self.events[i][:3]
+        was, at = self.events[i - 1][1] if i else {}, self.begins(i)      # the face is seen first, then the body starts
         x, y, yaw, step, _ = self.place(t)
         self.actor.arm.scale = self.scale * self.size(t)
         level = self.level(t)
 
-        def value(key, base=0.):
-            return was.get(key, base) + (now.get(key, base) - was.get(key, base)) * k
-
-        def arm(key):
-            a, b = was.get(key, (0, 0, 0)), now.get(key, (0, 0, 0))
-            return tuple(p + (q - p) * k for p, q in zip(a, b))
+        def value(key):
+            return self.part(t, lambda e: e.get(key, 0.), i)
         # A held pose sags a little, a stressed word lifts it again, and fear shakes it. Nobody freezes.
-        sag = 1 - .13 * smooth((t - at - .5) / 1.1)
         hit, way = self.hit(t)
         shake = {'terrified': 1., 'crying': .6, 'touched': .35}.get(face, 0.) * (sin(t * 41 + self.offset) + .6 * sin(t * 29))
-        left, right = (tuple(v * sag for v in arm(key)) for key in ('left', 'right'))
+        left, right = (tuple(self.part(t, lambda e: e.get(key, (0, 0, 0))[n], i, .13) for n in range(3)) for key in ('left', 'right'))
         left = left[0] + hit * (13 if way > 0 else 6) * (abs(left[0]) + abs(left[1]) > 3) + 1.5 * shake, left[1] + 5 * hit * (abs(left[1]) > 12), left[2] + 6 * hit
         right = right[0] + hit * (13 if way < 0 else 8) - 1.5 * shake, right[1] + 5 * hit * (abs(right[1]) > 12), right[2] + 9 * hit
         beat = value('beat') * (level * .7 + .3 * sin(t * 5.1 + self.offset)) * (level > .02)
         right = right[0] + beat, right[1] + value('wag') * sin(t * 13), right[2] + beat * .8
         if 'left' in now:
             left = left[0] + beat * .8, left[1], left[2] - beat * .6
-        down = value('down') - 5.5 * hit + 1.3 * sin(t * 1.3 + self.offset)
+        slap, rock, jolt = self.mirth(t, i)
+        right = right[0] + 42 * slap, right[1], right[2] + 20 * slap
+        down = value('down') - 5.5 * hit + 1.3 * sin(t * 1.3 + self.offset) + 3 * jolt
         # The head travels from the last thing it looked at. Starting from straight ahead would whip it on every new direction.
-        u = smooth((t - at) / .26)
+        u = smooth((t - seen) / .26)
         before, after = (self._aim(e[3], heads, x, y, yaw) for e in (self.events[max(0, i - 1)], self.events[i]))
         glance = (before[0] + (after[0] - before[0]) * u + 3.5 * hit * way, down + before[1] + (after[1] - before[1]) * u)
         # A jump: dip, leave the floor with the knees tucked, land, absorb. It counts from when the cheering began, so it never starts in mid air.
         j = i if now.get('bob') else i - 1
         while j > 0 and self.events[j - 1][1].get('bob'):
             j -= 1
-        began, bob = self.events[max(0, j)][0], value('bob')
+        began, bob = self.begins(max(0, j)), value('bob')
         p = ((t - began) / JUMP) % 1
         rise, land = max(0., (p - .45) / .55), 0.
         if was.get('bob') and not now.get('bob'):
@@ -892,7 +925,7 @@ class Player:
         land += dip + bob * .4 * sin(pi * rise) * (p >= .45)
         left, right = ((a[0] * (1 - .62 * fold), *a[1:]) for a in (left, right))
         self.facing = yaw + glance[0]
-        lean, crouch = value('lean') + 2.2 * level + 3.2 * hit + 1.1 * sin(t * 1.05 + self.offset) + .5 * shake, value('crouch') + land
+        lean, crouch = value('lean') + 2.2 * level + 3.2 * hit + 1.1 * sin(t * 1.05 + self.offset) + .5 * shake + 7 * rock, value('crouch') + land
         lean += 15 * fold
         tip = 0.
         for began, (gx, gy, gz) in self.snatches:
@@ -932,8 +965,9 @@ class Player:
                 right = right[0] - 46 * level * m, right[1], right[2]
                 step, crouch, lean = (1.1 * t % 1 if air else 0.), .25 * air, lean * (1 - m)
                 glance = (-.62 * ((yaw + 180) % 360 - 180) * m if not air else 0., 4 * sin(t * 2))
-        self.drawn = face, round(level, 3), round(glance[0], 2)
-        self.actor.pose(t, (x, y, hop), yaw, face=face, speaking=level, look=glance, lean=lean,
+        shut = self.shut(t)
+        self.drawn = face, round(level, 3), round(glance[0], 2), round(shut, 2)
+        self.actor.pose(t, (x, y, hop), yaw, face=face, speaking=level, look=glance, lean=lean, shut=shut,
                         left=left, right=right, step=step, crouch=max(0., min(1., crouch + .5 * max(0., .12 - abs(t - at - .1)))))
         self.actor.arm.rotation_euler.x = radians(-tip)
         self.actor.arm.scale.z *= 1 - .09 * min(1., fold) + .05 * bob * sin(pi * rise)      # a touch of squash and stretch
@@ -1000,7 +1034,7 @@ class Film:
             for n, what in (line.get('wear') or {}).items():
                 self.worn[n].append((start, tuple(_list(what))))
         self.fx, self.flying, self.high = slapstick.Effects(self), {}, 2.
-        self.blows, self.ink = slapstick.impacts(data, self.rows), None
+        self.blows, self.stops, self.ink = slapstick.impacts(data, self.rows), slapstick.stops(data, self.rows), None
         self.costume = {n: {k: wear(self.b, self.players[n].actor, k) for k in {k for _, ks in w for k in ks}} for n, w in self.worn.items()}
         self.skins = {}
         self._extras(data.get('extras') or [])
@@ -1219,12 +1253,15 @@ class Film:
                      line.get('to') or (min(others, key=lambda n: self._gap(who, n, start)) if others else None))
             for beat in line.get('beats') or []:
                 was = p.events[-1]
-                do = beat.get('do') or line.get('do') or 'talk'
-                p.direct(start + float(beat['at']), do, beat.get('face', was[2]), (beat['look'],) if beat.get('look') else was[3] if not isinstance(was[3], tuple) else None)
+                do, face = beat.get('do') or line.get('do') or 'talk', beat.get('face', was[2])
+                p.direct(start + float(beat['at']), do, face, (beat['look'],) if beat.get('look') else was[3] if not isinstance(was[3], tuple) else None, FACE_LEADS * (face != was[2]))
             if line.get('say'):
                 done = end - float(line.get('hold', .2))
                 p.voice.append((start, done if levels is None else end, levels))
                 p.stress += stresses(levels, start, done)
+        hits = {n: slapstick.spec(h) for n, h in (line.get('hit') or {}).items()}
+        fight = {*hits, *(h.get('by') for h in hits.values())}
+        blow, hurt = min(((slapstick.moment(line, start, end, h), n) for n, h in hits.items()), default=(None, None))
         for name in others:
             r = (line.get('react') or {}).get(name)
             r = {'face': r} if isinstance(r, str) else r or {}
@@ -1233,7 +1270,12 @@ class Film:
                 pose = next((k for k, v in POSES.items() if v is last[1]), 'idle')
                 calm = pose if pose in ('crossed', 'hips', 'hold', 'read', 'cower', 'brace', 'slump') else 'idle'
                 delay = .2 + .07 * (len(name) % 3)
-                self.players[name].direct(start + delay, r.get('do', calm), r.get('face', last[2]), who if who in self.players and self.players[who].here(start) else last[3])
+                at, face, look = start + delay, r.get('face', last[2]), who if who in self.players and self.players[who].here(start) else last[3]
+                if r and hurt and name not in fight:
+                    # A witness turns to the speaker as usual, then reacts to the blow and not to the line it is in.
+                    self.players[name].direct(at, calm, last[2], look)
+                    at, look = max(blow + .05, min(blow + delay, end - .15)), hurt
+                self.players[name].direct(at, r.get('do', calm), face, look, FACE_LEADS * (face != last[2]))
         for name, to in (line.get('appear') or {}).items():
             self.players[name].appear(start, to)
         for name in line.get('snatch') or []:
@@ -1426,7 +1468,7 @@ class Film:
     def _shots(self):
         """One shot per line. Following lines from the same shot and subject share it, unless the camera is asked to change."""
         self.shots, mood = [], self.story['mood']
-        for start, end, line in self.rows:
+        for i, (start, end, line) in enumerate(self.rows):
             mood = line.get('mood', mood)
             names = list(self.players)
             on = line.get('on') or (line.get('who') if line.get('who') in self.players else names[0])
@@ -1436,11 +1478,32 @@ class Film:
             fight = [n for v, h in hits.items() for n in (v, slapstick.spec(h).get('by')) if n in self.players]
             pair = fight or [n for n in (line.get('to'), *(line.get('react') or {})) if n in self.players][:1]
             last = self.shots[-1] if self.shots else None
-            if last and not line.get('camera') and (last['shot'], last['on'], last['mood'], last['zoom']) == (shot, on, mood, float(line.get('zoom', 1))) and end - last['start'] < 5:
+            if last and line.get('camera') in (None, last.get('after')) and (last['shot'], last['on'], last['mood'], last['zoom']) == (shot, on, mood, float(line.get('zoom', 1))) and end - last['start'] < 5:
                 last['end'] = end
                 last['with'] += [n for n in pair if n not in last['with']]
-                continue
-            self.shots.append({'start': start, 'end': end, 'shot': shot, 'on': on, 'camera': line.get('camera', 'push'), 'mood': mood, 'zoom': float(line.get('zoom', 1)), 'with': pair})
+            else:
+                self.shots.append({'start': start, 'end': end, 'shot': shot, 'on': on, 'camera': line.get('camera', 'push'), 'mood': mood, 'zoom': float(line.get('zoom', 1)), 'with': pair})
+            self._aftermath(line, start, end, self.rows[i + 1][2] if i + 1 < len(self.rows) else {})
+
+    def _aftermath(self, line, start, end, then):
+        """A wide hit cuts to whoever is on the floor once he has landed. "camera": "hold" stays wide, and so does a line that talks on."""
+        hits, last = {n: slapstick.spec(h) for n, h in (line.get('hit') or {}).items()}, self.shots[-1]
+        if not hits or last['shot'] not in ('two', 'wide') or line.get('camera') == 'hold':
+            return
+        at, name = max((slapstick.moment(line, start, end, h), n) for n, h in hits.items())
+        cut, quiet = at + CUT, end - float(line.get('hold', .2)) if line.get('say') else start
+        if hits[name].get('how') in ('spin', 'launch') or end - cut < .4 or cut < quiet - .1:
+            return
+        # If the next line looks at him too, its shot starts here. Otherwise the picture would jump twice.
+        same = then if (then.get('on') or then.get('who')) == name and then.get('shot', 'medium') not in ('two', 'wide') else {}
+        last['end'] = cut
+        self.shots.append({'start': cut, 'end': end, 'shot': same.get('shot', 'medium'), 'on': name, 'camera': same.get('camera', 'push'), 'mood': last['mood'],
+                           'zoom': float(same.get('zoom', 1)), 'with': [], 'after': same.get('camera')})
+
+    def _snaps(self, shot):
+        """When a snap starts: as the face in the shot changes, or else with the shot."""
+        events = self.players[shot['on']].events if shot['on'] in self.players else []
+        return next((max(shot['start'], b[0]) for a, b in zip(events, events[1:]) if a[2] != b[2] and shot['start'] - .11 < b[0] < shot['end'] - SNAP), shot['start'])
 
     def lens(self, shot, t):
         """Camera position, aim and frame height. Faces sit in the upper half, above the captions."""
@@ -1541,6 +1604,9 @@ class Film:
             gap = max(.2, hypot(dx, dy))
             at = [near[0] + dx / gap * .95 + .16 * (1 if dx < 0 else -1), min(near[1], y) - 1.0, 1.72]
             at[1] = min(at[1], y - .9)
+        if shot['camera'] == 'snap':
+            near = 1 - (1 - 1 / CLOSER) * smooth((t - self._snaps(shot)) / SNAP)
+            at, high = [f + (a - f) * near for f, a in zip(focus, at)], high * near
         if self.inside:
             at[0] = max(-3.05, min(3.05, at[0]))
             at[2] = min(at[2], 2.9)
@@ -1586,7 +1652,7 @@ class Film:
         if self.ink:
             self.ink.show(None, None)
         clock = t
-        t, drawing = slapstick.held(t, self.blows)
+        t, drawing = slapstick.held(t, self.blows, self.stops)
         shot = self.shot_at(t)
         if shot['on'] in self.players and 'facing' not in shot:
             self.lens(shot, t)      # measures the middle of the shot by posing it, so it must happen before this moment is posed
