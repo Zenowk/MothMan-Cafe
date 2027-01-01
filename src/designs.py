@@ -108,9 +108,10 @@ BUILD FROM THE REFERENCE SHEET. Every design has a folder beside its file with s
 - After each `designs.py sheet`, put the model next to the drawing and list the five biggest differences. Fix those. Do this at least three times.
 
 WHAT MAKES IT GOOD
-- Silhouette first: one big shape nobody else has. Then middle shapes: clothing, armour, hair. Then small ones: buttons, rivets, stitches, straps.
-- Layer things. A chest is a shirt, then a vest, then a collar, a belt, a buckle and a badge, each standing out a little from the one below.
-- Three colours and one accent. Match materials to things: cloth is not plastic, and metal is not grey paint.
+- Silhouette first: one huge piece, about twice as wide as the head, that nobody else has: a hat, crown, wings, pack or collar. Then clothing, armour and hair. Then buttons, rivets and straps.
+- Layer a star six deep: shirt, vest, collar, belt, buckle and badge, each standing out a little from the one below. A passer-by needs a print and two raised pieces.
+- Pipe the edges. Put a thin strip in a lighter colour along hems, cuffs, collars and lapels. Cloth has a weave of its own, and "stitches" sews a row of thread, in color2, along the top and bottom of a piece.
+- Two or three colours and one accent. Match materials to things: cloth is not plastic, and metal is not grey paint.
 - One thing about them that tells the joke before they speak.
 - Copy what makes a reference recognisable: its outline, hair, colours, emblem placement and gear. Put the picture beside the sheet and compare.
 '''
@@ -198,7 +199,7 @@ def artist_brief(name):
     built, person = BUILT[base], base == 'person'
     fixed = '' if person else ' Use chunky rounded blocks, like the cast. Keep these proportions and this number of limbs, because the joints that move them are fixed.'
     still = ('arms at the sides' if built['arms'] else 'standing still') + ('' if person else ', mouth closed')
-    third = ('torso-front.png and torso-back.png: flat painted clothing art that fills the whole square, straight on, no background, perspective or cast shadow, as if painted on the front and back of the torso block. Seams, lapels, folds and trim, in the colours of the sheet.'
+    third = ('torso-front.png and torso-back.png: flat painted clothing art that fills the whole square, straight on, no background, perspective or cast shadow, as if painted on the front and back of the torso block. Show the weave or knit of the cloth, rows of stitches, soft folds, lapels and light trim on the hems, large enough to see on a phone, in the colours of the sheet.'
              if built['arms'] else 'mouth.png: the head straight on from the side, with its bill, snout or jaws wide open. Skip it if nothing opens.')
     return f"""You are the character designer for a comedy action animation made with blocky Roblox R6 style 3D characters. Another agent builds your design in Blender, so your pictures are the blueprint. Use your image generation tool. Do not write 3D code, edit source files or run git.
 
@@ -206,7 +207,7 @@ CHARACTER: {d.get('who', '')}. Height {d.get('size', 1.8)} m. The hero is 1.8 m.
 BODY: {base}, with {limbs_of(base)}. In studs, the head is {built['head']:g} wide and the whole body {built['tall']:g} high. {built['shape'][0].upper() + built['shape'][1:]}.{fixed}
 LOOK AT FIRST: {ROOT / 'work' / 'cast' / 'cast-lineup.png'} shows the main cast it stands beside.{chr(10) + 'THE CREATOR SENT THESE. Open every one and follow them:' + refs if refs else ''}
 
-Make it look like a premium character from a top Roblox game: one big silhouette idea nobody else has, layered sculpted clothes and gear, rich materials, three colours and an accent, an appealing face that reads on a phone. Comic, never grim. One detail tells the joke before it speaks.
+Make it look like a premium character from a top Roblox game: one huge piece nobody else has, about twice as wide as the head, such as a hat, crown, wings or pack. Layered sculpted clothes and gear, light piping on every hem and edge, rich materials, two or three colours and an accent, an appealing face with a mouth that can open wide and read on a phone. Comic, never grim. One detail tells the joke before it speaks.
 
 MAKE THESE in {home}:
 1. sheet.png: one wide landscape reference sheet. The same character four times at the same scale, {still}: front, three-quarter, side, back. Front, side and back are straight on views from a level camera without perspective, like a technical drawing, so they can be measured. Even light, plain light grey background, whole body in frame, all on one floor line, no text.

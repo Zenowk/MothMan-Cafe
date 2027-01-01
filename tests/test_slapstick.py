@@ -426,6 +426,134 @@ class CutTests(unittest.TestCase):
         self.assertAlmostEqual(far(.5) / far(2.), stage.CLOSER, places=5)
         said = lambda shot: ' '.join(stage.validate({'id': 'x', 'mood': 'sitcom', 'place': {'kind': 'office'}, 'cast': {'Ann': [0, 0]}, 'lines': [{'who': 'Ann', 'say': 'What?', 'shot': shot, 'camera': 'snap'}]}))
         self.assertEqual(said('medium'), ''), self.assertIn('needs room', said('close'))
+        self.assertIn('needs room', said('tight'))
+
+
+class LooksTests(unittest.TestCase):
+    def test_stepped_back_shots_tight_and_scream(self):
+        self.assertTrue(1.6 <= stage.SHOTS['close'] <= 1.75)
+        self.assertGreater(stage.SHOTS['medium'], stage.SHOTS['close'])
+        self.assertLess(stage.SHOTS['tight'], stage.SHOTS['close'])
+        self.assertIn('scream', stage.FACES)
+        import creatures
+        import pipeline
+        import story as story_mod
+        self.assertIn('scream', creatures.LOOKS)
+        self.assertLess(creatures.LOOKS['scream'][2], .2)
+        self.assertEqual(creatures.LOOKS['scream'][5], 1.)
+        self.assertIn('medium', pipeline.BRIEFS['film'])
+        self.assertIn('tight', pipeline.BRIEFS['film'])
+        self.assertIn('scream', pipeline.BRIEFS['film'])
+        with TemporaryDirectory() as tmp, mock.patch.object(story_mod, 'KIT', Path(tmp)):
+            made = story_mod.load(story_mod.create('blank-one', 'Blank One').stem)
+            self.assertEqual(made['lines'][0]['shot'], 'medium')
+        # Both a person and a non-person creature can scream in a tight shot.
+        tale = {'place': {'kind': 'arena'}, 'mood': 'sitcom', 'cast': {'Ann': [0, 0]},
+                'creatures': {'Rexy': {'body': 'beast', 'size': 2.5, 'at': [2, 0, 0]}},
+                'lines': [{'who': 'Ann', 'say': 'No!', 'face': 'scream', 'shot': 'tight', 'react': {'Rexy': 'scream'}}]}
+        self.assertEqual(stage.validate(tale), [])
+
+    def test_softer_light_and_gentler_curve(self):
+        import light_kit
+        self.assertTrue(26 <= light_kit.KEY_WATTS <= 32)
+        (x0, y0), (x1, y1) = light_kit.CURVE
+        self.assertEqual((x0, x1), (.25, .72))
+        self.assertTrue(.20 <= y0 <= .23)
+        self.assertTrue(.74 <= y1 <= .76)
+        pts = []
+        bg = SimpleNamespace(inputs=[None, SimpleNamespace(default_value=1.)])
+        nt = SimpleNamespace(nodes={'Background': bg}, links=mock.MagicMock())
+        nt.nodes = mock.MagicMock()
+        nt.nodes.__getitem__.side_effect = {'Background': bg}.__getitem__
+        curve = SimpleNamespace(points=SimpleNamespace(new=lambda x, y: pts.append((x, y))))
+        scene = SimpleNamespace(world=SimpleNamespace(node_tree=nt, probe_resolution=''),
+                                view_settings=SimpleNamespace(use_curve_mapping=False, curve_mapping=SimpleNamespace(curves=[None, None, None, curve], update=lambda: None)))
+        light_kit.grade(scene)
+        self.assertEqual(pts, list(light_kit.CURVE))
+
+    def test_every_room_surface_has_valid_grain_and_mark_uses_world_studs(self):
+        import numpy as np
+        import sculpt
+        for kind in stage.ROOMS:
+            self.assertEqual(len(stage.GRAIN[kind]), 3, kind)
+            for g in stage.GRAIN[kind]:
+                self.assertIn(g, sculpt.SURFACES, (kind, g))
+        self.assertIsNone(stage.grain_of((1., 1., 1.), .6, 0., glow=1.))
+        self.assertIsNone(stage.grain_of((.5, .5, .5), .2, 0., glow=0.))
+        self.assertEqual(stage.grain_of((.5, .5, .5), .5, .5), 'metal')
+        self.assertEqual(stage.grain_of((.35, .20, .10), .7, 0.), 'wood')
+        self.assertEqual(stage.grain_of((.6, .6, .58), .8, 0.), 'plaster')
+        saved = {}
+
+        class Attr:
+            def __init__(self, name):
+                self.data = SimpleNamespace(foreach_set=lambda k, v: saved.__setitem__(name, np.asarray(v, float)))
+
+        class Attrs(dict):
+            def new(self, name, *_):
+                self[name] = Attr(name)
+                return self[name]
+
+        class Verts:
+            def __len__(self):
+                return 2
+
+            def foreach_get(self, k, buf):
+                buf[:] = verts
+
+        verts = np.array([0., 0., 0., 1., 0., 2.], np.float32)
+        me = SimpleNamespace(attributes=Attrs(), vertices=Verts())
+        sculpt.mark(SimpleNamespace(data=me), at=(2., 0., 0.), stud=.5)
+        self.assertTrue(np.allclose(saved['Spot'], [4., 0., 0., 6., 0., 4.]))
+        self.assertTrue(np.allclose(saved['Low'], [1., 0.]))
+
+    def test_back_wall_hangings_fill_every_room_without_overlapping(self):
+        for kind in stage.ROOMS:
+            for extra in ({}, {'sign': 'NO RUNNING', 'signs': [{'text': 'RULE 1', 'x': -.9, 'z': 1.9}]}):
+                place = {'kind': kind, 'seed': 1, **extra}
+                items = stage.hangings(place)
+                self.assertGreaterEqual(len(items), 11, (kind, extra))
+                boxes = [(x - w, x + w, z - h, z + h) for _, x, z, w, h in items]
+                for i, (a0, a1, az0, az1) in enumerate(boxes):
+                    self.assertGreaterEqual(a0, -1.61, (kind, i))
+                    self.assertLessEqual(a1, 3.29, (kind, i))
+                    self.assertTrue(1.09 <= az0 and az1 <= 2.87, (kind, i))
+                    self.assertFalse(a1 > .45 and a0 < 2.35 and az1 > 1. and az0 < 2.45, (kind, i))      # never covers window
+                    for j, (b0, b1, bz0, bz1) in enumerate(boxes[:i]):
+                        self.assertTrue(a1 < b0 or a0 > b1 or az1 < bz0 or az0 > bz1, (kind, i, j))
+        self.assertNotEqual(stage.hangings({'kind': 'office', 'seed': 1}), stage.hangings({'kind': 'office', 'seed': 2}))
+
+    def test_homely_rooms_build_wood_beams_and_hanging_lamp(self):
+        self.assertTrue(set(stage.HOMELY) < set(stage.ROOMS))
+        self.assertEqual(set(stage.HOMELY), {'bedroom', 'kitchen', 'diner', 'shop'})
+
+        def built_room(kind):
+            boxes, rounds = [], []
+            b = SimpleNamespace(
+                textured=False,
+                box=lambda lo, hi, rgb, *a, **k: (boxes.append((k.get('name', 'Box'), k.get('grain'), k.get('glow', 0.))), SimpleNamespace(location=(0, 0, 0), rotation_euler=(0, 0, 0)))[1],
+                round=lambda at, r, h, rgb, *a, **k: (rounds.append((at, k.get('glow', 0.))), SimpleNamespace(rotation_euler=SimpleNamespace(x=0., y=0., z=0.)))[1],
+                text=lambda *a, **k: None,
+                add=lambda *a, **k: SimpleNamespace(location=(0, 0, 0)),
+            )
+            class Vec(tuple):
+                def __sub__(self, o):
+                    return Vec(a - b for a, b in zip(self, o))
+
+            maths = ModuleType('mathutils')
+            maths.Vector = Vec
+            with mock.patch.dict('sys.modules', mathutils=maths):
+                stage.room(b, {'kind': kind, 'seed': 1}, 1.)
+            return boxes, rounds, b.textured
+
+        homely_boxes, homely_rounds, after_h = built_room('diner')
+        office_boxes, _, after_o = built_room('office')
+        self.assertFalse(after_h or after_o)      # room turns textured back off when done
+        self.assertIn(('Ceiling', 'wood', 0.), homely_boxes)
+        self.assertGreaterEqual(sum(1 for n, g, _ in homely_boxes if n == 'Beam' and g == 'wood'), 4)
+        self.assertTrue(any(glow > 1. and at[2] > 2.3 for at, glow in homely_rounds))
+        self.assertIn(('Ceiling', 'tile', 0.), office_boxes)
+        self.assertEqual(sum(1 for n, _, _ in office_boxes if n == 'Beam'), 0)
 
 
 if __name__ == '__main__':

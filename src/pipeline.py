@@ -85,7 +85,7 @@ BRIEFS = {
         'Direct the film in {file}. `studio.cmd src/stage.py options` lists every pose, face, shot, mood, place and prop. '
         'The top of src/stage.py explains each field. Do not write a new set, light rig or camera.\n\n'
         '- The listener always reacts. Use `react` on every turn and every laugh. On a line over two seconds, use `beats` so the speaker moves with the thought.\n'
-        '- Change shot size on a new thought. Keep close-ups for faces that change. Use one wide shot every fifteen seconds.\n'
+        '- Change shot size on a new thought. Start from `medium`, which shows the room. Keep `close` for faces that change, and `tight` with a `scream` or `shock` for the biggest one. Use one wide shot every fifteen seconds.\n'
         '- Give each stretch of twenty seconds something physical: an arrival, a prop, a mood change, someone growing, snatched through the door or coming back, the door banging or opening.\n'
         '- Put the fight in the picture. Hits, chases (`move` with "run": true), throws and landings get `two` or `wide` shots, lit by day unless the story needs night. At least four lines need something physical, and the first comes before 15 s.\n'
         '- Everyone in `creatures` already has a finished model. Show it off: a full-body shot when it arrives, and a close one for its best line. They hit, get hit, grow, talk and react like people.\n'

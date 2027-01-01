@@ -697,5 +697,37 @@ class LookTests(unittest.TestCase):
         self.assertIn('no sheet for this version', designs.state('guard')[1][0])
 
 
+class ReferenceLooksTests(unittest.TestCase):
+    def test_cloth_weave_and_stitches_work_on_two_unlike_bases(self):
+        self.assertLessEqual(sculpt.SURFACES['cloth'][3], 12)
+        self.assertIn('stitches', sculpt.PATTERNS)
+        for base in ('person', 'brute'):
+            d = {'who': 'a test subject', 'base': base, 'shapes': [{**BOX, 'material': 'cloth', 'pattern': 'stitches', 'color2': [.9, .9, .9]}]}
+            self.assertEqual(designs.check(d), [], base)
+
+    def test_hair_locks_are_flat_layered_and_less_glossy(self):
+        rough, *_, extras = sculpt.SURFACES['hair']
+        self.assertGreaterEqual(rough, .6)
+        self.assertLessEqual(extras.get('Coat Weight', 0.), .08)
+        for style, least, max_flat in (('spiky', 45, .45), ('swept', 40, .30), ('long', 45, .30), ('mohawk', 12, .52)):
+            locks = [s for s in sculpt.hair(style, (.2, .15, .1)) if s['kind'] == 'tube']
+            self.assertGreaterEqual(len(locks), least, style)
+            self.assertTrue(all(s['flat'] <= max_flat and len(s.get('out', ())) == 3 for s in locks), style)
+
+    def test_guide_and_brief_ask_for_big_silhouette_piped_edges_and_cloth_art(self):
+        for phrase in ('twice as wide as the head', 'Pipe the edges', 'stitches'):
+            self.assertIn(phrase, designs.GUIDE)
+        with TemporaryDirectory() as tmp, mock.patch.object(story, 'KIT', Path(tmp)):
+            (Path(tmp) / 'designs').mkdir()
+            for name, base in (('hero', 'person'), ('hound', 'beast')):
+                designs.path(name).write_text(json.dumps({'who': 'a test subject', 'base': base, 'size': 2.}), encoding='utf-8')
+                brief = designs.artist_brief(name)
+                self.assertIn('twice as wide as the head', brief, base)
+                self.assertIn('light piping on every hem', brief, base)
+                if base == 'person':
+                    self.assertIn('weave or knit of the cloth', brief)
+                    self.assertIn('rows of stitches', brief)
+
+
 if __name__ == '__main__':
     unittest.main()

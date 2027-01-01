@@ -51,6 +51,18 @@ class WorldPlanTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             world_gen.plan(1, 'moon', None)
 
+    def test_bigger_moon_and_low_cloud_towers(self):
+        _, moon = world_gen.TIMES['night']['disk']
+        self.assertTrue(.045 <= moon <= .065, moon)
+        spots = world_gen.cloud_spots(random.Random(4))
+        self.assertEqual(spots, world_gen.cloud_spots(random.Random(4)))
+        towers = [s for s in spots if s[5][2] > 2.5]
+        high = [s for s in spots if s[5][2] <= 1.3]
+        self.assertGreaterEqual(len(towers), len(spots) // 4)
+        self.assertGreater(len(high), len(towers))
+        self.assertTrue(all(s[3] < 75 for s in towers))
+        self.assertTrue(all(s[3] >= 85 for s in high))
+
 
 STORY = {'cast': {'Ann': [0, 0, 0], 'Bob': [1.5, .5, 0]}, 'creatures': {'Big': {'body': 'brute', 'size': 4, 'at': [-2.5, 2.5, 0]}},
          'lines': [{'move': {'Bob': [2, 6, 0]}}, {'hit': {'Ann': {'how': 'fly', 'by': 'Big'}}}, {'appear': {'Ann': [3, 1, 0]}}]}

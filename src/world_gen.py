@@ -25,7 +25,7 @@ TIMES = {
     # Colours are linear RGB. `key` is (direction to light, colour, sun energy).
     'night': dict(haze=250, stops=((.16, .17, .36), (.085, .105, .28), (.032, .048, .17), (.010, .017, .075)),
                   glow=(.30, .17, .13), lit=(.30, .36, .62), shade=(.055, .065, .16), cover=.53,
-                  key=((-.35, .8, .5), (.5, .65, 1.), 1.1), disk=((1.5, 1.7, 2.1), .030), stars=1., windows=.58, lamps=1.),
+                  key=((-.35, .8, .5), (.5, .65, 1.), 1.1), disk=((1.5, 1.7, 2.1), .050), stars=1., windows=.58, lamps=1.),
     'dusk': dict(haze=300, stops=((1.05, .42, .25), (.62, .30, .38), (.17, .17, .42), (.045, .07, .24)),
                  glow=(1.3, .48, .14), lit=(1.25, .52, .38), shade=(.20, .15, .32), cover=.50,
                  key=((-.5, .84, .17), (1., .55, .32), 1.5), disk=None, stars=.25, windows=.62, lamps=1.),
@@ -188,6 +188,16 @@ def shopfront(put, rng, y, s, verge, face):
                               ('bags', .3, 4.1), ('bike', .25, 2.2), ('yard_sign', .25, 1.2)):
         if rng.random() < odds:
             put(kind, y + along, s * out, face, .8)
+
+
+def cloud_spots(rng, amount=1., shapes=6):
+    """Every cloud as (shape, bearing, distance, height, turn, size). Each third one is a tower that stands low and fills the sky behind the roofs."""
+    count, out = round(26 * amount), []
+    for i in range(count):
+        a, tower = tau * (i + rng.uniform(-.3, .3)) / count, i % 3 == 0
+        out.append((rng.randrange(shapes), a, rng.uniform(430, 640), rng.uniform(38, 66) if tower else rng.uniform(85, 150) + (i % 3) * 62, a + pi / 2 + rng.uniform(-.3, .3),
+                    (rng.uniform(1.7, 2.5), 1.6, rng.uniform(2.6, 3.6)) if tower else (rng.uniform(.9, 1.7), 1., rng.uniform(.75, 1.25))))
+    return out
 
 
 # ------------------------------------------------------------------ Blender side
@@ -1196,6 +1206,9 @@ class World:
             disk = near.step(cos(size * 1.08), cos(size * .94))
             halo = near.sat() ** 340. * .22 + near.sat() ** 40. * .09
             base = s.mix(1., base, s.mix(halo, (0, 0, 0), colour), 'ADD')
+            if look['stars'] == 1.:      # a moon this big needs its dark seas and craters
+                seas = s.noise(ray, 26, 2).step(.48, .60) * .45 + s.noise(ray, 75, 1).step(.60, .66) * .3
+                colour = s.mix(seas.sat(), colour, tuple(.5 * c for c in colour))
             base = s.mix(disk, base, colour)
         base = s.mix(veil * .88, base, cloud)
         base = s.mix(z.step(-.05, 0.).inv(), base, look['stops'][0])
@@ -1244,12 +1257,8 @@ class World:
         self.cloud_root = bpy.data.objects.new('World clouds', None)
         self.coll.objects.link(self.cloud_root)
         self.cloud_root.parent = self.root
-        count = round(26 * amount)
-        for i in range(count):
-            a, q = tau * (i + rng.uniform(-.3, .3)) / count, rng.uniform(430, 640)
-            z = rng.uniform(85, 150) + (i % 3) * 62
-            ob = self.add(rng.choice(puffs), q * cos(a), q * sin(a), z, a + pi / 2 + rng.uniform(-.3, .3),
-                          (rng.uniform(.9, 1.7), 1., rng.uniform(.75, 1.25)), parent=self.cloud_root)
+        for i, a, q, z, turn, size in cloud_spots(rng, amount):
+            ob = self.add(puffs[i], q * cos(a), q * sin(a), z, turn, size, parent=self.cloud_root)
             ob.visible_shadow = False
 
     def _sun(self):

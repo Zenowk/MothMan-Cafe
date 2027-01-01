@@ -18,10 +18,13 @@ MOODS = {
 }
 # Display values, 0 to 1. A face below FACE_DARK disappears on a phone in daylight.
 FACE_DARK, FACE_HOT, SEPARATION = .30, .955, .08      # clean pale skin reads about .90 to .94
-KEY_WATTS = 38.         # brighter than this and skin, hoodies and red doors all bleach toward cream
+KEY_WATTS = 30.         # at 38 skin filmed as cream. The references keep its colour
 # Outdoors the sky sets the hour, so a mood can only colour people. These pairs agree with each other.
 OUTDOOR = {'night': ('night', 'alarm', 'neon', 'containment'), 'dusk': ('golden', 'night', 'neon'), 'dawn': ('golden', 'day', 'sitcom'),
            'golden': ('golden', 'day', 'sitcom'), 'day': ('day', 'sitcom', 'golden'), 'overcast': ('day', 'sitcom', 'containment')}
+
+
+CURVE = (.25, .215), (.72, .75)      # the references hold 15 to 21% contrast over a video, and a steeper curve gave us 25%
 
 
 def grade(scene, sky=.35):
@@ -41,7 +44,7 @@ def grade(scene, sky=.35):
     view = scene.view_settings
     view.use_curve_mapping = True
     curve = view.curve_mapping.curves[3]
-    for x, y in ((.25, .18), (.72, .77)):
+    for x, y in CURVE:
         curve.points.new(x, y)
     view.curve_mapping.update()
 

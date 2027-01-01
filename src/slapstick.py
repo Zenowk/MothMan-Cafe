@@ -434,7 +434,7 @@ class Effects:
                 from stage import spring
                 h = Vector(film.players[name].head(t))
                 shot = film.shot_at(t)
-                grow = {'close': .62, 'medium': .8, 'over': .7}.get(shot['shot'], 1. + .12 * max(0., film.high - 2))
+                grow = {'tight': .58, 'close': .74, 'medium': .9, 'over': .7}.get(shot['shot'], 1. + .12 * max(0., film.high - 2))
                 self._face(root, near(h + up * ((.30 + .30 * (1 - (1 - min(1., u * 1.6)) ** 2)) * grow + .14 + .3 * max(0., film.players[name].base - 1))), grow * spring(u * 4.5) * min(1., (1 - u) / .16), cam, .06 * sin(u * 9))
         for name, steps in self.bars.items():
             root, fills = self._bar(name)

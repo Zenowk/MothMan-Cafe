@@ -202,7 +202,7 @@ def create(slug, title, lane_key='worlds'):
         'id': slug, 'title': re.sub(r'[^A-Za-z0-9]+', '-', title).strip('-'), 'lane': lane_key, 'premise': '', 'want': '', 'runner_up': '',
         'place': {'kind': 'office', 'time': 'night', 'seed': 1}, 'mood': LANES[lane_key]['mood'],
         'cast': {lead: [0, 0, 0]},
-        'lines': [{'who': lead, 'say': '', 'see': '', 'new': '', 'face': 'deadpan', 'do': 'talk', 'shot': 'close'}],
+        'lines': [{'who': lead, 'say': '', 'see': '', 'new': '', 'face': 'deadpan', 'do': 'talk', 'shot': 'medium'}],
     }
     write_json(target, data)
     return target

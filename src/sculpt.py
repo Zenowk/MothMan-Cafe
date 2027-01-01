@@ -19,15 +19,15 @@ SHAPES = ('box', 'ball', 'cone', 'tube', 'plate', 'loft', 'ring', 'cloth', 'skir
 # rough, metal, grain, grain size (per stud), depth of the grain, colour spread, then extras
 SURFACES = {
     'skin': (.48, 0, 'noise', 7, .10, .10, {'Subsurface Weight': .08}), 'plastic': (.34, 0, None, 1, 0, .04, {'Coat Weight': .25}),
-    'cloth': (.86, 0, 'weave', 26, .35, .12, {'Sheen Weight': .25}), 'leather': (.50, 0, 'cells', 24, .14, .12, {'Coat Weight': .12}),
+    'cloth': (.86, 0, 'weave', 10, .35, .16, {'Sheen Weight': .25}), 'leather': (.50, 0, 'cells', 24, .14, .12, {'Coat Weight': .12}),
     'metal': (.30, .85, 'brushed', 6, .10, .22, {}), 'gold': (.24, .9, 'noise', 9, .06, .14, {}), 'rust': (.72, .45, 'noise', 5, .5, .55, {}),
     'scales': (.42, 0, 'scales', 7, .85, .30, {'Coat Weight': .3}), 'fur': (.92, 0, 'fur', 14, .55, .16, {'Sheen Weight': .5}),
-    'hair': (.50, 0, 'fur', 7, .5, .26, {'Coat Weight': .2}), 'bone': (.56, 0, 'noise', 6, .3, .22, {}), 'stone': (.88, 0, 'rock', 3.4, .9, .34, {}),
+    'hair': (.64, 0, 'fur', 7, .5, .34, {'Coat Weight': .04}), 'bone': (.56, 0, 'noise', 6, .3, .22, {}), 'stone': (.88, 0, 'rock', 3.4, .9, .34, {}),
     'wood': (.70, 0, 'wood', 2.6, .5, .40, {}), 'rubber': (.66, 0, None, 1, 0, .05, {}), 'slime': (.10, 0, 'noise', 2, .15, .18, {'Coat Weight': .9, 'Subsurface Weight': .3}),
     'crystal': (.08, 0, 'rock', 1.6, .3, .45, {'Coat Weight': .8}), 'glass': (.05, 0, None, 1, 0, .03, {'Coat Weight': 1.}),
-    'lava': (.80, 0, 'lava', 2.4, .8, .3, {}), 'glow': (.5, 0, None, 1, 0, 0, {}),
+    'lava': (.80, 0, 'lava', 2.4, .8, .3, {}), 'glow': (.5, 0, None, 1, 0, 0, {}), 'plaster': (.88, 0, 'noise', 5, .16, .10, {}), 'tile': (.38, 0, 'tile', .9, .5, .10, {}),
 }
-PATTERNS = ('stripes', 'bands', 'spots', 'checker', 'camo', 'panels', 'stars', 'fade', 'circuit')
+PATTERNS = ('stripes', 'bands', 'spots', 'checker', 'camo', 'panels', 'stars', 'fade', 'circuit', 'stitches')
 HAIR = ('messy', 'ponytail', 'short', 'bob', 'spiky', 'long', 'mohawk', 'swept', 'none')
 FROM_CAST = {'short': 'hair_short', 'bob': 'hair_bob'}
 
@@ -38,15 +38,20 @@ def _deep(rgb):
     return tuple(PAINT * min(1., max(0., c)) ** 1.7 for c in rgb)
 
 
-def surface(kind, rgb, second=None, pattern=None, size=1., glow=0.):
-    """A painted material: worn light edges, darker undersides, real grain, and an optional pattern in a second colour."""
+def surface(kind, rgb, second=None, pattern=None, size=1., glow=0., real=None):
+    """A painted material: worn light edges, darker undersides, real grain, and an optional pattern in a second colour.
+
+    `real` is (roughness, metal) for a set or a cast member whose colours already suit the film light. They keep both, and gain the grain.
+    """
     import bpy
     second = second or tuple(c * .45 for c in rgb)
-    name = f'S {kind} {tuple(round(c, 3) for c in (*rgb, *second))} {pattern} {size:.2f} {glow:.1f}'
+    name = f'S {kind} {tuple(round(c, 3) for c in (*rgb, *second))} {pattern} {size:.2f} {glow:.1f} {real}'
     m = bpy.data.materials.get(name)
     if m:
         return m
     rough, metal, grain, scale, depth, spread, more = SURFACES[kind]
+    rough, metal = real or (rough, metal)
+    film = tuple if real else _deep
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -89,17 +94,34 @@ def surface(kind, rgb, second=None, pattern=None, size=1., glow=0.):
 
     def wave(k, axis, bend=0.):
         return node('TexWave', {'Vector': at(k), 'Scale': 1., 'Distortion': bend}, bands_direction=axis).outputs[1]
+
+    def dashes(k):
+        """A row of thread just inside the top and the bottom of a piece. They run round it, whichever way it faces."""
+        x, y, _ = node('SeparateXYZ', {0: at(k * 3)}).outputs
+        rows = [maths('MULTIPLY', maths('GREATER_THAN', low, a), maths('LESS_THAN', low, b)) for a, b in ((.10, .17), (.80, .87))]
+        return maths('MULTIPLY', maths('LESS_THAN', maths('FRACT', maths('ADD', x, y)), .62), maths('MAXIMUM', *rows))
     step = lambda v, a, b: node('MapRange', {0: v, 1: a, 2: b}, interpolation_type='SMOOTHSTEP').outputs[0]
-    base = tuple(c / PAINT for c in _deep(rgb)) if metal else _deep(rgb)      # metal shows the room, not its paint
+    base = tuple(c / PAINT for c in _deep(rgb)) if metal and not real else film(rgb)      # metal shows the room, not its paint
     light, dark = tuple(min(1., c * (1 + spread) + .02 * spread) for c in base), tuple(c * (1 - spread) for c in base)
+
+    def tiles():
+        """1 on a tile, 0 in the grout, on a wall or a floor. The axis a face looks along draws no line, or the whole face could be grout."""
+        spot, way = (node('SeparateXYZ', {0: v}).outputs for v in (at(scale), node('NewGeometry').outputs['Normal']))
+        lines = [maths('MULTIPLY', step(maths('ABSOLUTE', maths('SUBTRACT', maths('FRACT', maths('ADD', p, .37)), .5)), .47, .485), maths('LESS_THAN', maths('ABSOLUTE', n), .5)) for p, n in zip(spot, way)]
+        return maths('SUBTRACT', 1., maths('MAXIMUM', maths('MAXIMUM', lines[0], lines[1]), lines[2]))
     tone = noise(1.7 if grain != 'rock' else 2.4)
     bump = {None: None, 'noise': lambda: noise(scale), 'brushed': lambda: noise(scale, (.35, .35, 6.)), 'cells': lambda: cells(scale), 'rock': lambda: cells(scale),
             'scales': lambda: maths('SUBTRACT', 1., cells(scale)), 'fur': lambda: noise(scale, (2.2, 2.2, .30), 5.), 'wood': lambda: wave(scale, 'X', 5.),
-            'weave': lambda: maths('MULTIPLY', wave(scale, 'X'), wave(scale, 'Z')), 'lava': lambda: cells(scale, 'DISTANCE_TO_EDGE')}[grain]
+            'weave': lambda: maths('MULTIPLY', wave(scale, 'X'), wave(scale, 'Z')), 'lava': lambda: cells(scale, 'DISTANCE_TO_EDGE'), 'tile': tiles}[grain]
     bump = bump() if bump else None
     colour = mix(step(tone, .32, .68), dark, light)
     if grain in ('scales', 'fur', 'wood', 'rock', 'cells') and bump:
         colour = mix(step(bump, .2, .8) if grain != 'scales' else step(bump, .3, .75), tuple(c * (1 - .9 * spread) for c in base), colour)
+    elif grain == 'weave':
+        colour = mix(step(bump, .05, .5), tuple(c * (1 - 1.6 * spread) for c in base), colour)
+        colour = mix(maths('MULTIPLY', step(noise(1.1, (1., 1., .4)), .54, .74), .30), colour, tuple(c * .55 for c in base))      # soft painted folds
+    elif grain == 'tile':
+        colour = mix(bump, tuple(c * .5 for c in base), colour)
     if pattern:
         k = 1.6 / max(.05, size)
         mask = {
@@ -107,8 +129,8 @@ def surface(kind, rgb, second=None, pattern=None, size=1., glow=0.):
             'spots': lambda: step(cells(k), .34, .30), 'checker': lambda: node('TexChecker', {'Vector': at(k), 'Scale': 1.}).outputs[1],
             'camo': lambda: step(noise(k, detail=1.), .52, .54), 'panels': lambda: step(node('TexBrick', {'Vector': at(k, (1, 1, 1)), 'Scale': 1., 'Mortar Size': .03}).outputs[1], .4, .6),
             'stars': lambda: step(cells(k * 2.2), .10, .06), 'fade': lambda: low,
-            'circuit': lambda: step(cells(k * 1.2, 'DISTANCE_TO_EDGE'), .05, .03)}[pattern]()
-        colour = mix(mask, colour, _deep(second))
+            'circuit': lambda: step(cells(k * 1.2, 'DISTANCE_TO_EDGE'), .05, .03), 'stitches': lambda: dashes(k)}[pattern]()
+        colour = mix(mask, colour, film(second))
     # Hand painted shading: undersides darker, worn edges lighter.
     colour = mix(maths('MULTIPLY', low, .22), colour, tuple(c * .30 for c in base))
     if kind not in ('glow', 'glass', 'slime', 'hair'):
@@ -129,7 +151,7 @@ def surface(kind, rgb, second=None, pattern=None, size=1., glow=0.):
         nt.links.new(mix(mask, (0, 0, 0), _deep(second)), bsdf.inputs['Emission Color'])
         bsdf.inputs['Emission Strength'].default_value = glow
     elif glow or kind == 'glow':
-        bsdf.inputs['Emission Color'].default_value, bsdf.inputs['Emission Strength'].default_value = (*(c / (1 if metal else PAINT) for c in base), 1), glow or 2.2
+        bsdf.inputs['Emission Color'].default_value, bsdf.inputs['Emission Strength'].default_value = (*(c / (1 if metal or real else PAINT) for c in base), 1), glow or 2.2
     return m
 
 
@@ -191,7 +213,7 @@ def _shape(bm, s):
         for i, p in enumerate(line):
             way = Vector(line[min(i + 1, len(line) - 1)][:3]) - Vector(line[max(i - 1, 0)][:3])
             way = way.normalized() if way.length > 1e-6 else Vector((0, 0, 1))
-            side = way.cross(side.cross(way)) if side else way.cross(Vector((0, 1, 0)))      # carried along, so the tube never twists
+            side = way.cross(side.cross(way)) if side else way.cross(Vector(s.get('out', (0, 1, 0))))      # carried along, so the tube never twists
             if side.length < 1e-3:
                 side = way.cross(Vector((1, 0, 0)))
             side.normalize()
@@ -417,8 +439,9 @@ def paint(s, fallback):
     return surface(s.get('material', 'plastic'), tuple(s.get('color') or fallback), s.get('color2'), s.get('pattern'), float(s.get('pattern_size', 1.)), float(s.get('glow', 0.)))
 
 
-def mark(ob, high=None):
-    """Give a mesh from somewhere else the paint marks the materials need."""
+def mark(ob, at=(0, 0, 0), stud=1.):
+    """Give a mesh from somewhere else the paint marks the materials need. `at` and `stud` say where it stands and how long a stud is there,
+    so the grain runs on from one piece of a wall to the next at the right size."""
     me = ob.data
     if 'Spot' in me.attributes or not me.vertices:
         return
@@ -427,46 +450,47 @@ def mark(ob, high=None):
     co = np.empty(n * 3, np.float32)
     me.vertices.foreach_get('co', co)
     z = co[2::3]
-    me.attributes.new('Spot', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', co)
+    me.attributes.new('Spot', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', (co + np.tile(np.asarray(at, np.float32), n)) / stud)
     me.attributes.new('Low', 'FLOAT', 'POINT').data.foreach_set('value', (1 - (z - z.min()) / max(1e-4, float(np.ptp(z)))) ** 1.6)
     me.attributes.new('Edge', 'FLOAT', 'POINT').data.foreach_set('value', np.zeros(n, np.float32))
 
 
 def hair(style, rgb, seed=1):
-    """Locks of hair as shapes on a head, for the styles the cast does not wear."""
+    """Flat locks of hair in layers on a head, for the styles the cast does not wear."""
     import random
     pick, out = random.Random(seed), []
 
-    def lock(path, r, tone=1.):
-        out.append({'on': 'head', 'kind': 'tube', 'path': path, 'r': [r * .75, r, r * .8, .01], 'flat': .55, 'color': [min(1, c * tone) for c in rgb], 'material': 'hair', 'sides': 10})
+    def lock(path, r, tone=1., face=(0, 1, 0), flat=.28):
+        """`face` is the way the broad side looks, so a lock lies on the head like a strip and never stands on its edge."""
+        out.append({'on': 'head', 'kind': 'tube', 'path': path, 'r': [r * .8, r, r * .8, .01], 'flat': flat, 'out': face, 'color': [min(1, c * tone) for c in rgb], 'material': 'hair', 'sides': 10})
     cap = {'on': 'head', 'kind': 'ball', 'size': [1.5, 1.5, 1.3], 'cut': [.5, 1], 'at': [0, .04, .12], 'color': [c * .7 for c in rgb], 'material': 'hair'}
     out.append(cap)
     if style == 'mohawk':
-        for i in range(9):
-            a = radians(-48 + 20 * i)
+        for i in range(13):
+            a = radians(-48 + 13.4 * i)
             y, z = .66 * sin(a), .12 + .62 * cos(a)
-            lock([[0, y, z], [pick.uniform(-.05, .05), y * 1.5, z + .42 * cos(a)], [0, y * 1.9 + .18, z + .78 * max(.2, cos(a))]], .20, pick.choice((.85, 1, 1.15)))
+            lock([[0, y, z], [pick.uniform(-.05, .05), y * 1.5, z + .42 * cos(a)], [0, y * 1.9 + .18, z + .78 * max(.2, cos(a))]], .17, pick.choice((.85, 1, 1.15)), (1, 0, 0), .5)
         cap['size'] = [1.43, 1.43, 1.24]
         return out
-    for i in range(34 if style != 'swept' else 26):
+    n = 56      # many thin ones read as strands. A few fat ones read as plastic
+    for i in range(n if style != 'swept' else 43):
         a = tau * i * .381966
-        k = (i + .5) / 34
-        rise = 1 - k * .98      # 1 on the crown, 0 at the hairline
+        rise = 1 - (i + .5) / n * .98      # 1 on the crown, 0 at the hairline
         r = .72 * (1 - rise ** 2) ** .5
         x, y, z = r * sin(a), r * cos(a), .10 + .62 * rise
-        face = y < -.34
+        face, away = y < -.34, (x, y, .72 * rise)
         if style == 'spiky':
             far = pick.uniform(.45, .85) * (.55 if face else 1)
             up = .5 + .5 * rise
-            lock([[x * .9, y * .9, z], [x * 1.25, y * 1.2, z + far * .55 * up], [x * (1.3 + far * .55), y * (1.25 + far * .5) + .05, z + far * up + (-.25 if face else .05)]], .21, pick.choice((.82, 1, 1, 1.2)))
+            lock([[x * .9, y * .9, z], [x * 1.25, y * 1.2, z + far * .55 * up], [x * (1.3 + far * .55), y * (1.25 + far * .5) + .05, z + far * up + (-.25 if face else .05)]], .17, pick.choice((.82, 1, 1, 1.2)), (0, .2, 1), .42)
         elif style == 'swept':
-            lock([[x, y * .9 - .05, z], [x * 1.12 + .10, y + .22, z + .20], [x * 1.15 + .18, y + .62, z + .14], [x * 1.1 + .1, y + .95, z - .12]], .22, pick.choice((.82, 1, 1, 1.2)))
+            lock([[x, y * .9 - .05, z], [x * 1.12 + .10, y + .22, z + .20], [x * 1.15 + .18, y + .62, z + .14], [x * 1.1 + .1, y + .95, z - .12]], .18, pick.choice((.82, 1, 1, 1.2)), away)
         elif style == 'long':
             if face:
-                lock([[x * .6, -.5, .62], [x * 1.1, -.76, .42], [x * 1.5, -.72, .16]], .15, pick.choice((.9, 1.1)))
+                lock([[x * .6, -.5, .62], [x * 1.1, -.76, .42], [x * 1.5, -.72, .16]], .13, pick.choice((.9, 1.1)), (0, -1, .5))
             else:
                 down = pick.uniform(1.5, 2.1) * (1 if y > -.1 else .7)
-                lock([[x * .5, y * .5, .70], [x * 1.16, y * 1.16, .30], [x * 1.22, y * 1.22, -down * .5], [x * 1.1, y * 1.28, -down]], .24, pick.choice((.82, 1, 1, 1.15)))
+                lock([[x * .5, y * .5, .70], [x * 1.16, y * 1.16, .30], [x * 1.22, y * 1.22, -down * .5], [x * 1.1, y * 1.28, -down]], .20, pick.choice((.82, 1, 1, 1.15)), (x, y, .3))
     return out
 
 

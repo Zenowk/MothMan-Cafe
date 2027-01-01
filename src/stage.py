@@ -8,7 +8,7 @@
 Coordinates are metres, Z up. The camera stays on the -Y side, so screen direction never flips.
 At yaw 0 a person faces the camera. A positive yaw turns them to screen right.
 A line in the story file can direct:
-    shot   close, medium, wide, two, over, low, high, insert      camera  push, pull, hold, shake, snap (1.5 times closer as the face changes. For shocks only)
+    shot   close, medium, wide, two, over, low, high, insert, tight (all face, for the one biggest shock)      camera  push, pull, hold, shake, snap (1.5 times closer as the face changes. For shocks only)
     do     a pose from POSES for the speaker                      face    an expression
     beats  [{"at": .5, "look": "door", "do": "recoil"}, {"at": 1.1, "do": "brace", "face": "terrified"}]   the speaker changes pose, face or gaze mid line
     react  {"Gus": "shock"} or {"Gus": {"face": "shock", "do": "recoil"}}
@@ -74,8 +74,9 @@ LAUGH = .57            # seconds between two beats of a laughing arm
 CUT = .5               # seconds from a blow to the shot of where he landed
 SNAP, CLOSER = .17, 1.5       # seconds a snap takes, and how much larger the face gets
 CAPTION = .67       # where the caption sits, from the top of the frame
-FACES = ('neutral', 'deadpan', 'shock', 'happy', 'angry', 'crying', 'smug', 'terrified', 'touched')      # touched smiles through wet eyes, for the step between sad and glad
-SHOTS = {'close': 1.3, 'medium': 1.8, 'wide': 4.0, 'two': 2.2, 'over': 1.45, 'low': 1.9, 'high': 2.6, 'insert': .7}
+FACES = ('neutral', 'deadpan', 'shock', 'happy', 'angry', 'crying', 'smug', 'terrified', 'touched', 'scream')      # touched smiles through wet eyes, for the step between sad and glad. scream is nearly all mouth
+# A head fills about 46% of the width in close, 34% in medium and 63% in tight. The references stay near 20 to 45%, with a full room behind it.
+SHOTS = {'tight': 1.2, 'close': 1.65, 'medium': 2.2, 'wide': 4.0, 'two': 2.2, 'over': 1.45, 'low': 1.9, 'high': 2.6, 'insert': .7}
 MOVES = ('push', 'pull', 'hold', 'shake', 'snap')
 ROOMS = ('office', 'containment', 'bedroom', 'kitchen', 'diner', 'shop', 'classroom')
 STREETS = ('suburb', 'town', 'city', 'country')
@@ -191,7 +192,7 @@ def validate(story):
         want(line.get('face', 'neutral') in FACES, f'unknown face {line.get("face")!r}')
         want(line.get('shot', 'medium') in SHOTS, f'unknown shot {line.get("shot")!r}')
         want(line.get('camera', 'push') in MOVES, f'unknown camera move {line.get("camera")!r}')
-        want(line.get('camera') != 'snap' or line.get('shot', 'medium') not in ('close', 'insert'), 'a snap needs room to come closer. Start it from medium or wider')
+        want(line.get('camera') != 'snap' or line.get('shot', 'medium') not in ('tight', 'close', 'insert'), 'a snap needs room to come closer. Start it from medium or wider')
         want(line.get('mood', story.get('mood')) in moods, f'unknown mood {line.get("mood")!r}')
         want(not line.get('on') or line['on'] in cast | props | spots, f'cannot frame {line.get("on")!r}')
         for name, r in (line.get('react') or {}).items():
@@ -272,6 +273,8 @@ def weld(objects):
 
 
 class Builder:
+    textured = False      # a room turns this on, so every box it builds gets a grain
+
     def __init__(self, scene):
         self.coll = bpy.data.collections.new('Stage')
         scene.collection.children.link(self.coll)
@@ -282,13 +285,20 @@ class Builder:
         ob.location, ob.parent = at, parent
         return ob
 
-    def box(self, lo, hi, rgb, bevel=.015, rough=.6, metal=0., glow=0., parent=None, name='Box'):
+    def box(self, lo, hi, rgb, bevel=.015, rough=.6, metal=0., glow=0., parent=None, name='Box', grain=None):
         c, h = [(a + b) / 2 for a, b in zip(lo, hi)], [(b - a) / 2 for a, b in zip(lo, hi)]
         me = bpy.data.meshes.new(name)
         v = [(x * h[0], y * h[1], z * h[2]) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
         me.from_pydata(v, [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
-        me.materials.append(material('M %.3f %.3f %.3f %.2f %.1f %.1f' % (*rgb, rough, metal, glow), rgb, rough, metal, glow))
+        grain = grain or self.textured and grain_of(rgb, rough, metal, glow)
+        if grain:
+            import sculpt
+            me.materials.append(sculpt.surface(grain, tuple(rgb), glow=glow, real=(rough, metal)))
+        else:
+            me.materials.append(material('M %.3f %.3f %.3f %.2f %.1f %.1f' % (*rgb, rough, metal, glow), rgb, rough, metal, glow))
         ob = self.add(name, me, c, parent)
+        if grain:
+            sculpt.mark(ob, c, sculpt.STUD)
         if bevel:
             m = ob.modifiers.new('Edge', 'BEVEL')
             m.width, m.segments = min(bevel, min(h) * .8), 2
@@ -328,16 +338,89 @@ PALETTE = {
 }
 
 
-def dress(b, kind, wall, accent, seed, time='night'):
-    """Things people hang and keep along both side walls. Close shots look past the face at these, never at bare paint."""
+# What the wall, the lower wall and the floor of each room are made of. The grains are in sculpt.SURFACES.
+GRAIN = {'office': ('plaster', 'wood', 'fur'), 'containment': ('tile', 'plaster', 'plaster'), 'bedroom': ('plaster', 'wood', 'wood'), 'kitchen': ('plaster', 'tile', 'tile'),
+         'diner': ('plaster', 'tile', 'tile'), 'shop': ('plaster', 'wood', 'tile'), 'classroom': ('plaster', 'wood', 'wood')}
+HOMELY = ('bedroom', 'kitchen', 'diner', 'shop')      # planks, beams and a hanging lamp overhead. The others have ceiling tiles and light strips
+
+
+def grain_of(rgb, rough=.6, metal=0., glow=0.):
+    """What a box in a room is made of, from its paint. Lights, screens and polished tops stay smooth."""
+    r, g, b = rgb
+    if glow or rough < .3:
+        return None
+    return 'metal' if metal > .2 else 'wood' if r < .45 and r > 1.25 * g > 1.3 * b else 'plaster'
+
+
+# Half the width and half the height of each thing on a back wall, in metres, and what each room hangs there.
+HUNG = {'frame': (.19, .24), 'wide frame': (.27, .19), 'shelf': (.34, .17), 'clock': (.19, .19), 'poster': (.21, .29), 'note': (.09, .11), 'plate': (.13, .13), 'hook': (.05, .15), 'gauge': (.15, .12)}
+WALL = {'office': ('shelf', 'poster', 'frame', 'clock') + ('note',) * 5 + ('wide frame', 'frame', 'note', 'note', 'note'),
+        'containment': ('gauge', 'poster', 'gauge', 'clock', 'note', 'gauge', 'hook', 'note', 'gauge', 'hook', 'note', 'note', 'hook', 'gauge'),
+        'bedroom': ('shelf', 'poster', 'wide frame', 'frame', 'clock', 'poster', 'note', 'note', 'frame', 'note', 'hook', 'hook', 'note', 'plate'),
+        'kitchen': ('shelf', 'clock', 'plate', 'plate', 'hook', 'hook', 'hook', 'plate', 'note', 'frame', 'note', 'hook', 'hook', 'plate'),
+        'diner': ('poster', 'wide frame', 'shelf', 'clock', 'plate', 'plate', 'plate', 'frame', 'note', 'frame', 'note', 'note', 'plate', 'hook'),
+        'shop': ('shelf', 'poster', 'poster', 'clock', 'shelf', 'note', 'note', 'note', 'note', 'hook', 'hook', 'hook', 'note', 'note'),
+        'classroom': ('clock', 'poster', 'shelf') + ('note',) * 9 + ('frame', 'hook')}
+
+
+def sign_box(s, kind):
+    """Rows of words, letter size, x, z, half width, half height, front and colour of a wall sign."""
+    rows = str(s.get('text', '')).split('\n')[:4]
+    size = min(.17, .95 / max(4, max(map(len, rows))) * 1.35)
+    w, h = max(map(len, rows)) * size * .37 + .09, len(rows) * size * .56 + .07
+    x, z, c = max(-1.6 + w, float(s.get('x', -.9))), float(s.get('z', 1.9)), tuple(s.get('color', (.95, .93, .86)))
+    # In front of whatever already hangs there.
+    front = 2.9 - (.9 if x + w > 2.5 and z < 2 else .37 if x - w < .45 and z + h > 1.55 else 0) * (kind == 'kitchen')
+    return rows, size, x, z, w, h, front, c
+
+
+def hangings(place):
+    """What hangs on the back wall, as (thing, x, z, half width, half height). Nothing covers the door, the window, a sign, the furniture or another thing.
+
+    The references show about 13 things behind a talker. A bare wall behind a head is what makes a set look empty."""
+    import random
+    kind = place['kind']
+    pick = random.Random(int(place.get('seed', 1)) * 53 + len(kind))
+    # left, right, bottom and top of what is already there
+    full = [(-3.4, -1.62, 0, 3.1), (.45, 2.35, 1., 2.45)]
+    full += {'kitchen': [(-1.55, .45, 1.56, 2.34), (2.5, 3.4, 0, 1.95)], 'classroom': [(-1.55, .4, 1.15, 2.4)], 'office': [(2.5, 3.3, 0, 1.5)],
+             'containment': [(-.77, .35, 2.4, 2.87), (-3.4, 3.4, 1., 1.24), (3., 3.4, 0, 3.1)]}.get(kind, [])
+    if place.get('sign'):
+        half = len(str(place['sign'])[:28]) * .066 + .06
+        full.append((-.21 - half, -.21 + half, 2.5, 2.77))
+    for s in place.get('signs') or []:
+        _, _, x, z, w, h, _, _ = sign_box(s, kind)
+        full.append((x - w, x + w, z - h, z + h))
+    out = []
+    for name in WALL[kind]:
+        for size in [1.] * 60 + [.8] * 80 + [.62] * 120:      # a tight spot takes a smaller one
+            w, h = (size * v for v in HUNG[name])
+            x, z = pick.uniform(-1.6 + w, 3.28 - w), pick.uniform(1.1 + h, 2.86 - h)
+            box = x - w - .03, x + w + .03, z - h - .03, z + h + .03
+            if all(box[1] < a or box[0] > b or box[3] < c or box[2] > d for a, b, c, d in full):
+                full.append(box)
+                out.append((name, x, z, w, h))
+                break
+    return out
+
+
+def dress(b, place, accent):
+    """Things people hang and keep on the side walls and the back wall. Shots look past the face at these, never at bare paint."""
+    kind, seed, time = place['kind'], int(place.get('seed', 1)), place.get('time', 'night')
     import random
     pick = random.Random(seed * 31 + len(kind))
     dark, wood, paper = (.07, .07, .08), (.30, .18, .10), (.62, .60, .53)
     tones = [(.45, .16, .12), (.14, .30, .36), (.50, .36, .12), (.16, .30, .18), (.32, .20, .34)]
 
-    def on(s, y0, y1, z0, z1, rgb, out=.03, start=0., bevel=.006, glow=0.):
+    def on(s, y0, y1, z0, z1, rgb, out=.03, start=0., bevel=.006, glow=0., grain=None):
+        """A box standing `out` from a side wall, s = -1 or 1, or from the back wall, s = 0, where y runs along x."""
         x0, x1 = sorted((s * (3.32 - start), s * (3.32 - start - out)))
-        b.box((x0, y0, z0), (x1, y1, z1), rgb, bevel, .8, glow=glow, name='Dressing')
+        lo, hi = ((x0, y0, z0), (x1, y1, z1)) if s else ((y0, 2.9 - start - out, z0), (y1, 2.9 - start, z1))
+        b.box(lo, hi, rgb, bevel, .8, glow=glow, name='Dressing', grain=grain)
+
+    def disc(s, y, z, r, rgb, out):
+        ob = b.round((s * (3.32 - out / 2), y, z) if s else (y, 2.9 - out / 2, z), r, .012, rgb)
+        ob.rotation_euler = (0, pi / 2, 0) if s else (pi / 2, 0, 0)
 
     def frame(s, y, z, w, h):
         a, c = pick.sample(tones, 2)
@@ -366,22 +449,21 @@ def dress(b, kind, wall, accent, seed, time='night'):
         cloth = pick.choice(tones)
         for side in (-1, 1):
             a, c = sorted((side * (w + .12), side * w * .72))
-            on(s, y + a, y + c, z - h - .02, z + h + .1, cloth, .035, .05, .015)
+            on(s, y + a, y + c, z - h - .02, z + h + .1, cloth, .035, .05, .015, grain='cloth')
         on(s, y - w - .18, y + w + .18, z + h + .09, z + h + .12, wood, .05, .04)
 
-    def shelf(s, y, z, w):
-        on(s, y - w, y + w, z, z + .04, wood, .26)
+    def shelf(s, y, z, w, tall=.27, deep=.26):
+        on(s, y - w, y + w, z, z + .04, wood, deep)
         at = y - w + .05
         while at < y + w - .12:
-            wide, high = pick.uniform(.05, .12), pick.uniform(.12, .27)
-            on(s, at, at + wide, z + .04, z + .04 + high, pick.choice(tones + [paper]), .16, .04, .012)
+            wide, high = pick.uniform(.05, .12), pick.uniform(.45 * tall, tall)
+            on(s, at, at + wide, z + .04, z + .04 + high, pick.choice(tones + [paper]), deep * .62, .04, .012)
             at += wide + pick.choice((.01, .02, .12))
 
-    def clock(s, y, z):
-        for r0, rgb, out in ((.19, dark, .04), (.165, paper, .05)):
-            b.round((s * (3.32 - out / 2), y, z), r0, .012, rgb).rotation_euler.y = pi / 2
-        on(s, y - .008, y + .008, z, z + .12, dark, .01, .06, 0)
-        on(s, y, y + .09, z - .008, z + .008, dark, .01, .06, 0)
+    def clock(s, y, z, r=.19):
+        disc(s, y, z, r, dark, .04), disc(s, y, z, .87 * r, paper, .05)
+        on(s, y - .008, y + .008, z, z + .63 * r, dark, .01, .06, 0)
+        on(s, y, y + .47 * r, z - .008, z + .008, dark, .01, .06, 0)
 
     def board(s, y, z, w, h):
         on(s, y - w, y + w, z - h, z + h, (.34, .23, .13), .03)
@@ -409,6 +491,34 @@ def dress(b, kind, wall, accent, seed, time='night'):
         elif kind != 'shop':
             shelf(s, .35, 1.72, .62), window(s, 1.5, 1.95, .36, .4), frame(s, -.95, 1.95, .34, .26), clock(s, .35, 2.45), frame(s, -2., 1.8, .24, .32)
 
+    for name, x, z, w, h in hangings(place):
+        tone, other = pick.sample(tones, 2)
+
+        def bar(u0, u1, v0, v1, rgb, out=.008, start=.01, **k):
+            """A strip on this thing, in shares of its own half width and height."""
+            on(0, x + u0 * w, x + u1 * w, z + v0 * h, z + v1 * h, rgb, out, start, 0, **k)
+        if name in ('frame', 'wide frame'):
+            frame(0, x, z, w, h)
+        elif name == 'shelf':
+            shelf(0, x, z - h, w, 2 * h - .05, .15)
+        elif name == 'clock':
+            clock(0, x, z, w)
+        elif name == 'poster':      # a big shape over two bars of print
+            bar(-1, 1, -1, 1, tone, start=0.), bar(-.6, .6, -.25, .75, paper), bar(-.3, .3, 0, .5, other, .012), bar(-.8, .8, -.56, -.42, paper), bar(-.5, .5, -.8, -.68, paper)
+        elif name == 'note':
+            bar(-1, 1, -1, 1, pick.choice((paper, (.60, .50, .18), (.30, .44, .48), (.58, .34, .30))), start=0.)
+            for v in (.5, .1, -.3):
+                bar(-.7, pick.uniform(.1, .7), v - .07, v + .07, dark)
+            bar(-.14, .14, .78, 1., (.6, .08, .06), .014)
+        elif name == 'plate':
+            disc(0, x, z, w, paper, .03), disc(0, x, z, .72 * w, tone, .046), disc(0, x, z, .5 * w, paper, .06)
+        elif name == 'hook':      # a tool or a pan on a nail
+            bar(-.3, .3, -.2, .9, dark, .02, 0.), bar(-1, 1, -1, -.2, tone if kind != 'containment' else (.35, .37, .4), .03, 0.)
+        else:      # a gauge with two lamps
+            bar(-1, 1, -1, 1, (.24, .27, .29), .07, 0.), bar(-.75, .75, -.1, .7, (.08, .34, .3), .006, .07, glow=.6)
+            for u, rgb in ((-.5, (.1, .5, .2)), (.1, (.6, .4, .1))):
+                bar(u, u + .35, -.7, -.35, rgb, .012, .07, glow=.6)
+
 
 def room(b, place, mood_room):
     """A furnished interior with a window on a generated world, so the place goes on outside."""
@@ -418,28 +528,42 @@ def room(b, place, mood_room):
     wall, low, floor, accent = PALETTE[kind]
     wall = tuple(.62 * c for c in wall)
     back, side, tall = 2.9, 3.4, 3.1
-    b.box((-side - .2, -13, -.12), (side + .2, back + .2, 0), floor, 0, .5, name='Floor')
-    for i in range(-3, 4):
+    b.textured, (on_wall, on_low, on_floor) = True, GRAIN[kind]
+    b.box((-side - .2, -13, -.12), (side + .2, back + .2, 0), floor, 0, .5, name='Floor', grain=on_floor)
+    for i in range(-3, 4) if on_floor != 'tile' else ():      # tiles bring their own lines
         b.box((i * 1. - .006, -13, 0), (i * 1. + .006, back, .002), tuple(c * .55 for c in floor), 0)
     hole = (.55, 2.25, 1.15, 2.35)       # window: x0, x1, z0, z1
     for lo, hi in (((-side, back, 0), (-2.35 - .66, back + .15, tall)), ((-2.35 + .66, back, 0), (hole[0], back + .15, tall)), ((-2.35 - .66, back, 2.15), (-2.35 + .66, back + .15, tall)), ((hole[1], back, 0), (side, back + .15, tall)),
                    ((hole[0], back, 0), (hole[1], back + .15, hole[2])), ((hole[0], back, hole[3]), (hole[1], back + .15, tall))):
-        b.box(lo, hi, wall, 0, .85, name='Wall')
+        b.box(lo, hi, wall, 0, .85, name='Wall', grain=on_wall)
     for s in (-1, 1):
-        b.box((s * side - .075, -13, 0), (s * side + .075, back, tall), wall, 0, .85, name='Wall')
-        b.box((s * (side - .1) - .02, -13, 0), (s * (side - .1) + .02, back, .95), low, 0, .7)
+        b.box((s * side - .075, -13, 0), (s * side + .075, back, tall), wall, 0, .85, name='Wall', grain=on_wall)
+        b.box((s * (side - .1) - .02, -13, 0), (s * (side - .1) + .02, back, .95), low, 0, .7, grain=on_low)
     for x0, x1 in ((-side, -2.35 - .7), (-2.35 + .7, side)):
-        b.box((x0, back - .04, 0), (x1, back - .001, .95), low, 0, .7)
+        b.box((x0, back - .04, 0), (x1, back - .001, .95), low, 0, .7, grain=on_low)
         b.box((x0, back - .06, .95), (x1, back, 1.02), tuple(min(1, c * 1.5) for c in low), .01)
     trim = (.72, .72, .70)
     for x0, x1, z0, z1 in ((hole[0] - .08, hole[1] + .08, hole[2] - .1, hole[2]), (hole[0] - .08, hole[1] + .08, hole[3], hole[3] + .08),
                            (hole[0] - .08, hole[0], hole[2], hole[3]), (hole[1], hole[1] + .08, hole[2], hole[3]),
                            ((hole[0] + hole[1]) / 2 - .025, (hole[0] + hole[1]) / 2 + .025, hole[2], hole[3])):
         b.box((x0, back - .09, z0), (x1, back + .05, z1), trim, .008)
-    # Ceiling strips sit in view on low shots and give every room a visible light source.
-    for x in (-1.3, 1.3):
-        b.box((x - .16, -.6, tall - .04), (x + .16, 1.4, tall), (1., .96, .88), .01, glow=2.5 * mood_room + .6)
-    b.box((-side, -13, tall), (side, back, tall + .1), (.55, .56, .56), 0, .9, name='Ceiling')
+    # Low and wide shots see the ceiling, so it is built too, and every room shows where its light comes from.
+    lit = 2.5 * mood_room + .6
+    if kind in HOMELY:
+        plank = (.42, .29, .18)
+        b.box((-side, -13, tall), (side, back, tall + .1), plank, 0, .8, name='Ceiling', grain='wood')
+        for i in range(-8, 9):
+            b.box((i * .4 - .008, -13, tall - .006), (i * .4 + .008, back, tall), tuple(.3 * c for c in plank), 0)
+        for y in (-5.2, -3.4, -1.6, .2, 2.):
+            b.box((-side, y - .09, tall - .17), (side, y + .09, tall), tuple(.62 * c for c in plank), .015, .8, name='Beam', grain='wood')
+        x, y = .5, 1.3      # behind the marks, above the tallest head a room allows
+        b.round((x, y, 2.7), .012, tall - 2.7, (.05, .05, .05))
+        b.round((x, y, 2.5), .24, .2, tuple(.6 * c for c in accent), .07)
+        b.round((x, y, 2.43), .085, .09, (1., .82, .52), .06, glow=2.5 * lit)
+    else:
+        for x in (-1.3, 1.3):
+            b.box((x - .16, -.6, tall - .04), (x + .16, 1.4, tall), (1., .96, .88), .01, glow=lit)
+        b.box((-side, -13, tall), (side, back, tall + .1), (.55, .56, .56), 0, .9, name='Ceiling', grain='tile')
     door, half = -2.35, .66
     hinge = Vector((door - half, back - .05, 0))
     for lo, hi in (((door - half - .06, back - .09, 0), (door - half, back + .15, 2.2)), ((door + half, back - .09, 0), (door + half + .06, back + .15, 2.2)),
@@ -500,7 +624,7 @@ def room(b, place, mood_room):
         leaf((door - half + .02, back - .18, .02), (door + half - .02, back - .11, 2.14), tuple(c * .8 for c in accent), .012)
         b.round(tuple(Vector((door + half - .14, back - .22, 1.05)) - hinge), .035, .05, (.8, .7, .4), parent=swing)
     dark, wood = (.06, .065, .075), (.34, .21, .12)
-    dress(b, kind, wall, accent, int(place.get('seed', 1)), place.get('time', 'night'))
+    dress(b, place, accent)
     if kind in ('office', 'containment', 'classroom'):
         b.box((-1.35, 1.75, .70), (.35, 2.45, .76), wood if kind != 'containment' else (.32, .35, .37), .012)
         for x in (-1.28, .22):
@@ -569,15 +693,11 @@ def room(b, place, mood_room):
         b.text(str(place['sign'])[:28], (-.21, back - .075, 2.63), .2, (1., .92, .7), glow=1.2)
     for s in place.get('signs') or []:
         # Words on the wall: a rule, a joke, a warning. They also tell the story with the sound off.
-        rows = str(s.get('text', '')).split('\n')[:4]
-        size = min(.17, .95 / max(4, max(map(len, rows))) * 1.35)
-        w, h = max(map(len, rows)) * size * .37 + .09, len(rows) * size * .56 + .07
-        x, z, c = max(-1.6 + w, float(s.get('x', -.9))), float(s.get('z', 1.9)), tuple(s.get('color', (.95, .93, .86)))
-        # In front of whatever already hangs there.
-        front = back - (.9 if x + w > 2.5 and z < 2 else .37 if x - w < .45 and z + h > 1.55 else 0) * (kind == 'kitchen')
+        rows, size, x, z, w, h, front, c = sign_box(s, kind)
         b.box((x - w, front - .1, z - h), (x + w, front - .07, z + h), c, .008)
         ink = (.02, .02, .025) if sum(c) > 1.2 else (1., 1., .96)
         b.text('\n'.join(rows), (x, front - .106, z), size, ink)
+    b.textured = False
 
 
 def prop(b, spec):
@@ -890,7 +1010,7 @@ class Player:
             return self.part(t, lambda e: e.get(key, 0.), i)
         # A held pose sags a little, a stressed word lifts it again, and fear shakes it. Nobody freezes.
         hit, way = self.hit(t)
-        shake = {'terrified': 1., 'crying': .6, 'touched': .35}.get(face, 0.) * (sin(t * 41 + self.offset) + .6 * sin(t * 29))
+        shake = {'terrified': 1., 'scream': .8, 'crying': .6, 'touched': .35}.get(face, 0.) * (sin(t * 41 + self.offset) + .6 * sin(t * 29))
         left, right = (tuple(self.part(t, lambda e: e.get(key, (0, 0, 0))[n], i, .13) for n in range(3)) for key in ('left', 'right'))
         left = left[0] + hit * (13 if way > 0 else 6) * (abs(left[0]) + abs(left[1]) > 3) + 1.5 * shake, left[1] + 5 * hit * (abs(left[1]) > 12), left[2] + 6 * hit
         right = right[0] + hit * (13 if way < 0 else 8) - 1.5 * shake, right[1] + 5 * hit * (abs(right[1]) > 12), right[2] + 9 * hit
@@ -1093,6 +1213,12 @@ class Film:
             ob = bpy.data.objects.new('Room', glow)
             self.scene.collection.objects.link(ob)
             ob.location = 0, .4, 2.95
+            # That one shines down, which left the ceiling a black slab. This one shines up from above every head.
+            up = self.uplight = bpy.data.lights.new('Ceiling light', 'AREA')
+            up.shape, up.size, up.size_y, up.use_shadow = 'RECTANGLE', 6., 8., False
+            ob = bpy.data.objects.new('Ceiling light', up)
+            self.scene.collection.objects.link(ob)
+            ob.location, ob.rotation_euler.x = (0, -1.2, 2.55), pi
             self._room_light()
         else:
             self.world = World(self.scene, seed=seed, place=place['kind'], time=time, light=True, surface=(0, 0, 0, 0), keep=tuple(place.get('keep', (-3, -4, 3, 6))))
@@ -1230,6 +1356,7 @@ class Film:
         """The ceiling lights follow the mood, so an alarm turns the whole room red."""
         if self.inside:
             self.lamp.energy, self.lamp.color = 240 * self.rig.look['room'], self.rig.look.get('wash', (1., .95, .88))
+            self.uplight.energy, self.uplight.color = 90 * self.rig.look['room'], self.lamp.color
 
     def _extras(self, extras):
         from productions import recurring_cast as cast
@@ -1525,7 +1652,7 @@ class Film:
             high *= p.close
             body = radians(p.place(mid)[2])
             x, y = x + sin(body) * p.fore * p.size(mid), y - cos(body) * p.fore * p.size(mid)
-            focus = [x, y, p.head_high * p.tall(mid) - 1.5 * shot['sink'] * (kind in ('close', 'medium', 'over', 'low', 'high'))]
+            focus = [x, y, p.head_high * p.tall(mid) - 1.5 * shot['sink'] * (kind in ('tight', 'close', 'medium', 'over', 'low', 'high'))]
         else:
             if on in self.props:
                 x, y, z = self.props[on].matrix_world.translation
@@ -1594,7 +1721,7 @@ class Film:
         far = high * LENS / SENSOR
         k = smooth((t - shot['start']) / max(.5, shot['end'] - shot['start']))
         far *= {'push': 1 - .07 * k, 'pull': .93 + .09 * k}.get(shot['camera'], 1.)
-        if kind in ('close', 'medium', 'low', 'high', 'insert'):
+        if kind in ('tight', 'close', 'medium', 'low', 'high', 'insert'):
             turn = self._clear(shot, others, focus, far, high, turn, mid)
         a, e = radians(turn), radians(rise)
         at = [focus[0] + far * sin(a) * cos(e), focus[1] - far * cos(a) * cos(e), focus[2] + far * sin(e)]
@@ -1611,7 +1738,7 @@ class Film:
             at[0] = max(-3.05, min(3.05, at[0]))
             at[2] = min(at[2], 2.9)
         at[2] = max(.18, at[2])
-        drop = {'down': .15, 'fall': .1, 'close': .13, 'medium': .2, 'over': .12, 'low': .22, 'high': .22}.get(kind, 0.) * high
+        drop = {'down': .15, 'fall': .1, 'tight': .13, 'close': .15, 'medium': .2, 'over': .12, 'low': .22, 'high': .22}.get(kind, 0.) * high
         aim = [focus[0], focus[1], focus[2] - drop]
         s = .006 * high
         aim[0] += s * sin(t * .9) + s * .5 * sin(t * 2.3 + 1)

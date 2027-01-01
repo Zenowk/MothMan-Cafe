@@ -35,6 +35,7 @@ LOOKS = {
     'neutral': (4, .0, 1., 1., .15, .0), 'deadpan': (0, -.25, .5, 1., .0, .0), 'shock': (-14, .55, 1.3, .55, -.2, .75), 'happy': (-8, .25, .9, 1.15, 1., .35),
     'angry': (26, -.25, .8, .9, -.8, .22), 'crying': (-24, .2, .75, 1.1, -1., .2), 'smug': (12, -.05, .58, 1., .75, .0),
     'terrified': (-22, .5, 1.35, .42, -.6, .55), 'touched': (-16, .2, 1., 1.25, .6, .0),
+    'scream': (-20, .35, .12, 1., -.4, 1.),      # eyes squeezed shut, and the mouth does the rest
 }
 
 
@@ -696,7 +697,7 @@ def make(name, spec, scene):
             right[0] += value('beat') * level + 42 * slap
             right[2] += 20 * slap
             right[1] += value('wag') * sin(t * 13)
-            shake = {'terrified': 1., 'crying': .5}.get(face, 0.) * sin(t * 41 + self.offset)
+            shake = {'terrified': 1., 'scream': .8, 'crying': .5}.get(face, 0.) * sin(t * 41 + self.offset)
             u = smooth((t - seen) / .26)
             before, after = (self._aim(e[3], heads, x, y, yaw) for e in (self.events[max(0, i - 1)], self.events[i]))
             turn, nod = (p + (q - p) * u for p, q in zip(before, after))
