@@ -230,6 +230,10 @@ def _notes(stage, settings):
     return out + ['', story.GRANTED] if out else []
 
 
+def _fps(settings):
+    return settings.get('render_fps') if str(settings.get('render_fps')).isdigit() else 24
+
+
 def brief(run):
     """The words an agent reads for this stage, and nothing about the other six."""
     stage, label, minutes, tries, who = _info(run)
@@ -241,7 +245,7 @@ def brief(run):
         clear=story.CLEAR, action=story.ACTION if 'action' in (lane['genre'], lane['blend']) else '',
         examples='Real examples with timestamps are in studio/Roblox Studio/research/Comedy-horror-playbook.md, if you want them. ' if 'horror' in (lane['genre'], lane['blend']) else '',
         recent=_recent(run), cast=_cast(), slug=run['slug'], file=story.path(run['slug']).relative_to(ROOT).as_posix(), review=where,
-        fps=settings.get('render_fps') if str(settings.get('render_fps')).isdigit() else 24,
+        fps=_fps(settings),
         engine_note='' if settings.get('voice_source', 'auto') in ('auto', 'elevenlabs') else ' (add --draft for the free local voices)')
     log = run['log'].get(stage, {})
     lines = [f"# {(read_json(story.path(run['slug']), {}) or {}).get('title', run['title'])}: {label} ({NAMES.index(stage) + 1} of {len(STAGES)})", f'Time budget: {minutes} minutes. Role: {who}.', '', text]
@@ -405,29 +409,54 @@ def _test_film(slug, data):
 
 def _test_scene(slug, data):
     import scene_gate
+    import stage
     from stories import get_episode
     local = (load(slug).get('settings') or {}).get('voice_source') not in (None, 'auto', 'elevenlabs')
     if (_clock(slug, data) or {}).get('draft') and not local:
         raise NotYet(f'These are draft voices. Record the real ones first: studio.cmd src/stage.py voice {slug}')
     result = scene_gate.evaluate(get_episode(slug))
+    take = result['take']
+    if take and result['state'] != 'blocked' and take.get('source') != stage.source_hash(slug):
+        raise NotYet(f'The story, a character or the kit changed after this scene was filmed. {_voices_first(slug, data)}Film only what changed: '
+                     f"studio.cmd src/scene_gate.py render {slug} --at {take['start']:g} --seconds {take['end'] - take['start']:g}. An identical scene keeps its pass.")
     if result['state'] in ('missing', 'stale', 'waiting'):
         raise NotYet(result['reason'])
     return [] if result['ok'] else [result['reason']]
 
 
+def _voices_first(slug, data):
+    """New words, or a character whose new size changes its voice, are recorded before they are filmed."""
+    return '' if _clock(slug, data) else f'Record the changed voices first: studio.cmd src/stage.py voice {slug}, then studio.cmd src/audio.py {slug} --recordings-only. '
+
+
+def _current(slug, data):
+    """The cut, once every cut in review shows the story, characters and kit as they are now. An old one costs no try."""
+    import publish
+    import stage
+    from stories import review_dir
+    home, now, old = ROOT / review_dir(slug), stage.source_hash(slug), {}
+    made = (read_json(home / 'manifest.json', {}) or {}).get('files') or {}
+    for name, extra in (('TikTok.mp4', ''), ('Scored.mp4', ' --scored'), ('YouTube.mp4', ' --aspect 16:9')):
+        command, info = f'studio.cmd src/render.py {slug}{extra} --resume --fps {_fps(_asked(slug))}', made.get(name) or {}
+        if not (home / name).is_file():
+            if name == 'TikTok.mp4':
+                raise NotYet(f'No cut yet. Run: {command}')
+        elif info.get('source') != now or info.get('sha256') != publish._sha256(home / name):
+            old[name] = command
+    if old:
+        raise NotYet(f"{', '.join(old)} may not show the latest story, characters and kit. {_voices_first(slug, data)}Film only what changed: {' and '.join(old.values())}")
+    return home / 'TikTok.mp4'
+
+
 def _test_render(slug, data):
     import daily_loop
-    from stories import review_dir
-    cut = ROOT / review_dir(slug) / 'TikTok.mp4'
-    if not cut.is_file():
-        raise NotYet(f'No cut yet. Run: studio.cmd src/render.py {slug} --resume')
+    cut = _current(slug, data)
     return daily_loop.run_quality_gate(episode_id=slug, video_path=cut, require_video=True)['blockers']
 
 
 def _test_package(slug, data):
     import daily_loop
-    from stories import review_dir
-    bad = [b for b in daily_loop.run_quality_gate(episode_id=slug, video_path=ROOT / review_dir(slug) / 'TikTok.mp4', require_release=True)['blockers']
+    bad = [b for b in daily_loop.run_quality_gate(episode_id=slug, video_path=_current(slug, data), require_release=True)['blockers']
            if b.startswith('release')]
     if bad and all('Missing ' in b for b in bad):
         raise NotYet('; '.join(bad))

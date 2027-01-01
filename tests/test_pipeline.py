@@ -354,6 +354,146 @@ class LineTests(Bench):
         self.assertEqual([b.split(' has no design')[0] for b in bad], ['Bo', 'Cy'])
         self.assertNotIn('None', ' '.join(bad))
 
+    def filmed(self, **ep):
+        """A recorded story with a designed character. Filming is faked, and everything that records or judges the cut is real."""
+        import publish
+        import render
+        data = {**good_story(), **self.designed(ogre={'size': 3, 'voice': 'NPC_Male', 'pitch': -3}), 'lines': good_story()['lines']}
+        self.write(data)
+        story.path('lift-test').with_suffix('.clock.json').write_text(json.dumps({'script': story.voice_hash(data)}), encoding='utf-8')
+        review = self.root / 'review'
+        review.mkdir()
+        fields = dict(id='lift-test', slug='lift-test', title='Lift', part=None, duration=1, scene_module='kit/lift-test.json', style='roblox', renderer='eevee',
+                      music_in_tiktok=False, impact_cues=(), frame_style='full', validate_script=lambda: None)
+        ep = SimpleNamespace(**{**fields, **ep})
+        self.picture = b'first picture'
+
+        def encode(slug, frames, size, total, *, scored, aspect, **_):
+            for name in ('YouTube.mp4',) if aspect == '16:9' else ('TikTok.mp4', 'Scored.mp4') if scored else ('TikTok.mp4',):
+                (review / name).write_bytes(self.picture)
+        self.gate = mock.Mock(return_value={'blockers': []})
+        for target, name, value in ((stories, 'review_dir', lambda _: review), (publish, 'review_dir', lambda _: review), (render, 'review_dir', lambda _: review),
+                                    (publish, 'get_episode', lambda _: ep), (render, 'get_episode', lambda _: ep), (stories, 'get_episode', lambda _: ep),
+                                    (publish, '_source_files', lambda _: {}), (publish, '_workspace_revision', lambda _: ''), (publish, 'sync_vault', mock.Mock()),
+                                    (publish, '_update_note_frontmatter', mock.Mock()), (render, 'load_captions', lambda _: []), (render, 'encode_frame_sequence', encode),
+                                    (scene_gate, 'require', mock.Mock()), (daily_loop, 'run_quality_gate', self.gate)):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch('eevee_render.film_frames', return_value=0)
+        self.camera = p.start()
+        self.addCleanup(p.stop)
+        return data, lambda **k: render.run('lift-test', False, **{'resume': True, 'fps': 24, 'frames_dir': self.root / 'frames', **k})
+
+    def redesign(self, **change):
+        file = story.KIT / 'designs' / 'ogre.json'
+        file.write_text(json.dumps({**json.loads(file.read_text(encoding='utf-8')), **change}), encoding='utf-8')
+
+    def at(self, stage_name):
+        pipeline.start('lift-test', 'Lift', 'containment')
+        run = pipeline.load('lift-test')
+        run['stage'] = stage_name
+        pipeline._save(run)
+
+    def test_a_changed_character_or_story_needs_a_new_cut(self):
+        data, film = self.filmed()
+        film()
+        self.at('render')
+        self.assertEqual(pipeline.finish('lift-test')['stage'], 'package')
+        self.assertEqual(pipeline._test_package('lift-test', data), [])      # nothing changed
+        self.redesign(skin=[.2, .7, .3])
+        self.gate.reset_mock()
+        run = pipeline.finish('lift-test')
+        said = run['log']['package']['problems'][0]
+        self.assertEqual((run['stage'], run['state'], run['log']['package']['tries']), ('package', 'ready', 0))
+        self.assertIn('studio.cmd src/render.py lift-test --resume --fps 24', said)
+        self.assertNotIn('Record the changed voices', said)
+        self.gate.assert_not_called()
+        with self.assertRaisesRegex(pipeline.NotYet, 'Film only what changed'):
+            pipeline._test_render('lift-test', data)
+        film()
+        self.assertEqual(pipeline._test_render('lift-test', data), [])
+        data['lines'][0]['say'] += ' again'
+        self.write(data)
+        with self.assertRaisesRegex(pipeline.NotYet, 'Record the changed voices first.*Film only what changed'):
+            pipeline._test_package('lift-test', data)
+        data['lines'][0]['say'] = data['lines'][0]['say'][:-6]
+        self.write(data)
+        self.assertEqual(pipeline.finish('lift-test')['state'], 'finished')      # the edit was undone, so the cut is right again
+
+    def test_only_a_whole_render_makes_a_cut_current(self):
+        data, film = self.filmed()
+        film()
+        self.redesign(size=4)
+        self.picture = b'part old, part new'
+        for partly in ({'frame_range': [(0, 5)]}, {'encode_only': True}):
+            film(**partly)
+            with self.assertRaises(pipeline.NotYet):
+                pipeline._test_package('lift-test', data)
+        self.camera.side_effect = lambda *a, **k: self.redesign(size=5) or 1      # edited while it films
+        film()
+        with self.assertRaises(pipeline.NotYet):
+            pipeline._test_package('lift-test', data)
+        self.camera.side_effect = None
+        film()
+        film(encode_only=True)      # the same bytes stay current
+        self.assertEqual(pipeline._test_package('lift-test', data), [])
+        (self.root / 'review' / 'TikTok.mp4').write_bytes(b'swapped by hand')
+        with self.assertRaises(pipeline.NotYet):
+            pipeline._test_package('lift-test', data)
+
+    def test_the_wide_cut_is_checked_on_its_own(self):
+        data, film = self.filmed()
+        film(), film(aspect='16:9')
+        self.assertEqual(pipeline._test_package('lift-test', data), [])
+        self.redesign(size=4)
+        film(aspect='16:9')
+        with self.assertRaisesRegex(pipeline.NotYet, '^TikTok.mp4 may not'):
+            pipeline._test_package('lift-test', data)
+        self.redesign(size=5)
+        film()
+        with self.assertRaisesRegex(pipeline.NotYet, '^YouTube.mp4 may not.*--aspect 16:9 --resume'):
+            pipeline._test_package('lift-test', data)
+
+    def test_a_changed_character_needs_the_scene_again_and_an_identical_scene_keeps_its_pass(self):
+        from PIL import Image
+        import motion_qa
+        data, _ = self.filmed(duration=62)
+
+        def shoot(module, size, frames, bank, fps, **_):
+            bank.mkdir(parents=True, exist_ok=True)
+            for i in frames:
+                Image.new('RGB', (54, 96)).save(bank / f'frame_{i:06d}.png')
+
+        def encode(command, **_):
+            Path(command[-1]).write_bytes(self.picture)
+        self.camera.side_effect = shoot
+        for target, name, value in ((scene_gate, 'ROOT', self.root), (scene_gate, 'GATE_DIR', self.root / 'gate'), (scene_gate, 'get_episode', stories.get_episode),
+                                    (scene_gate, 'window', lambda ep, at, seconds: (at, at + seconds)), (scene_gate, 'voice_hash', lambda *a: 'voice'),
+                                    (scene_gate, '_stem', lambda ep: self.root / 'clean.wav'), (scene_gate, '_checkpoint', mock.Mock()), (scene_gate.subprocess, 'run', encode),
+                                    (motion_qa, 'analyze_frames', lambda _: {'ok': True}), (stories, 'get_episode', stories.get_episode)):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch('editor.load_captions', return_value=[])
+        p.start()
+        self.addCleanup(p.stop)
+        self.at('scene')
+        good = dict.fromkeys(scene_gate.CRITERIA, 4)
+        scene_gate.render('lift-test', 12., 8., width=54)
+        scene_gate.record_verdict('lift-test', 'critic', good, heard=True, note='The fall at three seconds lands hard')
+        self.assertEqual(pipeline._test_scene('lift-test', data), [])
+        self.redesign(size=4)
+        with self.assertRaisesRegex(pipeline.NotYet, 'render lift-test --at 12 --seconds 8'):
+            pipeline._test_scene('lift-test', data)
+        scene_gate.render('lift-test', 12., 8., width=54)
+        self.assertEqual(pipeline._test_scene('lift-test', data), [])      # the same picture came back
+        self.redesign(size=5)
+        self.picture = b'another picture'
+        scene_gate.render('lift-test', 12., 8., width=54)
+        with self.assertRaisesRegex(pipeline.NotYet, 'waiting for a verdict'):
+            pipeline._test_scene('lift-test', data)
+
     def test_lanes_take_turns_and_obey_a_lock(self):
         self.assertEqual(pipeline.pick_lane({'lane': 'icon'}), 'icon')
         first = pipeline.pick_lane({'genre_primary': 'comedy'})

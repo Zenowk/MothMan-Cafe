@@ -142,12 +142,14 @@ def _update_note_frontmatter(slug: str, updates: dict[str, str]) -> None:
     path.write_text('---\n' + '\n'.join(fm_lines) + '\n---\n' + body, encoding='utf-8')
 
 
-def record_render(story: str, *, preview=False) -> Path:
-    """Hash present review artifacts for a story, write manifest.json, and sync vault."""
+def record_render(story: str, *, preview=False, filmed: dict | None = None) -> Path:
+    """Hash present review artifacts for a story, write manifest.json, and sync vault.
+
+    `filmed` maps a cut to the story version it shows. A cut whose bytes did not change keeps the version it had."""
     ep = get_episode(story)
     rev = review_dir(story)
     rev.mkdir(parents=True, exist_ok=True)
-    files = {}
+    files, before = {}, _read_manifest(rev) or {}
     for name in TRACKED_ARTIFACTS:
         target = rev / name
         if target.exists():
@@ -155,6 +157,10 @@ def record_render(story: str, *, preview=False) -> Path:
                 'size': target.stat().st_size,
                 'sha256': _sha256(target),
             }
+            old = (before.get('files') or {}).get(name) or {}
+            source = (filmed or {}).get(name) or (old.get('source') if old.get('sha256') == files[name]['sha256'] else '')
+            if source:
+                files[name]['source'] = source
     manifest = {
         'id': ep.id,
         'slug': ep.slug,
@@ -168,7 +174,7 @@ def record_render(story: str, *, preview=False) -> Path:
         'files': files,
     }
     # A storyboard refresh is not a new cut. Do not bless older MP4s against a newer draft.
-    previous = _read_manifest(rev) if preview else None
+    previous = before if preview else None
     if previous and any(name.endswith('.mp4') for name in files):
         manifest['source_mtimes'] = previous.get('source_mtimes', {})
         manifest['workspace_revision'] = previous.get('workspace_revision', '')

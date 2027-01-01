@@ -9,6 +9,7 @@
 `render.py` calls require() before a full render, so skipping this file is not an option for an agent.
 One critic can pass a take. Failing it takes two, because single scores wobble by a point.
 A pass belongs to one clip. Changing the clip or the voice inside its window makes the pass stale.
+Filming an identical clip again keeps the pass.
 """
 import argparse
 from datetime import datetime, timezone
@@ -169,6 +170,10 @@ def render(story, at, seconds=DEFAULT, *, width=1080, fps=24) -> dict:
     number = data.get('made', len(data['takes'])) + 1
     clip, sheet = home / f'take-{number}.mp4', home / f'take-{number}.jpg'
     size = (width, round(width * 16 / 9 / 2) * 2)
+    source = ''
+    if str(ep.scene_module).endswith('.json'):
+        import stage
+        source = stage.source_hash(story)      # before filming, so an edit made meanwhile still counts as an edit
     first, last = round(start * fps), round(end * fps)
     capture = {'eevee': render_session, 'three': ThreeSession}[ep.renderer]
     with TemporaryDirectory(dir=home) as temp:
@@ -197,11 +202,14 @@ def render(story, at, seconds=DEFAULT, *, width=1080, fps=24) -> dict:
             '-ss', str(start), '-t', str(end - start), '-i', str(_stem(ep)), '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p',
             '-c:a', 'aac', '-b:a', '192k', '-t', str(end - start), '-movflags', '+faststart', str(clip)], check=True)
     take = {
-        'number': number, 'start': start, 'end': end, 'made_at': _now(), 'clip': clip.relative_to(ROOT).as_posix(),
+        'number': number, 'source': source, 'start': start, 'end': end, 'made_at': _now(), 'clip': clip.relative_to(ROOT).as_posix(),
         'sheet': sheet.relative_to(ROOT).as_posix(), 'clip_hash': _file_hash(clip), 'voice_hash': voice_hash(ep, start, end),
         'motion': {'ok': bool(motion.get('ok')), 'findings': [
             f"{f.get('kind')}: {f.get('detail', '')}" for f in motion.get('findings', []) if f.get('severity') == 'error'][:6]},
     }
+    last = data['takes'][-1] if data['takes'] else {}
+    if (last.get('verdict') or {}).get('ok') and all(last.get(k) == take[k] for k in ('start', 'end', 'clip_hash', 'voice_hash')):
+        take.update({k: last[k] for k in ('verdict', 'votes') if k in last})      # the same picture and sound keep their pass
     # An unjudged or stale take is replaced. A failed one counts, and so does one dropped after a critic failed it.
     if voted:
         data['takes'][-1]['verdict'] = _decide(voted)
@@ -210,7 +218,8 @@ def render(story, at, seconds=DEFAULT, *, width=1080, fps=24) -> dict:
     data['takes'].append(take)
     data['made'] = number
     write_json(home / 'gate.json', data)
-    _checkpoint(ep, 'running', f'take {number} waiting for a verdict')
+    kept = 'verdict' in take
+    _checkpoint(ep, 'done' if kept else 'running', f'take {number} ' + ('is identical to the one that passed' if kept else 'waiting for a verdict'))
     return take
 
 
@@ -333,6 +342,8 @@ def main(argv=None) -> int:
         if a.cmd == 'render':
             take = render(a.story, a.at, a.seconds, width=a.width)
             print(f"Scene take {take['number']}: {ROOT / take['clip']}\nStills: {ROOT / take['sheet']}")
+            if 'verdict' in take:
+                print('Nothing in this scene changed, so its pass still counts. No critic is needed.')
             print('Motion QA:', 'clean' if take['motion']['ok'] else '; '.join(take['motion']['findings']))
             return 0
         if a.cmd == 'prompt':

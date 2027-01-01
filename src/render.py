@@ -234,6 +234,14 @@ def run(
         import scene_gate
         scene_gate.require(story, frames_dir=seq_dir, ranges=ranges, fps=use_fps)
 
+    source = ''
+    if not preview and str(getattr(ep, 'scene_module', '')).endswith('.json'):
+        import stage
+        source = stage.source_hash(story)      # before filming, so an edit made meanwhile still counts as an edit
+    cuts = ('YouTube.mp4',) if aspect == '16:9' else ('TikTok.mp4', 'Scored.mp4') if scored else ('TikTok.mp4',)
+    # Only a run that looks at every frame can say which version the cut shows.
+    filmed = {name: source for name in cuts} if source and frame_range is None else None
+
     fx_on = bool(ep.impact_cues) or ep.frame_style != 'full'
     marker = seq_dir / 'impact.json'
     if encode_only:
@@ -256,7 +264,7 @@ def run(
         print(f'{story} ({aspect}, {use_fps}fps) filmed {made} of {len(wanted)} frames, {len(wanted) - made} were already right. {perf_counter() - start:.0f} s', flush=True)
         if not no_encode:
             encode_frame_sequence(story, seq_dir, size, total, fps=use_fps, scored=scored, aspect=aspect, clean_only=clean_only)
-            record_render(story, preview=False)
+            record_render(story, preview=False, filmed=filmed)
         print(f'{story} ({aspect}, {use_fps}fps) completed in {perf_counter() - start:.1f}s')
         return
     fx = prepare_fx(ep, aspect, use_fps, regen=regen_impact, fallback=impact_fallback) if fx_on else None
@@ -310,7 +318,7 @@ def run(
     if not preview and use_sequence and not no_encode:
         encode_frame_sequence(story, seq_dir, size, total, fps=use_fps, scored=scored, aspect=aspect, clean_only=clean_only)
     if not no_encode or preview:
-        record_render(story, preview=preview)
+        record_render(story, preview=preview, filmed=None if resume else filmed)
     print(f'{story} ({aspect}, {use_fps}fps) completed in {perf_counter() - start:.1f}s')
 
 
