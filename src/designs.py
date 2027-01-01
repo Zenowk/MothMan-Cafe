@@ -27,14 +27,15 @@ still blocky, and covered in sculpted hair, clothes, armour, straps, buttons, tr
  "base": "person",                      person, brute, beast, serpent, floater, crawler or blob. Use person for anything with two arms and two legs
  "size": 1.9,                           metres. The lead is 1.8
  "body": {"head": {"color": [.3,.8,.5], "material": "skin"}, "torso": {...}, "arms": {...}, "hands": {...}, "legs": {...}, "feet": {...}},
-                                        on the other bases only torso counts, with "belly" and "trim" as its second and third colours
- "hide": ["torso"],                     leave out a plain part (head, torso, arms, hands, legs or tail) and sculpt your own. Do this on every base but person
- "hair": {"style": "spiky", "color": [.9,.7,.1]},       HAIR
- "face": {"style": "drawn"}             the cast's drawn face. "ink", "white" and "glow" recolour it: glowing ink on a dark head is a robot screen
+                                        the other bases take all paint from torso. "belly" adds a colour on brute, beast, serpent and blob, "trim" on beast and crawler
+ "hide": ["torso"],                     leave out a plain part the base has (head, torso, arms, hands, legs or tail) and sculpt your own. Do this on every base but person
+                                        Paint in "body" that no plain part shows any more is refused, so paint your shapes instead
+ "hair": {"style": "spiky", "color": [.9,.7,.1]},       HAIR. Person only
+ "face": {"style": "drawn"}             the cast's drawn face, person only. "ink", "white" and "glow" recolour it: glowing ink on a dark head is a robot screen
       or {"style": "sculpted", "eyes": 2, "mouth": "plain", "wide": 1.25, "at": [0,0,0], "trim": tusks colour,
           "eye": {"shape": "round", "size": 1.2, "white": [..], "iris": [..], "pupil": "round"}}
-                                        real eyes for aliens, monsters and cartoons. eyes 1-8, mouth plain, fangs, tusks or beak,
-                                        "row": true lines three eyes up. eye "lid" 0 to 0.9 is a heavy upper lid, "brow" a colour, "brow_size" 1.3 thicker
+                                        real eyes for aliens, monsters and cartoons, on every base. eyes 1-8, mouth plain, fangs, tusks or beak. "wide" and "tall" in studs
+                                        "row": true lines three eyes up. "brow" a colour, "brow_size" 1.3 thicker. Inside "eye", "lid" 0 to 0.9 is a heavy upper lid
                                         shape round, almond, tall or narrow, pupil round, slit, big or none, "glow": true for shining eyes
  "voice": "NPC_Male", "pitch": 2,
  "shapes": [ ... ]                      at least LEAST different ones, in at least KINDS materials. Good ones use 30 to 80.
@@ -42,6 +43,7 @@ still blocky, and covered in sculpted hair, clothes, armour, straps, buttons, tr
 }
 
 SHAPES. Every shape has "on" (head, torso, hips, arm, forearm, hand, leg, shin, foot), "kind", "color" and "material".
+A picture has no "color". `designs.py sheet` refuses anything the model would ignore and says what to do.
 Sizes are in studs: head 1.4 wide and 1.2 high, torso 2 x 1 x 2, each arm and leg 1 x 1 x 2. Each part's origin is its middle, +x right of picture,
 -y front, +z up. So the chest surface is y = -0.5, the face surface y = -0.7, the top of the head z = 0.63.
 On limbs +x points away from the body and one shape dresses both sides, unless it has "side": "L" or "R". "L" is the right of the picture.
@@ -55,23 +57,25 @@ Anything held goes on "hand" with "side": "R" and points to -y, so it points up 
     cloth   wide, wide2, high, folds, depth, flare, ragged             capes and banners. skirt  r, r2, high, folds, flat    robes and coats
     letters text, size, thick
     picture file, size [w,h]                                          painted art from the concept folder, such as "zib/torso-front.png" at y -0.505 on a
-                                                                      torso with size [1.98,1.98]. Turn it 180 around z for the back. wrap bends it round a head
+                                                                      torso with size [1.98,1.98]. Turn it 180 around z for the back. wrap bends it round a head, with y 0
 
-    at [x,y,z]   turn [x,y,z] degrees   bevel   scale                  wrap 0.74 bends a box or plate around a head, 1.3 around a chest
+    at [x,y,z]   turn [x,y,z] degrees   bevel   scale                  wrap 0.74 bends a box or plate around a head and sets it 0.74 from the middle, so leave y at 0
+                                                                       on a flat chest use wrap 1.3 with y 0.8, which curves it against the front at -0.5
     mirror true  adds the other side    around 8 (with arc, from) repeats in a ring around the part    copies {"n":4,"step":[0,0,.2],"turn":[..],"scale":.9}
-    sway 20      hangs and swings by that many degrees: capes, tails, antennae, ponytails, lanterns
+    sway 20      swings from "at" by that many degrees: capes, tails, antennae, ponytails, lanterns. Each copy has its own hinge
     material     MATERIALS
     pattern      PATTERNS, with color2 and pattern_size (studs). "fade" runs to color2 at the bottom
     glow 2       shines. Use it on one or two things only
 
 THE OTHER BASES give you joints that walk, look and talk. Their plain parts are only a guide, so hide them and loft your own over the same space.
-Studs from each part's origin. The eyes and mouth stay where they are unless "face" has "at" [x,y,z] to move them.
+Studs from each part's origin. On these, hips is the same as torso. Only brute has arms, and only brute, beast and crawler have legs.
+The eyes and mouth stay where they are unless "face" has "at" [x,y,z] to move them.
     beast    torso x +-1.15, y -2.1 to 2.4, z -1 to 0.9. Head x +-0.9, y -1 to 0.7, z -0.8 to 0.8, eyes y -1.05 z 0.2, mouth y -2 z -0.55. The neck joins torso
              y -2 z 0.5 to head y 0.3 z -0.6 and belongs on the torso. Four legs 2.1 long and 0.7 thick, foot origin 0.2 above the floor
     brute    torso x +-2, y -1 to 1.1, z -2.1 to 1. Head x +-1, y -0.9 to 0.8, z -0.9 to 0.9, eyes y -1. Arms 1.05 thick, forearm and hand on the elbow
-    serpent  torso is the neck's third ring, radius 0.65. Head x +-0.85, y -1.7 to 0.45, z -0.6 to 0.5, eyes y -1.7
+    serpent  torso is the neck's third ring, radius 0.65, and hide removes only that ring. Head x +-0.85, y -1.7 to 0.45, z -0.6 to 0.5, eyes y -1.7
     floater  head and torso are one ball of radius 1.85, eyes y -1.8. Tendrils count as tail
-    crawler  torso is the belly ball, radius 1.8 at y 0.5. Head ball radius 1.1, eyes y -1. Eight legs
+    crawler  torso is the belly ball, radius 1.8 at y 0.5. Head ball radius 1.1, eyes y -1. Eight legs: leg, shin and foot sit along each one, +x outward
     blob     torso x +-2.75, y +-2.5, z -1.6 to 3.1. Eyes y -2.3, 1.35 above the torso's origin
 
 BUILD FROM THE REFERENCE SHEET. Every design has a folder beside its file with sheet.png, drawn by an artist. Open it first and keep it open.
@@ -102,6 +106,17 @@ ARMS, LEGS = ('arm', 'forearm', 'hand'), ('leg', 'shin', 'foot')
 # The plain parts each base draws until `hide` removes them. A limb shape on a base without that limb is never drawn.
 PLAIN = {'person': {'head', 'torso', 'arms', 'hands', 'legs', 'feet'}, 'brute': {'head', 'torso', 'arms', 'legs'}, 'beast': {'head', 'torso', 'legs', 'tail'},
          'serpent': {'head', 'torso', 'coils'}, 'floater': {'torso', 'tail'}, 'crawler': {'head', 'torso', 'legs'}, 'blob': {'torso'}}
+SECOND = {'brute': ('belly',), 'beast': ('belly', 'trim'), 'serpent': ('belly',), 'floater': (), 'crawler': ('trim',), 'blob': ('belly',)}      # extra colours each plain body shows
+# The plain parts that show each extra colour. The coils of a serpent cannot be hidden.
+SHOWS = {('brute', 'belly'): {'head', 'torso', 'arms'}, ('beast', 'belly'): {'head', 'torso'}, ('beast', 'trim'): {'tail'}, ('serpent', 'belly'): {'coils'},
+         ('crawler', 'trim'): {'torso'}, ('blob', 'belly'): {'torso'}}
+PAINT = ('color', 'material', 'color2', 'pattern', 'pattern_size', 'glow')
+PLACE = ('on', 'kind', 'name', 'note', 'at', 'turn', 'scale', 'wrap', 'mirror', 'around', 'arc', 'from', 'copies', 'sway', 'side')
+# Options that take one number, lowest to highest. The OPTIONAL ones may also be null.
+LIMITS = {'scale': (.01, 50), 'bevel': (0, 5), 'wrap': (0, 50), 'sway': (-90, 90), 'arc': (-360, 360), 'from': (-360, 360), 'pattern_size': (.05, 50), 'glow': (0, 100),
+          'r': (0, 50), 'r2': (0, 50), 'high': (.001, 50), 'thick': (.001, 50), 'tall': (.001, 50), 'flat': (.01, 20), 'wide': (.001, 50), 'wide2': (.001, 50),
+          'folds': (0, 60), 'depth': (-5, 5), 'flare': (-20, 20), 'ragged': (0, 1)}
+OPTIONAL = ('wrap', 'sway')
 
 
 def folder():
@@ -198,63 +213,255 @@ def version(name):
     return digest([fingerprint(d), *(hashlib.sha1(p.read_bytes()).hexdigest() if p and p.is_file() else None for p in files)])
 
 
-def _numbers(v, n=None):
-    return isinstance(v, (list, tuple)) and (n is None or len(v) in (n if isinstance(n, tuple) else (n,))) and all(isinstance(q, (int, float)) and not isinstance(q, bool) for q in v)
+def _number(v, low=-1000, high=1000):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and low <= v <= high
+
+
+def _numbers(v, n=None, low=-1000, high=1000):
+    return isinstance(v, (list, tuple)) and (n is None or len(v) == n) and all(_number(q, low, high) for q in v)
+
+
+def _one(v, options):
+    return isinstance(v, str) and v in options
+
+
+def _voices():
+    """Names with a recorded voice, in small letters. Empty on a computer without the registry."""
+    from review_store import read_json
+    known = read_json(ROOT / 'work' / 'cast' / 'cast_voices.json', {}) or {}
+    return {k.lower() for k in known.get('characters', known)}
 
 
 def check(d):
-    """Everything wrong with a design, before Blender starts."""
+    """Everything wrong with a design, before Blender starts. Anything the model would ignore is named here, with what to do instead."""
     import sculpt
     bad = []
 
     def want(ok, text):
         if not ok:
             bad.append(text)
+        return bool(ok)
+
+    def table(v, what):
+        """An object, or an empty one after saying it is not."""
+        return v if want(isinstance(v, dict), f'{what} must be an object, such as {{"color": [.3, .8, .5]}}') else {}
+
+    def known(v, keys, what):
+        for key in v:
+            want(key in keys, f'{what} does not use "{key}", so it would do nothing. Remove it or fix the spelling. It can have {", ".join(keys)}')
 
     def colour(v, what):
-        want(_numbers(v, 3) and all(0 <= q <= 1 for q in v), f'{what} is [r, g, b] from 0 to 1')
-    want(d.get('base', 'person') in BASES, f'base is {", ".join(BASES)}')
+        want(_numbers(v, 3, 0, 1), f'{what} is [r, g, b] from 0 to 1')
+
+    def paint(v, what):
+        for key in ('color', 'color2'):
+            if v.get(key) is not None:
+                colour(v[key], f'{what}: {key}')
+        want(_one(v.get('material', 'plastic'), sculpt.SURFACES), f'{what}: material is {", ".join(sculpt.SURFACES)}')
+        pattern = v.get('pattern')
+        want(pattern is None or _one(pattern, sculpt.PATTERNS), f'{what}: pattern is {", ".join(sculpt.PATTERNS)}')
+        want(pattern or v.get('color2') is None, f'{what}: color2 only shows in a pattern. Add "pattern" or remove color2')
+        want('pattern_size' not in v or pattern and pattern != 'fade', f'{what}: pattern_size needs a pattern that repeats. Add one or remove pattern_size')
+        for key in ('pattern_size', 'glow'):
+            want(key not in v or _number(v[key], *LIMITS[key]), f'{what}: {key} is a number from {LIMITS[key][0]} to {LIMITS[key][1]}')
+
+    base, person = d.get('base', 'person'), d.get('base', 'person') == 'person'
+    if not want(_one(base, BASES), f'base is {", ".join(BASES)}'):
+        return bad      # every rule below depends on the base
+    known(d, ('who', 'based_on', 'references', 'base', 'size', 'body', 'hide', 'hair', 'face', 'voice', 'pitch', 'shapes', 'note', *(('girth',) if person else ())), 'a design' if person else f'a {base} design')
     want(str(d.get('who') or '').strip(), 'say who it is in `who`')
-    want(isinstance(d.get('size', 1.8), (int, float)) and .5 <= d.get('size', 1.8) <= 6, 'size is 0.5 to 6 metres')
-    for key, part in (d.get('body') or {}).items():
-        want(key in REGIONS, f'body.{key}: use {", ".join(REGIONS)}')
-        if isinstance(part, dict):
-            colour(part.get('color', [0, 0, 0]), f'body.{key}.color')
-            want(part.get('material', 'skin') in sculpt.SURFACES, f'body.{key}.material: use {", ".join(sculpt.SURFACES)}')
-            want(part.get('pattern') in (None, *sculpt.PATTERNS), f'body.{key}.pattern: use {", ".join(sculpt.PATTERNS)}')
-    want(set(d.get('hide') or []) <= {'head', 'torso', 'arms', 'hands', 'legs', 'tail'}, 'hide can hold head, torso, arms, hands, legs and tail')
-    want((d.get('hair') or {}).get('style', 'none') in sculpt.HAIR, f'hair.style: use {", ".join(sculpt.HAIR)}')
-    face = d.get('face') or {}
-    want(face.get('style', 'drawn') in ('drawn', 'sculpted'), 'face.style is drawn or sculpted')
-    want(face.get('mouth', 'plain') in ('plain', 'fangs', 'tusks', 'beak'), 'face.mouth is plain, fangs, tusks or beak')
-    want(isinstance(face.get('eyes', 2), int) and 1 <= face.get('eyes', 2) <= 8, 'face.eyes is 1 to 8')
-    eye = face.get('eye') or {}
-    want(eye.get('shape', 'round') in ('round', 'almond', 'tall', 'narrow') and eye.get('pupil', 'round') in ('round', 'slit', 'big', 'none'), 'face.eye: shape is round, almond, tall or narrow, pupil is round, slit, big or none')
-    for i, s in enumerate(d.get('shapes') or []):
+    want(_number(d.get('size', 1.8), .5, 6), 'size is 0.5 to 6 metres')
+    want(_number(d.get('girth', .31), .1, 3), 'girth is half the width on the floor, 0.1 to 3')
+    want(_number(d.get('pitch', 0), -8, 8), 'pitch is -8 to 8')
+    want(isinstance(d.get('references') or [], list) and all(isinstance(p, str) for p in d.get('references') or []), 'references is a list of picture paths')
+    if d.get('voice'):
+        names = _voices()
+        want(isinstance(d['voice'], str) and (not names or d['voice'].strip().lower() in names or d['voice'].lower().startswith('npc_')), f'voice is NPC_Male, NPC_Female or one of {", ".join(sorted(names))}')
+
+    hide = d.get('hide') or []
+    can = [p for p in ('head', 'torso', 'arms', 'hands', 'legs', 'tail') if p in PLAIN[base] or (base, p) == ('floater', 'head')]
+    if not want(isinstance(hide, list) and all(isinstance(p, str) for p in hide), 'hide is a list, such as ["torso"]'):
+        hide = []
+    for part in hide:
+        want(part in can, f'hide: a {base} has no separate plain {part} to leave out. It can hide {", ".join(can)}')
+
+    for key, part in table(d.get('body') or {}, 'body').items():
+        what = f'body.{key}'
+        if person and key in ('belly', 'trim'):
+            want(False, f'{what}: a person has no {key} colour. Dress it with shapes, and paint {", ".join(REGIONS[:6])}')
+            continue
+        if not want(key in REGIONS, f'{what}: use {", ".join(REGIONS[:6] if person else ("torso", *SECOND[base]))}'):
+            continue
+        if not person and key not in ('torso', *SECOND[base]):
+            want(False, f'{what}: a {base} does not use it. Its whole body takes its paint from torso' + (f', with {" and ".join(SECOND[base])} as extra colour' if SECOND[base] else '') + '. Use shapes for the rest')
+            continue
+        part = table(part, what)
+        if key in ('belly', 'trim'):
+            known(part, ('color',), what)
+        else:
+            known(part, PAINT, what)
+        paint(part, what)
+        lost = [k for k in part if k in PAINT and k not in _seen(d, base, key, hide)]
+        want(not lost, f'{what}: `hide` leaves out every plain part that shows {" and ".join(lost)}, so it would do nothing. Remove it and paint your shapes instead')
+
+    hair = table(d.get('hair') or {}, 'hair')
+    if person:
+        known(hair, ('style', 'color'), 'hair')
+        want(not hair or _one(hair.get('style'), sculpt.HAIR), f'hair.style: use {", ".join(sculpt.HAIR)}')
+        if 'color' in hair:
+            colour(hair['color'], 'hair.color')
+            want(hair.get('style') != 'none', 'hair.color: style none has no hair to colour. Pick a style or remove the color')
+    else:
+        want(hair.get('style', 'none') == 'none' and 'color' not in hair, f'hair only fits a person. On a {base}, sculpt it on the head with tubes in the hair material')
+    _check_face(d.get('face') or {}, base, hide, want, known, colour)
+
+    shapes = d.get('shapes') or []
+    if not want(isinstance(shapes, list), 'shapes is a list'):
+        shapes = []
+    limbs = (ARMS if 'arms' in PLAIN[base] else ()) + (LEGS if 'legs' in PLAIN[base] else ())
+    for i, s in enumerate(shapes):
         at = f'shape {i}' + (f' ({s["name"]})' if isinstance(s, dict) and s.get('name') else '')
-        if not isinstance(s, dict) or s.get('kind') not in sculpt.SHAPES:
+        if not isinstance(s, dict) or not _one(s.get('kind'), sculpt.SHAPES):
             bad.append(f'{at}: kind is {", ".join(sculpt.SHAPES)}')
             continue
-        want(s.get('on') in sculpt.PARTS, f'{at}: on is {", ".join(sculpt.PARTS)}')
-        for key in NEED[s['kind']]:
-            want(s.get(key) not in (None, [], ''), f'{at}: a {s["kind"]} needs "{key}"')
-        want(s.get('material', 'plastic') in sculpt.SURFACES, f'{at}: material is {", ".join(sculpt.SURFACES)}')
-        want(s.get('pattern') in (None, *sculpt.PATTERNS), f'{at}: pattern is {", ".join(sculpt.PATTERNS)}')
-        colour(s.get('color', [0, 0, 0]), f'{at}: color')
-        want(s.get('side') in (None, 'L', 'R'), f'{at}: side is L or R')
-        if s['kind'] == 'picture' and s.get('file'):
+        kind, on = s['kind'], s.get('on')
+        known(s, (*PLACE, *FORM[kind], *(('material', 'glow') if kind == 'picture' else ('bevel', *PAINT))), f'{at}: a {kind}')
+        if want(_one(on, sculpt.PARTS), f'{at}: on is {", ".join(sculpt.PARTS)}'):
+            want(on not in sculpt.LIMBS or on in limbs, f'{at}: a {base} has no {on}, so this would not be drawn. Put it on {", ".join(("head", "torso", "hips", *limbs))}')
+            want(s.get('side') is None or on in sculpt.LIMBS, f'{at}: side only works on arms and legs. On the {on}, move it with "at": +x is the right of the picture')
+        want(s.get('side') is None or _one(s['side'], ('L', 'R')), f'{at}: side is L or R')
+        paint(s, at)
+        for key in NEED[kind]:
+            want(s.get(key) not in (None, [], ''), f'{at}: a {kind} needs "{key}"')
+        if kind == 'picture' and s.get('file'):
             try:
                 art(s['file'])
             except ValueError as error:
                 want(False, f'{at}: {error}')
-        for key, n in (('at', 3), ('turn', 3), ('size', 2 if s['kind'] == 'picture' else 3), ('taper', 2), ('lean', 2), ('cut', 2)):
-            want(key not in s or s['kind'] == 'letters' and key == 'size' or _numbers(s[key], n), f'{at}: {key} is {n} numbers')
-        want(s['kind'] != 'tube' or len(s.get('path') or []) >= 2 and all(_numbers(q, 3) for q in s['path']), f'{at}: path is two or more [x, y, z]')
-        want(s['kind'] != 'plate' or len(s.get('points') or []) >= 3 and all(_numbers(q, 2) for q in s['points']), f'{at}: points is three or more [x, z]')
-        want(s['kind'] != 'loft' or len(s.get('sections') or []) >= 2 and all(isinstance(q, dict) and {'z', 'w', 'd'} <= set(q) for q in s['sections']), f'{at}: each section needs z, w and d')
-        many = int(s.get('around') or 1) * int((s.get('copies') or {}).get('n') or 1)
-        want(1 <= many <= 80, f'{at}: at most 80 copies')
+        for key, n in (('at', 3), ('turn', 3), ('taper', 2), ('lean', 2), ('cut', 2)):
+            want(key not in s or _numbers(s[key], n), f'{at}: {key} is {n} numbers')
+        if s.get('size') is not None and kind != 'letters':
+            n = 2 if kind == 'picture' else 3
+            want(_numbers(s['size'], n, .001), f'{at}: size is {n} numbers above 0')
+        want(not _numbers(s.get('taper'), 2) or min(s['taper']) >= 0, f'{at}: taper is 0 or more')
+        want(not _numbers(s.get('cut'), 2) or 0 <= s['cut'][0] < s['cut'][1] <= 1, f'{at}: cut is [low, high] from 0 to 1, such as [0.5, 1] for the upper half')
+        for key, (low, high) in LIMITS.items():
+            if key in s and key not in ('pattern_size', 'glow') and not (kind == 'tube' and key == 'r') and not (key in OPTIONAL and s[key] is None):
+                want(_number(s[key], low, high), f'{at}: {key} is one number from {low} to {high}')
+        want(kind != 'letters' or 'size' not in s or _number(s['size'], .01, 50), f'{at}: size is one number for letters')
+        want(kind != 'letters' or str(s.get('text') or 'x').strip(), f'{at}: text has nothing to draw')
+        want(kind != 'tube' or 'r' not in s or _number(s['r'], 0, 50) or s['r'] and _numbers(s['r'], None, 0, 50), f'{at}: r is one number, or a list of them from start to end')
+        want(kind != 'ring' and kind != 'skirt' or s.get('r') != 0, f'{at}: r must be above 0')
+        want('mirror' not in s or s['mirror'] in (True, False, None), f'{at}: mirror is true or false')
+        if 'smooth' in s:
+            want(isinstance(s['smooth'], bool) if kind == 'loft' else s['smooth'] in (0, 1, 2, 3), f'{at}: smooth is ' + ('true or false' if kind == 'loft' else '0, 1, 2 or 3'))
+        want('sides' not in s or _number(s['sides'], 3, 64) and s['sides'] == int(s['sides']), f'{at}: sides is a whole number from 3 to 64')
+        rows = lambda key, n, least: isinstance(s.get(key), list) and len(s[key]) >= least and all(_numbers(q, n) for q in s[key])
+        want(kind != 'tube' or rows('path', 3, 2), f'{at}: path is two or more [x, y, z]')
+        want(kind != 'plate' or rows('points', 2, 3), f'{at}: points is three or more [x, z]')
+        if kind == 'loft':
+            rings = s.get('sections') if isinstance(s.get('sections'), list) else []
+            want(len(rings) >= 2 and all(isinstance(q, dict) and {'z', 'w', 'd'} <= set(q) and all(_number(v) for v in q.values()) for q in rings), f'{at}: sections is two or more, and each section needs z, w and d as numbers')
+            for key in sorted({k for q in rings if isinstance(q, dict) for k in q} - {'z', 'w', 'd', 'x', 'y', 'round'}):
+                want(False, f'{at}: a section does not use "{key}". It can have z, w, d, x, y and round')
+        _check_copies(s, at, want, known)
+        # A wrapped shape already stands `wrap` studs out from the middle. Moving it out again leaves it floating.
+        if base in ('person', 'brute') and on in ('head', 'torso', 'hips') and _number(s.get('wrap'), .5) and _numbers(s.get('at', (0, 0, 0)), 3) and _numbers(s.get('turn', (0, 0, 0)), 3):
+            from math import cos, radians, sin
+            (x, y, _), (tip, roll, yaw) = s.get('at', (0, 0, 0)), s.get('turn', (0, 0, 0))
+            out = (x * sin(radians(yaw)) - y * cos(radians(yaw))) / s['wrap']
+            want(abs(tip) > 45 or abs(roll) > 45 or not .7 <= out <= 1.3, f'{at}: wrap {s["wrap"]} already puts it {s["wrap"]} studs out from the middle, so "at" moves it out twice. Set x and y of "at" to 0')
     return bad
+
+
+def _seen(d, base, key, hide):
+    """The paint options of one body part that still show somewhere after `hide`."""
+    left = PLAIN[base] - set(hide)
+    if base == 'floater' and 'head' in hide:      # its head and torso are one ball
+        left -= {'torso'}
+    table = lambda v: v if isinstance(v, dict) else {}
+    face, body = table(d.get('face')), table(d.get('body'))
+    real = base != 'person' or face.get('style', 'sculpted' if 'head' in hide else 'drawn') == 'sculpted'
+    lids = real and table(face.get('eye')).get('lid') is not None
+    flesh = lids or real and face.get('eyes', 2) != 1 and not face.get('brow')      # lids and plain brows take the colour of the skin
+    bare = lambda part: part in left and not table(body.get(part)).get('color')      # a part without its own colour borrows one
+    if base != 'person':
+        if key != 'torso':
+            tusks = key == 'trim' and face.get('mouth') == 'tusks' and not face.get('trim')
+            return PAINT if SHOWS[base, key] & left or tusks else ()
+        return PAINT if left else ('color',) if flesh else ()
+    if key in left or key == 'head' and 'torso' in left:      # the neck comes with the torso and wears the head's paint
+        return PAINT
+    if key == 'head':
+        return (*(('color',) if flesh or bare('hands') else ()), *(('material',) if lids else ()))
+    return ('color',) if key == 'torso' and bare('arms') else ()
+
+
+def _check_face(face, base, hide, want, known, colour):
+    person = base == 'person'
+    if not want(isinstance(face, dict), f'face is an object. Write "face": {{"style": {json.dumps(face if _one(face, ("drawn", "sculpted")) else "sculpted")}}}'):
+        return
+    painted = person and 'head' not in hide
+    style = face.get('style', 'drawn' if painted else 'sculpted')
+    if not want(_one(style, ('drawn', 'sculpted')), 'face.style is drawn or sculpted'):
+        return
+    if style == 'drawn' and not want(painted, 'face: the drawn face ' + ('is painted on the plain head, and `hide` removes that. Show the head or use "style": "sculpted"' if person else f'only fits a person. Use "style": "sculpted" on a {base}')):
+        return
+    want('glow' not in face or isinstance(face['glow'], bool) or _number(face['glow'], 0, 100), 'face.glow is true or a number from 0 to 100')
+    drawn, real = ('style', 'ink', 'white', 'glow', 'note'), ('style', 'eyes', 'mouth', 'wide', 'tall', 'at', 'trim', 'eye', 'brow', 'brow_size', 'row', 'glow', 'note', *(('round',) if person else ()))
+    if style == 'drawn':
+        for key in face:
+            want(key in drawn or key not in real, f'face.{key} only works on a sculpted face. Add "style": "sculpted" or remove it')
+        known({k: 0 for k in face if k not in real}, drawn, 'a drawn face')
+        for key in ('ink', 'white'):
+            if key in face:
+                colour(face[key], f'face.{key}')
+        return
+    for key in ('ink', 'white'):
+        want(key not in face, f'face.{key} only recolours a drawn face. Use eye.white, eye.iris and brow on a sculpted one')
+    known({k: 0 for k in face if k not in ('ink', 'white')}, real, 'a sculpted face')
+    want(_one(face.get('mouth', 'plain'), ('plain', 'fangs', 'tusks', 'beak')), 'face.mouth is plain, fangs, tusks or beak')
+    eyes = face.get('eyes', 2)
+    want(isinstance(eyes, int) and _number(eyes, 1, 8), 'face.eyes is a whole number from 1 to 8')
+    want('at' not in face or _numbers(face['at'], 3), 'face.at is 3 numbers')
+    for key in ('wide', 'tall', 'brow_size'):
+        want(key not in face or _number(face[key], .1, 20), f'face.{key} is a number from 0.1 to 20')
+    for key in ('trim', 'brow'):
+        if key in face:
+            colour(face[key], f'face.{key}')
+    want('trim' not in face or face.get('mouth') == 'tusks', 'face.trim is the colour of tusks. Add "mouth": "tusks" or remove it')
+    want(eyes != 1 or not {'brow', 'brow_size'} & set(face), 'face.brow: one big eye has no brow. Use eye.lid, or sculpt a brow as a shape')
+    want(not face.get('row') or eyes == 3, 'face.row lines up three eyes. Use "eyes": 3 or remove it')
+    eye = face.get('eye') or {}
+    if not want(isinstance(eye, dict), 'face.eye is an object, such as {"shape": "round"}'):
+        return
+    for key in ('brow', 'brow_size'):
+        want(key not in eye, f'face.eye.{key}: move {key} out of eye, into face')
+    known({k: 0 for k in eye if k not in ('brow', 'brow_size')}, ('shape', 'size', 'white', 'iris', 'pupil', 'lid'), 'face.eye')
+    want(_one(eye.get('shape', 'round'), ('round', 'almond', 'tall', 'narrow')) and _one(eye.get('pupil', 'round'), ('round', 'slit', 'big', 'none')), 'face.eye: shape is round, almond, tall or narrow, pupil is round, slit, big or none')
+    want(_number(eye.get('size', 1), .1, 10), 'face.eye.size is a number from 0.1 to 10')
+    want(eye.get('lid') is None or _number(eye['lid'], 0, .9), 'face.eye.lid is 0 to 0.9')
+    for key in ('white', 'iris'):
+        if key in eye:
+            colour(eye[key], f'face.eye.{key}')
+    want('iris' not in eye or eye.get('pupil') != 'none', 'face.eye.iris is not drawn when pupil is none. Remove one of them')
+
+
+def _check_copies(s, at, want, known):
+    whole = lambda v: _number(v, 1) and v == int(v)
+    around, copies, many = s.get('around'), s.get('copies'), 1
+    if around is not None and want(whole(around), f'{at}: around is how many to place in the ring, a whole number from 1'):
+        many *= int(around)
+    for key in ('arc', 'from'):
+        want(key not in s or around is not None, f'{at}: {key} only works with around. Add "around": 8 or remove it')
+    if copies is not None and want(isinstance(copies, dict), f'{at}: copies is an object, such as {{"n": 4, "step": [0, 0, 0.2]}}'):
+        known(copies, ('n', 'step', 'turn', 'scale'), f'{at}: copies')
+        if want(whole(copies.get('n')), f'{at}: copies needs "n", how many to make, a whole number from 1'):
+            many *= int(copies['n'])
+        for key in ('step', 'turn'):
+            want(key not in copies or _numbers(copies[key], 3), f'{at}: copies.{key} is 3 numbers')
+        want('scale' not in copies or _number(copies['scale'], .01, 10), f'{at}: copies.scale is one number above 0, such as 0.9 to shrink each copy')
+    want(many <= 80, f'{at}: at most 80 copies')
 
 
 def _form(s):
@@ -496,6 +703,10 @@ def main(argv=None):
         elif a.cmd == 'concept':
             print(draw(a.name) if a.run else artist_brief(a.name))
         elif a.cmd == 'sheet':
+            for name in a.names:
+                for p in load(name).get('references') or []:
+                    if not Path(str(p)).is_file():
+                        print(f'NOTE  {name}: no reference picture at {p}')
             for made in sheet(a.names):
                 print(made.relative_to(ROOT).as_posix())
             for name in a.names:

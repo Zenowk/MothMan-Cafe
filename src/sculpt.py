@@ -364,9 +364,22 @@ def spread(s):
     return [(flip, m) for m in moves for flip in ((False, True) if s.get('mirror') else (False,))]
 
 
+def hang(s, flip=False):
+    """Every copy of a swinging shape, as (mirrored, extra move, hinge). Each copy swings from its own hinge, on its own side."""
+    from mathutils import Matrix, Vector
+    out = []
+    for mirrored, move in spread(s):
+        hinge = move @ Matrix.Translation(Vector(s.get('at', (0, 0, 0))))
+        if mirrored != flip:
+            hinge = Matrix.Diagonal((-1, 1, 1, 1)) @ hinge
+        out.append((mirrored != flip, move, hinge.translation.copy()))
+    return out
+
+
 def picture(file, kind='cloth', glow=0.):
     """Painted art as a surface: clothes, emblems, screens and faces drawn by an image model."""
     import bpy
+    glow = glow or (2.2 if kind == 'glow' else 0.)
     name = f'P {file} {kind} {glow:.1f}'
     m = bpy.data.materials.get(name)
     if m:
@@ -528,18 +541,16 @@ def _mount(actor, s, side):
     from mathutils import Matrix
     centre = Matrix.Translation((-x if flip else x, y, z))
     look = paint(s, (.5, .5, .5))
-    root = None
-    if s.get('sway'):
-        root = bpy.data.objects.new('Sway', None)
-        kit.attach(root)
-        ax, ay, az = s.get('at', (0, 0, 0))
-        root.location = centre @ Matrix.Diagonal((-1 if flip else 1, 1, 1, 1)) @ Matrix.Translation((ax, ay, az)).translation
-        actor.sway.append((root, float(s['sway']), len(actor.sway) * .7, root.location.copy()))
-    for mirrored, move in spread(s):
-        me = mesh({**s, 'at': (0, 0, 0)} if root else s, mirrored != flip, None if root else move)
+    for mirrored, move, hinge in hang(s, flip):
+        me = mesh(s, mirrored, move)
         me.materials.append(look)
         ob = bpy.data.objects.new(kit.name + '_' + me.name, me)
-        if root:
+        if s.get('sway'):
+            root = bpy.data.objects.new('Sway', None)
+            kit.attach(root)
+            root.location = centre @ hinge
+            actor.sway.append((root, float(s['sway']), len(actor.sway) * .7, root.location.copy()))
+            me.transform(Matrix.Translation(-hinge))
             kit.col.objects.link(ob)
             ob.parent = root
         else:
@@ -604,7 +615,7 @@ def cover(body, design):
     main = {'material': 'skin', **(look.get('torso') or {}), **(look.get('head') or {})}
     grain = main['material']
     faces = {*body.loose}
-    for j in (*body.lids, *(b[0] for b in body.brows), *getattr(body, 'jaws', ())):
+    for j in (*body.lids, *(b[0] for b in body.brows), *body.jaws, *([body.mouth] if body.mouth else [])):      # tusks hang on the mouth
         faces |= {j, *j.children_recursive}
     where = {'head': (body.head, (0, 0, body.top / 2 if body.kind not in ('floater', 'crawler', 'blob') else 0))}
     where['torso'] = {'floater': (body.head, (0, 0, 0)), 'crawler': (body.body, (0, .3, 1.)), 'blob': (body.body, (0, 0, .5)), 'brute': (body.body, (0, 0, 1.04)),
@@ -612,6 +623,9 @@ def cover(body, design):
     limbs = {'arm': [(a[0], (0, 0, -.2), a[2]) for a in body.arms], 'forearm': [(a[1], (0, 0, -.2), a[2]) for a in body.arms], 'hand': [(a[1], (0, 0, -.5), a[2]) for a in body.arms],
              'leg': [(h, (0, 0, -high * .35), 1 if h.location.x > 0 else -1) for h, high, _ in body.legs], 'foot': [(h, (0, 0, -high + .06), 1 if h.location.x > 0 else -1) for h, high, _ in body.legs]}
     limbs['shin'], where['hips'] = limbs['leg'], where['torso']
+    if body.kind == 'crawler':      # its legs reach out sideways from the hip, so each part has its own middle
+        for part, out, up in (('leg', .24, .20), ('shin', .60, -.18), ('foot', .76, -.70)):
+            limbs[part] = [(h, (side * out, 0, up), side) for h, _, side in limbs['leg']]
     gone = {joint for key, one in (('head', where['head']), ('torso', where['torso'])) if key in hide for joint in [one[0]]} | {j for key, part in (('arms', 'arm'), ('arms', 'forearm'), ('legs', 'leg')) if key in hide for j, *_ in limbs[part]}
     if 'tail' in hide:
         gone |= {j for j, *_ in body.sway if j.name.startswith(('tail', 'tendril'))}
@@ -632,7 +646,7 @@ def cover(body, design):
             if b['Emission Strength'].default_value == 0 or b['Emission Color'].default_value[:3] == (1, 1, 1):
                 rgb = tuple(c ** (1 / 2.1) for c in b['Base Color'].default_value[:3])
                 metal = b['Metallic'].default_value > .3
-                slot.material = surface('metal' if metal else grain, rgb, main.get('color2'), main.get('pattern') if not metal else None, float(main.get('pattern_size', 1.)))
+                slot.material = surface('metal' if metal else grain, rgb, main.get('color2'), main.get('pattern') if not metal else None, float(main.get('pattern_size', 1.)), float(main.get('glow', 0.)))
         for m in ob.modifiers:
             if m.type == 'BEVEL':
                 m.segments, m.width = 4, m.width * 1.25
@@ -641,14 +655,14 @@ def cover(body, design):
         for joint, at, side, letter in spots:
             if s.get('side') and letter and s['side'] != letter:
                 continue
-            root = joint
-            if s.get('sway'):
-                ax, ay, az = s.get('at', (0, 0, 0))
-                root = body.joint('sway', joint, (at[0] + ax * k * (side if letter else 1), at[1] + ay * k, at[2] + az * k))
-                body.sway.append((root, .7 * len(body.sway), abs(float(s['sway']))))
-            for mirrored, move in spread(s):
-                me = mesh({**s, 'at': (0, 0, 0)} if s.get('sway') else s, mirrored != (letter == 'R'), None if s.get('sway') else move)
-                me.transform(Matrix.Translation((0, 0, 0) if s.get('sway') else at) @ Matrix.Scale(k, 4))
+            for mirrored, move, hinge in hang(s, letter == 'R'):
+                me, root = mesh(s, mirrored, move), joint
+                if s.get('sway'):
+                    root = body.joint('sway', joint, tuple(a + k * h for a, h in zip(at, hinge)))
+                    body.sway.append((root, .7 * len(body.sway), abs(float(s['sway']))))
+                    me.transform(Matrix.Scale(k, 4) @ Matrix.Translation(-hinge))
+                else:
+                    me.transform(Matrix.Translation(at) @ Matrix.Scale(k, 4))
                 me.materials.append(paint(s, (.5, .5, .5)))
                 ob = body.b.add(me.name, me, (0, 0, 0), root)
                 if s['kind'] in ('box', 'plate'):

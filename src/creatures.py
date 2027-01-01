@@ -47,9 +47,10 @@ def full(c):
         d = designs.load(c['design'])
     except ValueError:
         return c
-    look = d.get('body') or {}
-    tone = {key: look[part]['color'] for key, part in (('color', 'head'), ('color', 'torso'), ('belly', 'belly'), ('accent', 'trim')) if (look.get(part) or {}).get('color')}
-    return {**{k: d[k] for k in ('size', 'voice', 'pitch') if k in d}, **tone, 'body': d.get('base', 'person'), **(d.get('face') or {}), **c}
+    table = lambda v: v if isinstance(v, dict) else {}      # designs.check names the mistake. It must not stop anything else here
+    look, face = table(d.get('body')), table(d.get('face'))
+    tone = {key: look[part]['color'] for key, part in (('color', 'head'), ('color', 'torso'), ('belly', 'belly'), ('accent', 'trim')) if table(look.get(part)).get('color')}
+    return {**{k: d[k] for k in ('size', 'voice', 'pitch') if k in d}, **tone, 'body': d.get('base', 'person'), **face, **c}
 
 
 def check(story, rooms):
@@ -69,9 +70,11 @@ def check(story, rooms):
         if c.get('design'):
             import designs
             try:
-                designs.load(c['design'])
+                wrong = designs.check(designs.load(c['design']))
             except ValueError as error:
-                want(False, str(error))
+                wrong = [str(error)]
+            if wrong:
+                bad += [f'creature {name}: {w}' for w in wrong]
                 continue
             c = full(c)
         want(name not in cast, 'the same name is already in the cast')
@@ -128,6 +131,7 @@ class Face:
         self.skin = deep(rgb)
         self.belly = deep(spec['belly']) if spec.get('belly') else _shade(self.skin, 1.5)
         self.accent = deep(trim or spec.get('accent') or (.93, .86, .70))
+        self.tusk = deep(trim or spec.get('trim') or spec.get('accent') or (.93, .86, .70))
         self.dark = _shade(self.skin, .55)
         self.brows, self.lids, self.pupils, self.mouth, self.loose, self.jaws, self.caps = [], [], [], None, [], [], []
 
@@ -256,7 +260,7 @@ class Face:
         self.wide = wide
         if style == 'tusks':
             for s in (-1, 1):
-                self.spike((s * wide * .46, front - .02, z - wide * .10), wide * .09, wide * .42, self.accent, parent, (12, s * 8, 0))
+                self.spike((s * wide * .46, -.02, -wide * .10), wide * .09, wide * .42, self.tusk, self.mouth, (12, s * 8, 0))      # they go where the mouth goes
 
     def speak(self, curve, gape):
         """Redraw the mouth. curve runs from -1 (frown) to 1 (grin), gape from 0 to 1."""
@@ -325,6 +329,12 @@ class Body(Face):
             import sculpt
             sculpt.cover(self, design)
         weld([ob for ob in self.coll.objects if ob.type == 'MESH' and ob not in self.loose])
+
+    def face(self, parent, wide, z, front, tall=None, round_=False, lip=0.):
+        """A design may say how wide and tall its face is, in studs. Left out, it fits the body."""
+        stud = 1.8 / 5.75
+        size = lambda key, fit: self.spec[key] * stud if self.spec.get(key) else fit
+        super().face(parent, size('wide', wide), z, front, size('tall', tall or wide), round_, lip)
 
     # ---- bodies, all 1.8 tall and facing -Y
     def _limb(self, x, z, thick, upper, fore, parent, hand=None):
@@ -402,7 +412,7 @@ class Body(Face):
         self.face(self.head, .52, .24, -.33)
         # The mouth belongs on the end of the snout.
         if self.mouth:
-            self.mouth.location.y, self.mouth.location.z, self.wide = -.632, .065, .34
+            self.mouth.location.y, self.mouth.location.z, self.wide = -.632, .065, .34 * (self.spec['wide'] * 1.8 / 5.75 / .52 if self.spec.get('wide') else 1.)
         for jaw in self.jaws:
             jaw.location.y, jaw.location.z, jaw.scale = -.60, .08, (1.3, 1.3, 1.3)
         self.top, self.headwide, self.headback = .48, .27, .2
