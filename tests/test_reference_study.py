@@ -154,6 +154,12 @@ class MeasureTests(unittest.TestCase):
         sheet, rows = ref.strip(self.root / "clip.mp4", 1.5, 3, 12)
         with ref.Image.open(sheet) as picture:
             self.assertEqual(picture.size, (1800, 2 * 334))
+        large = ref.strip(self.root / "clip.mp4", 0, 1, 4, 600)[0]
+        self.assertNotEqual(large, sheet)
+        with ref.Image.open(large) as picture:
+            self.assertEqual(picture.size, (1800, 2 * 1081))      # three across
+        with self.assertRaises(ValueError):
+            ref.strip(self.root / "clip.mp4", 0, 1, 4, 5000)
         self.assertIn(str(sheet), out.getvalue())
         self.assertEqual(len(rows), 18)
         self.assertLess(rows[3][0], 1)

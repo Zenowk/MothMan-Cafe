@@ -3,7 +3,7 @@
     reference_study.py URL [URL ...]          save a video, its frames, captions and comments
     reference_study.py measure [POST|FILE]    measure every listed reference, or only the ones named
     reference_study.py compare CUT            one of our cuts beside the references, and its three largest gaps
-    reference_study.py strip POST|FILE START END    one moment as a sheet of numbered frames, and how the picture moved
+    reference_study.py strip POST|FILE START END    one moment as a sheet of numbered frames, and how the picture moved. --wide 600 shows faces and materials
 
 Measures are hints, not a gate."""
 import argparse
@@ -376,11 +376,13 @@ def travel(frames):
     return rows
 
 
-def strip(path, start, end, rate=10):
-    """Every frame from start to end on one sheet beside the video, with its number and time. Returns the sheet and the rows of `travel`."""
+def strip(path, start, end, rate=10, wide=180):
+    """Every frame from start to end on one sheet beside the video, with its number and time. A `wide` of 600 shows faces and cloth. Returns the sheet and the rows of `travel`."""
     if not 0 <= start < end or not 1 <= rate <= 60 or (end - start) * rate > 120:
         raise ValueError("Give a start before the end, 1 to 60 frames a second, and at most 120 frames")
-    wide, high, across = 180, 320, 10
+    if not 90 <= wide <= 900:
+        raise ValueError("Frames can be 90 to 900 pixels wide")
+    high, across = round(wide * 16 / 9), 1800 // wide
     run = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-ss", str(start), "-t", str(end - start), "-i", str(path), "-an",
                           "-vf", f"fps={rate},scale={wide}:{high}:force_original_aspect_ratio=decrease,pad={wide}:{high}:(ow-iw)/2:(oh-ih)/2",
                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=120)
@@ -392,7 +394,7 @@ def strip(path, start, end, rate=10):
         x, y = n % across * wide, n // across * (high + 14)
         sheet.paste(Image.fromarray(frame), (x, y + 14))
         ImageDraw.Draw(sheet).text((x + 3, y + 1), f"{n}   {start + n / rate:.2f}s", fill="white")
-    out = path.parent / f"strip-{start:g}-{end:g}-{rate}.jpg"
+    out = path.parent / f"strip-{start:g}-{end:g}-{rate}{'' if wide == 180 else f'-{wide}'}.jpg"
     sheet.save(out, quality=88)
     return out, travel(frames)
 
@@ -409,11 +411,12 @@ def measuring(argv):
     run.add_argument("start", type=float)
     run.add_argument("end", type=float)
     run.add_argument("--rate", type=int, default=10, help="Frames a second")
+    run.add_argument("--wide", type=int, default=180, help="Pixels across each frame. 600 shows faces and materials")
     args = parser.parse_args(argv)
     if args.job == "strip":
         video = CACHE / args.video / "source.mp4" if re.fullmatch(r"\d{15,22}", args.video) else Path(args.video)
         try:
-            out, rows = strip(video, args.start, args.end, args.rate)
+            out, rows = strip(video, args.start, args.end, args.rate, args.wide)
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             print("Could not make a strip of", video, exc)
             return 1
