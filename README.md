@@ -141,7 +141,7 @@ Remove the JSON file and refresh to return to solo mode.
 | --- | --- |
 | `src/pipeline.py`, `src/story.py` | The seven stages, story rules and cold readers |
 | `src/stage.py`, `src/light_kit.py`, `src/world_gen.py`, `src/story_sound.py` | The kit: acting, camera, light, streets and sound |
-| `src/worlds.py`, `src/slapstick.py` | Anime and game worlds, cartoon hits and falls, health bars and power-ups |
+| `src/worlds.py`, `src/slapstick.py` | Anime and game worlds, where crowds stand, cartoon hits and falls, health bars and power-ups |
 | `src/scene_gate.py`, `src/render.py`, `src/check.py`, `src/motion_qa.py`, `src/video_review.py` | The ten-second gate, full render and checks |
 | `src/audio.py`, `src/narration.py`, `src/soundtrack.py` | Voices, mix and captions |
 | `src/review_app.py`, `src/review_studio.py`, `src/review_ui/` | The Review App |

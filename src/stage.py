@@ -28,6 +28,7 @@ A line in the story file can direct:
 The place can hold "sign" (over the desk), "signs" [{"text": "NO\\nLYING", "x": -1.4, "z": 2, "color": [.85, .1, .1]}] on the back wall
 (x from -1.1 to 0.3, or 2.8), and "behind": "eyes" for something watching when the door opens, or "stairs" for a lit way down to a basement.
 Anime and game worlds live in worlds.py: arena, academy, blocks, village, dungeon, obby. They need no doors and can hold a "sign", a "look" and "landmarks".
+A "crowd" of design names in the place fills it with people, and worlds.py finds them room. Indoors, each one needs a place in "at".
 Monsters and villains live in creatures.py: "creatures": {"Name": {...}}. They take every direction a person takes, except wear.
 Slapstick and game graphics live in slapstick.py: hit, up, pop, bar, aura and lines. `options` prints how to use them.
 For the one thing a kit cannot do, set "module": "productions.kit.NAME" with setup(film) returning frame(t).
@@ -131,6 +132,7 @@ def clock_hour(place):
 def validate(story):
     """Name every direction the kit cannot perform before Blender starts."""
     import light_kit
+    import worlds
     from story_sound import SOUNDS, asked
     people = set(story.get('cast') or {})
     bad, cast = creatures.check(story, ROOMS), people | set(story.get('creatures') or {})
@@ -140,7 +142,6 @@ def validate(story):
         bad.append(f'place.kind {kind!r}: use {", ".join(ROOMS + STREETS + WORLDS)}')
     place = story.get('place') or {}
     if kind in WORLDS:
-        import worlds
         bad += worlds.check(place)
     elif place.get('look') or place.get('landmarks'):
         bad.append(f'place.look and place.landmarks need an anime or game place: {", ".join(WORLDS)}')
@@ -162,7 +163,7 @@ def validate(story):
         if name not in people or not set(_list(what)) <= set(WEAR):
             bad.append(f'wear {name}: use {", ".join(WEAR)}')
     import designs
-    bad += designs.crowd_flaws(story)
+    bad += designs.crowd_flaws(story) + worlds.crowd_misplaced(story, ROOMS)
     for name in designs.crowd(story)['designs']:
         try:
             bad += [f'crowd design {name}: {b}' for b in designs.check(designs.load(name))]
@@ -1067,49 +1068,70 @@ class Film:
         import random
         import designs
         import sculpt
-        want = designs.crowd({'place': place})
+        import worlds
+        self.folk, want = [], designs.crowd({'place': place})
         if not want['designs']:
             return
-        pick, made = random.Random(int(place.get('seed', 1))), []
-        spots = getattr(self.world, 'seats', None)
-        cheering = bool(spots)
+        seed = int(place.get('seed', 1))
+        pick, made, girth = random.Random(seed), [], .31
+        seats = None if want['at'] else getattr(self.world, 'seats', None)
+        cheering = not want['at'] and (seats is not None or place['kind'] == 'obby')
         for i, name in enumerate(want['designs']):
             p = creatures.make(f'Crowd {i}', {'design': name, 'at': [0, 0, 0]}, self.scene)
             p.events = [(-9., POSES['cheer' if cheering else 'idle'], 'happy' if cheering else 'neutral', None)]
             p.pose(1. + i, {})
-            made.append((sculpt.statue(p.actor), p.size(0)))
+            size = p.size(0)
+            # Seats are small. A pad holds one person, so nobody on it is bigger than one.
+            fit = .66 / size if seats is not None else min(1., 1 / size, .55 / (p.girth * size)) if cheering else 1.
+            made.append((sculpt.statue(p.actor), fit))
+            girth = max(girth, p.girth * size * fit)
+        bpy.context.view_layer.update()
         if want['at']:
-            spots = [(*q, 0)[:3] for q in want['at']]
-            spots = [(x, y, 0., yaw) for x, y, yaw in spots]
-        elif spots:
-            spots = [(x, y, z, 0.) for x, y, z in sorted(spots, key=lambda q: abs(q[0]) + .4 * q[1])[:90]]
+            spots = []
+            for x, y, yaw in [(*q, 0)[:3] for q in want['at']]:
+                z = 0. if self.inside else worlds.obby_top(x, y) if place['kind'] == 'obby' else self._ground(x, y, 2.6)
+                if z is None or z < -1.5:
+                    raise ValueError(f'crowd at [{x}, {y}] has no ground under it')
+                spots.append((x, y, z, yaw))
         else:
-            # Behind the action, wherever the ground is clear.
-            from mathutils import Vector
-            bpy.context.view_layer.update()
-            graph, spots = bpy.context.evaluated_depsgraph_get(), []
-            for _ in range(160):
-                x, y = pick.uniform(-7, 7), pick.uniform(4.5, 13)
-                clear = all(self.scene.ray_cast(graph, Vector((x + dx, y + dy, 3.5)), Vector((0, 0, -1)))[1].z < .16 for dx, dy in ((0, 0), (.5, 0), (-.5, 0), (0, .5), (0, -.5)))
-                if clear and all(hypot(x - q[0], y - q[1]) > 1.5 for q in spots):
-                    spots.append((x, y, 0., pick.uniform(-50, 50)))
-                if len(spots) == 14:
-                    break
-        folk = []
+            lane = self.world.verge - .36 if place['kind'] in STREETS else None
+            spots = worlds.crowd_places(place['kind'], worlds.floor_used(self.story), seed, seats, self._ground, self._seen, girth, lane)
+            if len(spots) < 4:
+                print(f'[stage] Only {len(spots)} people fit in the crowd here. Give them places with "at".', flush=True)
+        home = bpy.data.collections.new('Crowd')      # inside the world, so impact frames hide it, but never culled as scenery
+        self.world.coll.children.link(home)
         for i, (x, y, z, yaw) in enumerate(spots):
-            me, size = made[i % len(made)]
+            me, fit = made[i % len(made)]
             ob = bpy.data.objects.new('Crowd', me)
-            self.world.coll.objects.link(ob)
-            ob.location, ob.rotation_euler.z = (x, y, z), radians(yaw)
-            ob.scale = (pick.uniform(.94, 1.05) * (.66 / size if cheering else 1.),) * 3
-            folk.append((ob, z, pick.uniform(0, 6)))
+            home.objects.link(ob)
+            ob.location, ob.scale = (x, y, z), (pick.uniform(.94, 1.05) * fit,) * 3
 
-        def live(t):
-            for ob, z, late in folk:
-                ob.location.z = z + (.2 * abs(sin(t * 4.6 + late)) ** 1.5 if cheering else 0.)
-                ob.rotation_euler.y = .02 * sin(t * 1.7 + late)
-        if getattr(self.world, 'live', None) is not None:
-            self.world.live.append(live)
+            def live(t, ob=ob, z=z, yaw=yaw, late=pick.uniform(0, 6)):
+                up, lean, turn = worlds.crowd_motion(t, late, cheering)
+                ob.location.z, ob.rotation_euler = z + up, (0, radians(lean), radians(yaw + turn))
+            self.folk.append(live)
+
+    def _meets(self, start, way, far=1e4):
+        """Where a ray first meets the set. Actors and props do not count."""
+        from mathutils import Vector
+        start, way, graph = Vector(start), Vector(way).normalized(), bpy.context.evaluated_depsgraph_get()
+        own = self.world.coll.objects
+        while far > 0:
+            hit, at, _, _, ob, _ = self.scene.ray_cast(graph, start, way, distance=far)
+            if not hit or ob.name in own:
+                return at if hit else None
+            far -= (at - start).length + .01
+            start = at + way * .01
+
+    def _ground(self, x, y, high=300.):
+        """Height of the first thing below. From the sky a roof counts, so nobody ends up inside a house."""
+        at = self._meets((x, y, high), (0, 0, -1))
+        return at.z if at else None
+
+    def _seen(self, x, y, z):
+        """Can the stage see this person's chest and head, or is there a wall in between?"""
+        ways = [(x, y + 3., z + up - 1.7) for up in (.9, 1.5)]
+        return not any(self._meets((0, -3, 1.7), way, hypot(*way)) for way in ways)
 
     def _door(self, t):
         if not self.inside:
@@ -1595,6 +1617,8 @@ class Film:
         self._door(t)
         self._rattle(t)
         self.world.update(t)
+        for move in self.folk:
+            move(t)
         if self.held:
             bpy.context.view_layer.update()
         at, aim, focus, high, side = self.lens(shot, t)

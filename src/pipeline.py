@@ -59,7 +59,7 @@ BRIEFS = {
         'Everyone outside the main cast gets a reference sheet before anyone models them. The story decides who they are and they belong to its world: whoever would live, work or fight there. Never default to a kind of character from an earlier video or from these examples.\n'
         'You need an image tool. Astra (codex/gpt-6.3-astra) has one. Without it, `studio.cmd src/designs.py concept NAME --run` sends the work to Astra through Codex.\n\n'
         '1. Read {file}. `studio.cmd src/designs.py cast {slug}` lists who is missing. `studio.cmd src/designs.py list` shows finished ones. Reuse one only if it is the same character.\n'
-        '2. Decide who lives in this world. For an anime or game place, set `place.kind` and add two or three locals as `"crowd": ["design-name", ...]` inside `place`. Use an empty list only if the joke is that nobody is there.\n'
+        '2. Decide who lives in this world. For an anime or game place, set `place.kind` and add two or three locals as `"crowd": ["design-name", ...]` inside `place`. Indoors, say where they stand: `{{"designs": [...], "at": [[x, y, yaw], ...]}}`. Use an empty list only if the joke is that nobody is there.\n'
         '3. Before drawing, choose a size, voice and pitch that suit each new one. Spread the sizes out: the lead is 1.8 m, people run 1.2 to 2.3, monsters 0.5 to 6, and indoors stops at 2.4. '
         'Voice is NPC_Male, NPC_Female or a cast name nobody in this story uses. Pitch is -8 (huge) to 8 (tiny). No two speakers share both. A voice that does not fit the body can be the joke.\n'
         '4. For each: `studio.cmd src/designs.py new NAME --who "who they are and what is funny about them" --size METRES --voice VOICE --pitch NUMBER [--based-on "..."] [--base person]`. '
@@ -325,7 +325,8 @@ def _test_concept(slug, data):
     import creatures
     import designs
     import stage
-    out, missing = [], []
+    import worlds
+    out, missing = worlds.crowd_misplaced(data, stage.ROOMS), []
     place = data.get('place') or {}
     if designs.crowd_flaws(data):
         return designs.crowd_flaws(data)

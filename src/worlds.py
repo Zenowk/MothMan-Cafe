@@ -15,12 +15,13 @@ Three landmarks and a look are enough to make a place read as the one the creato
 People play between x -3 and 3 and y -3 and 3, like everywhere else. The set fills the half circle behind them, because the
 camera turns up to 52 degrees and every angle needs something worth seeing. Uses the sky, clouds and sun from world_gen.
 """
-from math import cos, pi, sin, tau
+from math import atan2, cos, degrees, hypot, pi, sin, tau
 from pathlib import Path
 import random
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import slapstick
 from world_gen import TIMES, Mesh, Shade, World
 
 WORLDS = ('arena', 'academy', 'blocks', 'village', 'dungeon', 'obby', 'open')
@@ -99,6 +100,203 @@ def hour(place):
 
 def _grow(c, k):
     return tuple(min(1., v * k) for v in c)
+
+
+OBBY_TONES = ((.92, .12, .12), (1., .50, .05), (.98, .82, .10), (.20, .76, .22), (.10, .50, .96), (.56, .22, .88))
+
+
+def obby_slabs():
+    """Every pad of the obstacle course: x, y, half width, half depth, top, colour. The first is the stage, the second has the sweeping bar."""
+    tones = OBBY_TONES
+    out = [(0, -2.5, 5., 7.6, 0., (.86, .88, .92)), (0, 8.6, 2.6, 2.1, .2, tones[3])]
+    out += [(x, y, .75, .6, top, tones[i]) for i, (x, y, top) in enumerate(((-.9, 12.2, .6), (.9, 13.8, 1.1), (-.6, 15.5, 1.7)))]
+    out.append((0, 19, 3., 2., 2.2, (.98, .96, .90)))
+    # Floating side courses, so a turned camera still sees a game.
+    for s in (-1, 1):
+        for k in range(8):
+            a, q = .5 + k * .16, 10 + 2.2 * k * .7
+            out.append((s * q * sin(a), q * cos(a) - 1, .9, .9, -1. + .75 * k, tones[(k + (s > 0) * 3) % 6]))
+        for k in range(6):
+            out.append((s * (8.4 + .9 * (k % 2)), -6 + k * 2.6, .8, .8, -1.2 + .55 * (k % 3), tones[(k * 2 + (s > 0)) % 6]))
+    return out
+
+
+def obby_stands():
+    """Where people can watch the course from: x, y, height. Not under the bar, in the lava spray or beneath another pad."""
+    slabs = obby_slabs()
+    out = [(x, y, 0.) for x, y in ((-4.2, 3.9), (-2.9, 4.2), (2.9, 4.2), (4.2, 3.9))] + [(x, 19.9, 2.2) for x in (-1.7, -.6, .6, 1.7)]
+    for i, (x, y, w, d, top, _) in enumerate(slabs[6:], 6):
+        under = any(j != i and q[4] > top and abs(q[0] - x) < q[2] + .45 and abs(q[1] - y) < q[3] + .45 for j, q in enumerate(slabs))
+        if y > 1 and top > -.6 and not under:
+            out.append((x, y, top))
+    return out
+
+
+# ------------------------------------------------------------------ crowds
+# Where background people stand. Plain numbers, no Blender, so tests can check every kind of place.
+# "crowd": ["design-name", ...] inside `place` lets the kit choose. {"designs": [...], "at": [[x, y, yaw], ...]} puts them where the story says.
+SEATED = 90      # people in the stands
+STANDING = 14    # people on open ground
+GAP = .6         # clear floor between a crowd member and anyone who acts
+ROOM = (-3., 3., -12., 2.5)      # inside the walls: x from and to, y from and to
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def floor_used(story):
+    """Every stretch of floor the story uses: (x0, y0, x1, y1, half width, whether someone acts there)."""
+    import creatures
+    lines = story.get('lines') or []
+    here, wide, out = {}, {}, []
+
+    def grown(name):
+        return max([1.] + [float(line['grow'][name]) for line in lines if name in (line.get('grow') or {})])
+
+    def leg(name, to, more=0.):
+        x, y, yaw = here[name]
+        out.append((x, y, *to[:2], wide[name] + .17 * hypot(to[0] - x, to[1] - y) + more, True))      # a walk bends up to this far from the straight line
+        here[name] = (*to, yaw)[:3]
+    for name, mark in (story.get('cast') or {}).items():
+        here[name], wide[name] = (*mark, 0)[:3], .31 * grown(name)
+    for name, c in (story.get('creatures') or {}).items():
+        c = creatures.full(c)
+        kind = creatures.BODIES.get(c.get('body'), creatures.BODIES['person'])
+        girth = kind['girth']
+        if c.get('design') and c.get('body') == 'person':
+            import designs
+            girth = max(girth, float(designs.load(c['design']).get('girth', girth)))
+        here[name], wide[name] = (*c['at'], 0)[:3], max(girth, kind['fore']) * float(c.get('size', 1.8)) / 1.8 * grown(name)
+    for name in here:
+        leg(name, here[name])
+    for line in lines:
+        for name, to in (line.get('move') or {}).items():
+            leg(name, to)
+        for name, to in (line.get('appear') or {}).items():
+            here[name] = (*to, 0)[:3]
+            leg(name, here[name])
+        for name, what in (line.get('hit') or {}).items():
+            h = slapstick.spec(what)
+            by, source, (x, y, yaw) = h.get('by'), h.get('from'), here[name]
+            if by in here:
+                source = here[by][:2]
+                far, arm = hypot(x - source[0], y - source[1]), .55 + wide[by] + wide[name]
+                if far > arm:      # the one who swings rushes in first
+                    k = (far - arm) / far
+                    leg(by, (source[0] + (x - source[0]) * k, source[1] + (y - source[1]) * k))
+            fall = slapstick.Fall(0., h.get('how', 'flat'), (x, y), yaw, h.get('to'), source)
+            leg(name, fall.end, 3 * wide[name] if fall.how in ('flat', 'trip', 'fly') else 0.)      # lying down takes a body length
+        out += [(*at[:2], *at[:2], .4, False) for at in (line.get('put') or {}).values()]
+    out += [(*p['at'][:2], *p['at'][:2], .4, False) for p in story.get('props') or [] if p.get('at')]
+    return out + [(x, y, x, y, .35, False) for _, x, y, _ in story.get('extras') or []]
+
+
+def touches(x, y, used, wide=.31):
+    """Would someone here stand on a mark, a path, a prop or a fallen body?"""
+    for x0, y0, x1, y1, r, _ in used:
+        dx, dy = x1 - x0, y1 - y0
+        k = min(1., max(0., ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy or 1.)))
+        if hypot(x - x0 - k * dx, y - y0 - k * dy) < r + wide + GAP:
+            return True
+    return False
+
+
+def hides(x, y, used, wide=.31):
+    """Would someone here stand between an actor and the lens? The camera stays on the -Y side and turns up to 52 degrees."""
+    for x0, y0, x1, y1, _, acts in used:
+        for k in (0., .25, .5, .75, 1.) if acts else ():
+            near = y0 + (y1 - y0) * k - y
+            if 0 < near < 7 and abs(x - x0 - (x1 - x0) * k) < 1.3 * near + .7 + wide:
+                return True
+    return False
+
+
+def facing(x, y):
+    """The yaw that looks at the middle of the stage."""
+    return degrees(atan2(-x, y))
+
+
+def crowd_places(kind, used, seed=1, seats=None, ground=None, seen=None, wide=.31, lane=None):
+    """[(x, y, z, yaw)] for a crowd nobody placed by hand.
+
+    seats   the places in the stands of an arena      ground(x, y)   height of the first thing under the sky, or None over nothing
+    lane    x of a pavement where passers-by walk     seen(x, y, z)  False when a wall stands between the stage and there
+    """
+    pick = random.Random(seed)
+
+    def free(x, y):
+        return not touches(x, y, used, wide) and not hides(x, y, used, wide)
+    if kind == 'obby':
+        return [(x, y, z, facing(x, y)) for x, y, z in obby_stands() if free(x, y)]
+    if seats is not None:
+        seats = [q for q in seats if free(*q[:2])]
+        if len(seats) > SEATED:      # one from each equal share, so every row of every stand gets its people
+            share = len(seats) / SEATED
+            seats = [pick.choice(seats[int(i * share):int((i + 1) * share)]) for i in range(SEATED)]
+        return [(x, y, z, facing(x, y)) for x, y, z in seats]
+    if ground is None:
+        return []
+    out, probe = [], max(.5, wide)
+    deep = max([13.] + [max(y0, y1) + 7 for _, y0, _, y1, _, acts in used if acts])
+    for _ in range(500):
+        x, y = pick.uniform(-7, 7), pick.uniform(4.5, deep)
+        if not free(x, y) or any(hypot(x - q[0], y - q[1]) < max(1.5, 2.6 * wide) for q in out):
+            continue
+        if lane and y > 6 and abs(abs(x) - lane) < wide + .5:
+            continue
+        flat = [ground(x + dx, y + dy) for dx, dy in ((0, 0), (probe, 0), (-probe, 0), (0, probe), (0, -probe))]
+        if any(z is None or not -.15 < z < .2 for z in flat) or seen and not seen(x, y, flat[0]):
+            continue
+        out.append((x, y, flat[0], facing(x, y) + pick.uniform(-35, 35)))
+        if len(out) == STANDING:
+            break
+    return out
+
+
+def crowd_motion(t, late, cheering=False):
+    """(height, lean, turn) in metres and degrees. Everyone keeps their own time. Nobody slides, because these figures do not step."""
+    if cheering:
+        return .2 * abs(sin(t * 4.6 + late)) ** 1.5, 1.2 * sin(t * 1.7 + late), 0.
+    beat = (t + late * 1.7) % (4.5 + late * .5)      # now and then one of them hops to see better
+    hop = .11 * sin(pi * beat / .36) if beat < .36 else 0.
+    return hop, 2.4 * sin(t * 1.7 + late), 11 * sin(t * .8 + late * 2) + 5 * cos(t * .37 + late)
+
+
+def obby_top(x, y):
+    """Height of the obstacle course under both feet, or None over lava."""
+    tops = [top for px, py, w, d, top, _ in obby_slabs() if abs(x - px) <= w - .3 and abs(y - py) <= d - .3]
+    return max(tops) if tops else None
+
+
+def crowd_misplaced(story, rooms):
+    """Name a crowd with nowhere to stand."""
+    import designs
+    kind = (story.get('place') or {}).get('kind')
+    if designs.crowd_flaws(story):
+        return []      # named already
+    want = designs.crowd(story)
+    at = want['at']
+    if at and not (isinstance(at, list) and all(isinstance(q, (list, tuple)) and len(q) in (2, 3) and all(map(_number, q)) for q in at)):
+        return ['place.crowd "at" is a list of places: [[x, y, yaw], ...]']
+    if not want['designs']:
+        return []
+    if not at:
+        return ['A room has no free space for a crowd. Give each one a place: "crowd": {"designs": ["design-name"], "at": [[x, y, yaw], ...]}, '
+                'or use an empty list.'] if kind in rooms else []
+    try:
+        used = floor_used(story)
+    except (TypeError, ValueError, KeyError, AttributeError, IndexError):
+        used = []      # a mark or a move is written wrong, which is its own problem
+    bad = []
+    for x, y, *_ in at:
+        if kind in rooms and not (ROOM[0] <= x <= ROOM[1] and ROOM[2] <= y <= ROOM[3]):
+            bad.append(f'crowd at [{x}, {y}] is in or behind a wall. Keep x from {ROOM[0]:g} to {ROOM[1]:g} and y from {ROOM[2]:g} to {ROOM[3]:g}')
+        elif kind == 'obby' and obby_top(x, y) is None:
+            bad.append(f'crowd at [{x}, {y}] is over lava or on the edge of a pad')
+        elif touches(x, y, used):
+            bad.append(f'crowd at [{x}, {y}] stands where the cast, a creature or a prop goes')
+    return bad
 
 
 class Realm(World):
@@ -811,21 +1009,18 @@ class Realm(World):
         m = Mesh('Obby lava')
         m.face([(-300, -300, 0), (300, -300, 0), (300, 300, 0), (-300, 300, 0)], 'lava')
         self.put(m, (0, 0, -4.), bevel=0)
-        tones = [(.92, .12, .12), (1., .50, .05), (.98, .82, .10), (.20, .76, .22), (.10, .50, .96), (.56, .22, .88)]
+        tones = OBBY_TONES
 
         def slab(m, x, y, w, d, top, c, thick=.35):
             m.span((x - w, y - d, top - thick), (x + w, y + d, top), c), m.span((x - w * .96, y - d * .96, top - thick - .5), (x + w * .96, y + d * .96, top - thick), _grow(c, .45))
         m = Mesh('Obby course')
-        slab(m, 0, -2.5, 5., 7.6, 0., (.86, .88, .92))
+        for spec in obby_slabs():
+            slab(m, *spec)
         for i in range(-5, 5):      # a studded pad with a bright rim
             for j in range(-10, 5):
                 m.span((i + .03, j + .03, -.01), (i + .97, j + .97, .012), (.30, .66, .96) if (i + j) % 2 else (.40, .74, 1.))
         for x0, x1, y0, y1 in ((-5.05, -4.85, -10, 5.1), (4.85, 5.05, -10, 5.1), (-5.05, 5.05, 4.9, 5.1)):
             m.span((x0, y0, -.02), (x1, y1, .12), (1., .84, .12))
-        slab(m, 0, 8.6, 2.6, 2.1, .2, tones[3])
-        for i, (x, y, top) in enumerate(((-.9, 12.2, .6), (.9, 13.8, 1.1), (-.6, 15.5, 1.7))):
-            slab(m, x, y, .75, .6, top, tones[i])
-        slab(m, 0, 19, 3., 2., 2.2, (.98, .96, .90))
         for i in range(-6, 6):
             for j in range(2):
                 m.span((i * .5, 17 + j * .25, 2.2), (i * .5 + .5, 17.25 + j * .25, 2.215), (.04, .04, .05) if (i + j) % 2 else (.96, .96, .95))
@@ -835,16 +1030,7 @@ class Realm(World):
                 a = k / 7
                 m.tube((s * 2.5, 19, 2.4 + a * 3.7), (s * 2.5, 19, 2.65 + a * 3.7), .17, .17, tones[4])
         m.span((-2.9, 18.8, 5.6), (2.9, 19.2, 6.9), (.10, .42, .92))
-        # Floating side courses, so a turned camera still sees a game.
-        for s in (-1, 1):
-            for k in range(8):
-                a = .5 + k * .16
-                q = 10 + 2.2 * k * .7
-                slab(m, s * q * sin(a), q * cos(a) - 1, .9, .9, -1. + .75 * k, tones[(k + (s > 0) * 3) % 6])
-            for k in range(6):
-                y = -6 + k * 2.6
-                slab(m, s * (8.4 + .9 * (k % 2)), y, .8, .8, -1.2 + .55 * (k % 3), tones[(k * 2 + (s > 0)) % 6])
-            # tall coloured towers in the distance
+        for s in (-1, 1):      # tall coloured towers in the distance
             for k in range(5):
                 x, y, h = s * (14 + 7 * k), 34 - 4 * k + 5 * (k % 2), 9 + 5 * ((k * 2) % 3)
                 for z in range(int(h / 2)):

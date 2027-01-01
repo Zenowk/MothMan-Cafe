@@ -1,10 +1,16 @@
+from math import atan2, hypot
 from pathlib import Path
+import random
 import sys
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
+import stage
 import world_gen
+import worlds
 
 KEEP = (-15, -32, 15, 33)
 
@@ -44,6 +50,146 @@ class WorldPlanTests(unittest.TestCase):
     def test_unknown_place(self):
         with self.assertRaises(ValueError):
             world_gen.plan(1, 'moon', None)
+
+
+STORY = {'cast': {'Ann': [0, 0, 0], 'Bob': [1.5, .5, 0]}, 'creatures': {'Big': {'body': 'brute', 'size': 4, 'at': [-2.5, 2.5, 0]}},
+         'lines': [{'move': {'Bob': [2, 6, 0]}}, {'hit': {'Ann': {'how': 'fly', 'by': 'Big'}}}, {'appear': {'Ann': [3, 1, 0]}}]}
+MARKS = [(0, 0), (1.5, .5), (-2.5, 2.5), (2, 6), (3, 1), (1.75, 3.25)]      # the last is half way along the walk
+
+
+def built(kind):
+    """The boxes, prisms and stands of a real set, with the round shapes left out because they need Blender's maths."""
+    r = worlds.Realm.__new__(worlds.Realm)
+    r.kind, r.words, r.crowd, r.live, r.rng, boxes = kind, None, ['x'], [], random.Random(1), []
+    for name in ('put', 'write', '_ground', '_hills', '_peaks'):
+        setattr(r, name, mock.MagicMock())
+
+    def span(self, a, b, key):
+        boxes.append((*a, *b))
+    with mock.patch.object(world_gen.Mesh, 'span', span), mock.patch.object(world_gen.Mesh, 'tube'), mock.patch.object(world_gen.Mesh, 'blob'), \
+            mock.patch.object(world_gen.Mesh, 'bake'):
+        getattr(r, '_' + kind)()
+    return r, boxes
+
+
+class CrowdTests(unittest.TestCase):
+    def clear(self, got, used, wide=.31):
+        self.assertTrue(got)
+        self.assertEqual(len(got), len({q[:2] for q in got}), 'two people in one place')
+        for x, y, *_ in got:
+            self.assertFalse(worlds.touches(x, y, used, wide), (x, y))
+            self.assertFalse(worlds.hides(x, y, used, wide), (x, y))
+            self.assertGreater(min(hypot(x - a, y - b) for a, b in MARKS), .31 + wide + worlds.GAP - .01)
+
+    def test_the_floor_the_story_uses_holds_every_mark_walk_and_fall(self):
+        used = worlds.floor_used(STORY)
+        for x, y in MARKS:
+            self.assertTrue(worlds.touches(x, y, used), (x, y))
+        self.assertFalse(worlds.touches(-6, 9, used))
+        far = {'cast': {'Ann': [0, 0, 0]}, 'lines': [{'hit': {'Ann': {'how': 'fly', 'to': [-5, 6]}}}, {'put': {'mug': [5, 8, 0]}}],
+               'props': [{'name': 'cone', 'kind': 'cone', 'at': [5, 5, 0]}], 'extras': [['NPC', -5, 10, 0]]}
+        for x, y in ((-5, 6), (-2.5, 3), (5, 8), (5, 5), (-5, 10)):
+            self.assertTrue(worlds.touches(x, y, worlds.floor_used(far)), (x, y))
+        self.assertTrue(worlds.hides(0, 3, [(0, 6, 0, 6, .3, True)]))      # between an actor and the lens
+        self.assertFalse(worlds.hides(0, 8, [(0, 6, 0, 6, .3, True)]))
+
+    def test_nobody_on_the_obstacle_course_stands_over_lava(self):
+        boxes = built('obby')[1]
+        for used in (worlds.floor_used(STORY), worlds.floor_used({'cast': {'Ann': [0, 0, 0]}})):
+            got = worlds.crowd_places('obby', used)
+            self.clear(got, used)
+            self.assertGreater(len(got), 10)
+            for x, y, z, _ in got:
+                for dx, dy in ((0, 0), (.3, 0), (-.3, 0), (0, .3), (0, -.3)):      # the pads as they are really built
+                    self.assertTrue(any(a[0] <= x + dx <= a[3] and a[1] <= y + dy <= a[4] and abs(a[5] - z) < .02 for a in boxes), (x, y, z))
+                self.assertFalse(any(a[0] <= x <= a[3] and a[1] <= y <= a[4] and z + .1 < a[2] < z + 1.8 for a in boxes), 'a pad overhead')
+                self.assertGreater(hypot(x, y - 8.6), 2.4 + .31, 'the bar sweeps here')
+        self.assertIsNone(worlds.obby_top(6.5, 3))
+        self.assertEqual(worlds.obby_top(0, 19), 2.2)
+
+    def test_the_arena_crowd_fills_every_stand(self):
+        realm = built('arena')[0]
+        self.assertGreater(len(realm.seats), 200)
+        for seed in range(8):
+            used = worlds.floor_used(STORY)
+            got = worlds.crowd_places('arena', used, seed, realm.seats)
+            self.clear(got, used)
+            self.assertEqual(len(got), worlds.SEATED)
+            self.assertTrue({q[:3] for q in got} <= set(realm.seats))
+            stands = [round(atan2(x, y) / .42) for x, y, *_ in got]
+            self.assertTrue(all(stands.count(k) >= 8 for k in range(-3, 4)), stands)
+            self.assertEqual(len({z for _, _, z, _ in got}), 6)      # every row
+        self.assertEqual(worlds.crowd_places('arena', [], 1, []), [])
+
+    def test_people_on_a_street_keep_off_houses_cars_and_the_walkers(self):
+        size = {'house': 4., 'shop': 4.5, 'block': 5., 'car': 2., 'tree': 1.}
+        for place in stage.STREETS:
+            solid = [(i['x'], i['y'], size.get(i['kind'], .5)) for i in world_gen.plan(3, place, (-3, -4, 3, 6))['items'] if i['kind'] not in ('path', 'drive', 'side_street')]
+
+            def ground(x, y):
+                return 3. if any(hypot(x - a, y - b) < r for a, b, r in solid) else .12 if abs(x) > 2.8 else 0.
+            used = worlds.floor_used(STORY)
+            got = worlds.crowd_places(place, used, 3, None, ground, lane=3.36)
+            self.clear(got, used)
+            for x, y, z, _ in got:
+                self.assertEqual(z, ground(x, y))
+                self.assertTrue(y < 6 or abs(abs(x) - 3.36) > .6, (x, y))
+
+    def test_open_ground_needs_floor_under_it_and_no_wall_in_front(self):
+        used = worlds.floor_used(STORY)
+        for wide in (.31, 1.1):
+            got = worlds.crowd_places('open', used, 1, None, lambda x, y: 0. if x < 5 else None, lambda x, y, z: x > -4, wide)
+            self.clear(got, used, wide)
+            self.assertTrue(all(-4 < x < 5 - .5 for x, *_ in got))      # a ray that meets nothing is not ground
+            self.assertTrue(all(hypot(p[0] - q[0], p[1] - q[1]) >= max(1.5, 2.6 * wide) for i, p in enumerate(got) for q in got[:i]))
+        for floor in (None, lambda x, y: None, lambda x, y: -5., lambda x, y: 9.4):      # nothing, nothing, a cliff, the top of a wall
+            self.assertEqual(worlds.crowd_places('dungeon', used, 1, None, floor), [])
+
+    def test_a_room_takes_a_crowd_only_with_places(self):
+        def flaws(crowd, kind='office'):
+            return ' '.join(worlds.crowd_misplaced(dict(STORY, place={'kind': kind, 'crowd': crowd}), stage.ROOMS))
+        for kind in stage.ROOMS:
+            self.assertIn('Give each one a place', flaws(['fan'], kind))
+            self.assertIn('Give each one a place', flaws({'designs': ['fan'], 'at': []}, kind))
+        self.assertEqual(flaws([]), '')
+        self.assertEqual(flaws({'designs': ['fan'], 'at': [[-2.8, -2.5, 90]]}), '')
+        self.assertIn('behind a wall', flaws({'designs': ['fan'], 'at': [[0, 4, 0]]}))
+        self.assertIn('where the cast', flaws({'designs': ['fan'], 'at': [[0, .4, 0]]}))
+        self.assertIn('over lava', flaws({'designs': ['fan'], 'at': [[6.5, 3, 0]]}, 'obby'))
+        self.assertIn('list of places', flaws({'designs': ['fan'], 'at': 'by the door'}))
+        self.assertEqual(worlds.crowd_places('office', worlds.floor_used(STORY)), [])
+        story = dict(STORY, place={'kind': 'office', 'crowd': ['fan']}, mood='sitcom')
+        self.assertIn('Give each one a place', ' '.join(stage.validate(story)))
+
+    def test_every_crowd_moves_and_streets_are_not_left_out(self):
+        for cheering in (True, False):
+            seen = [worlds.crowd_motion(t / 10, 1.3, cheering) for t in range(80)]
+            self.assertGreater(max(s[0] for s in seen), .08)
+            self.assertGreater(max(s[1] for s in seen) - min(s[1] for s in seen), 2)
+            self.assertTrue(all(0 <= s[0] <= .2 for s in seen))
+        self.assertNotEqual(worlds.crowd_motion(1., 0.), worlds.crowd_motion(1., 3.))
+        film, made = stage.Film.__new__(stage.Film), []
+        film.story, film.inside, film.scene = dict(STORY, place={'kind': 'town', 'crowd': ['fan']}), False, None
+        film.world = mock.MagicMock(spec=['coll', 'verge'], verge=3.72)      # a street has no list of moving things of its own
+        film._ground, film._seen = (lambda x, y, high=0: .12), (lambda x, y, z: True)
+
+        def new(name, me):
+            made.append(SimpleNamespace(name=name, location=None, rotation_euler=None, scale=None))
+            return made[-1]
+        bpy = mock.MagicMock()
+        bpy.data.objects.new = new
+        body = mock.MagicMock(girth=.31, **{'size.return_value': 1.})
+        with mock.patch.object(stage, 'bpy', bpy), mock.patch.object(stage.creatures, 'make', return_value=body), mock.patch.dict('sys.modules', sculpt=mock.MagicMock()):
+            film._crowd(film.story['place'])
+        self.assertEqual(len(film.folk), len(made))
+        self.assertGreater(len(made), 5)
+        turns = []
+        for t in (0., 1.):
+            for ob, live in zip(made, film.folk):
+                ob.location = SimpleNamespace(z=0.)
+                live(t)
+            turns.append([ob.rotation_euler for ob in made])
+        self.assertTrue(all(a != b for a, b in zip(*turns)))
 
 
 if __name__ == '__main__':
