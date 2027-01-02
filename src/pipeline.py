@@ -52,8 +52,8 @@ BRIEFS = {
         'A silent line has no `say` and its seconds in `hold`. A narrated opening has no `who`, a cast name in `voice` and its subject in `on`.\n'
         'Cast from: {cast}. Use two or three. Everyone else belongs to this world, goes in `creatures` and speaks too: {{"Name": {{"design": "short-name", "at": [x, y, yaw]}}}}.\n\n'
         '1. `studio.cmd src/story.py check {slug}` until it passes.\n'
-        '2. Give two fresh readers only this command: `studio.cmd src/story.py read {slug} --reader R1` (then R2). Get their closing answers.\n'
-        '3. `studio.cmd src/story.py verdict {slug}` names the weakest ten seconds. Rewrite that part only. Fix anything both readers missed, even when the scores pass.'),
+        '2. Give two fresh readers only `studio.cmd src/story.py read {slug} --reader R1` (then R2) through the closing check.\n'
+        '3. `studio.cmd src/story.py verdict {slug}` checks scores and story rules. Fix what it names, plus any other gap both readers saw.'),
     'concept': (
         'Everyone outside the main cast gets a reference sheet before anyone models them. The story decides who they are and they belong to its world: whoever would live, work or fight there. Never default to a kind of character from an earlier video or from these examples.\n'
         'You need an image tool. Astra (codex/gpt-6.3-astra) has one. Without it, `studio.cmd src/designs.py concept NAME --run` sends the work to Astra through Codex.\n\n'

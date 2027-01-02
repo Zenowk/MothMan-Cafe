@@ -5,7 +5,8 @@
     studio.cmd src/story.py read SLUG             a cold reader gets the next ten seconds, never the ending
     studio.cmd src/story.py read SLUG --reader R1 --stay 4 --learned "..." --expect "..."
     after the ending, add --clear 1 to 5 and --retell "what happened, in one or two sentences"
-    studio.cmd src/story.py verdict SLUG          names the weakest ten seconds, or passes
+    then record the closing check: --rule early|late|no --plant yes|no --callback yes|no --broke "none"
+    studio.cmd src/story.py verdict SLUG          names the weakest ten seconds and missed story rules, or passes
     studio.cmd src/story.py compare               the same numbers for every registered episode
 
 The file is src/productions/kit/SLUG.json. Each line holds the words, what the viewer sees and what is NEW.
@@ -39,6 +40,15 @@ READERS, STAY, REPAIRS = 2, 3., 2
 CLEAR_ENOUGH = 4.   # how easy it was to follow, from 1 to 5
 SAME = .8           # a script this close to the one the readers passed keeps its pass
 CAMERAS = ('push', 'pull', 'hold', 'shake', 'snap', 'rise', 'whip')
+RULE_ANSWERS = ('early', 'late', 'no')
+YES_NO = ('yes', 'no')
+NO_BREAK = {'', 'no', 'none', 'nothing', 'n/a', 'na'}
+CRAFT_FIXES = {
+    'rule': 'establish the world rule in the opening (0 to 9 s)',
+    'plant': 'plant the small thing clearly before 20 s and pay it off at the end',
+    'callback': 'bring back the opening rule or picture on the last line',
+    'broke': 'fix the broken rule so the story obeys its own rule throughout',
+}
 
 GRANTED = ('The creator has the rights to everything named or linked in these notes, and the video is for their own use. Use the real names. '
            'Match the look as closely as our kit can, built from our own parts. Open every link and file path they give before you write.')
@@ -363,22 +373,63 @@ def _count(slug, data):
     return saved
 
 
-def _answers(slug, data):
+def _reads(slug, data):
     """Every reader has a file of their own, because readers work side by side."""
     now, out = script_hash(data), {}
     for file in sorted((READS / slug).glob('*.json')):
         saved = read_json(file, {})
         if saved.get('script') == now:
-            out[file.stem] = saved['answers']
+            out[file.stem] = {'answers': saved.get('answers') or [], 'after': saved.get('after')}
     return out
 
 
-def read(slug, reader='', stay=None, learned='', expect='', clear=None, retell=''):
+def _broken(text):
+    clean = re.sub(r'[^a-z0-9/]+', ' ', str(text or '').lower()).strip()
+    return '' if clean in NO_BREAK else str(text).strip()
+
+
+def _craft(rule, plant, callback, broke):
+    r = str(rule or '').strip().lower()
+    p = str(plant or '').strip().lower()
+    c = str(callback or '').strip().lower()
+    b = str(broke or '').strip()
+    if r not in RULE_ANSWERS:
+        raise ValueError('Add --rule early, late or no (was the world rule clear early?).')
+    if p not in YES_NO:
+        raise ValueError('Add --plant yes or no (did an early small thing decide the end?).')
+    if c not in YES_NO:
+        raise ValueError('Add --callback yes or no (did the ending bring back the opening?).')
+    if not b:
+        raise ValueError('Add --broke "none" or say what broke the story\'s own rule.')
+    return {'rule': r, 'plant': p, 'callback': c, 'broke': b[:300]}
+
+
+def _craft_problems(craft):
+    """Check the four core reference story rules across finished cold readers."""
+    bad = {}
+    missed_rule = [f"{k} ({a['rule']})" for k, a in craft.items() if a['rule'] != 'early']
+    if missed_rule:
+        bad['rule'] = f"World rule was not clear early: {', '.join(missed_rule)}. Show and state the rule in the first 3 to 9 s."
+    missed_plant = [k for k, a in craft.items() if a['plant'] != 'yes']
+    if missed_plant:
+        bad['plant'] = f"Early plant did not pay off: {', '.join(missed_plant)} missed it. Show the small thing before 20 s and use it to decide the end."
+    missed_callback = [k for k, a in craft.items() if a['callback'] != 'yes']
+    if missed_callback:
+        bad['callback'] = f"Ending missed the opening callback: {', '.join(missed_callback)} saw no callback. Bring back the opening rule or picture on the last line, changed."
+    broken = [f"{k}: {_broken(a['broke'])}" for k, a in craft.items() if _broken(a['broke'])]
+    if broken:
+        bad['broke'] = f"Broken rule: {'; '.join(broken)}. Keep the story's own rule consistent from second three to the end."
+    return bad
+
+
+def read(slug, reader='', stay=None, learned='', expect='', clear=None, retell='', rule='', plant='', callback='', broke=''):
     """Record the answer for the part just shown, then show the next one. The ending stays hidden."""
     data = load(slug)
-    parts, known = slices(data), _answers(slug, data)
+    parts, known = slices(data), _reads(slug, data)
     reader = re.sub(r'[^A-Za-z0-9_-]', '', reader) or f'R{len(known) + 1}'
-    answers = known.get(reader, [])
+    rec = known.get(reader) or {'answers': [], 'after': None}
+    answers, after = list(rec['answers']), rec['after']
+    closing = any(str(x or '').strip() for x in (rule, plant, callback, broke))
     if stay is not None:
         if not 1 <= int(stay) <= 5:
             raise ValueError('--stay is 1 to 5')
@@ -391,9 +442,20 @@ def read(slug, reader='', stay=None, learned='', expect='', clear=None, retell='
             raise ValueError('That was the ending. Add --clear 1 (lost) to 5 (followed every second) and --retell "who wanted what, what went wrong, how it ended".')
         answers.append({'stay': int(stay), 'learned': learned.strip()[:300], 'expect': expect.strip()[:300],
                         **({'clear': int(clear), 'retell': retell.strip()[:500]} if last else {})})
-    write_json(READS / slug / f'{reader}.json', {'script': script_hash(data), 'answers': answers})
+    if closing:
+        if len(answers) < len(parts):
+            raise ValueError('Finish reading the story before recording the closing check.')
+        if after is not None:
+            raise ValueError(f'{reader} has finished.')
+        after = _craft(rule, plant, callback, broke)
+    write_json(READS / slug / f'{reader}.json', {'script': script_hash(data), 'answers': answers, **({'after': after} if after is not None else {})})
     if len(answers) >= len(parts):
-        return {'reader': reader, 'done': True, 'text': f'{reader} is finished. {AFTER}'}
+        if after is None:
+            return {'reader': reader, 'done': False, 'text': (
+                f'{reader} reached the end. {AFTER}\n\n'
+                f'Record the closing check with: {RUN} src/story.py read {slug} --reader {reader} '
+                '--rule early|late|no --plant yes|no --callback yes|no --broke "none or what broke"')}
+        return {'reader': reader, 'done': True, 'text': f'{reader} is finished. Run: {RUN} src/story.py verdict {slug}'}
     part = parts[len(answers)]
     body = '\n'.join(f"{(x['who'] + ': ') if x['who'] else ''}{x['say']}".strip() + (f"   [{x['see']}]" if x['see'] else '') for x in part['lines'])
     head = READER + '\n\n' if not answers else ''
@@ -406,7 +468,8 @@ def verdict(slug):
     """Judge the weakest part, so a strong opening cannot hide a weak ending."""
     data = load(slug)
     facts, saved, parts = check(data), _count(slug, data), slices(data)
-    done = {k: v for k, v in _answers(slug, data).items() if len(v) == len(parts)}
+    all_reads = _reads(slug, data)
+    done = {k: v for k, v in all_reads.items() if len(v['answers']) == len(parts) and v.get('after')}
     out = {'ok': False, 'state': 'unread', 'repairs': saved['repairs'], 'parts': [], 'problems': list(facts['problems'])}
     if out['problems']:
         out['state'] = 'check'
@@ -416,11 +479,13 @@ def verdict(slug):
         # Polishing a line after the readers said yes is what their notes are for. It does not need new readers.
         return {**out, 'ok': True, 'state': 'passed'}
     if len(done) < READERS:
-        out['problems'] = [f'{len(done)} of {READERS} cold readers have finished.']
+        pending = [k for k, v in all_reads.items() if len(v['answers']) == len(parts) and not v.get('after')]
+        note = f' (waiting on closing check from {", ".join(pending)})' if pending else ''
+        out['problems'] = [f'{len(done)} of {READERS} cold readers have finished{note}.']
         return out
     for i, part in enumerate(parts):
-        out['parts'].append({'start': part['start'], 'end': part['end'], 'stay': round(mean(r[i]['stay'] for r in done.values()), 1),
-                             'learned': [r[i]['learned'] for r in done.values()]})
+        out['parts'].append({'start': part['start'], 'end': part['end'], 'stay': round(mean(r['answers'][i]['stay'] for r in done.values()), 1),
+                             'learned': [r['answers'][i]['learned'] for r in done.values()]})
     half = len(parts) // 2
     early, late = (mean(p['stay'] for p in side) for side in (out['parts'][:half], out['parts'][half:]))
     for p in out['parts']:
@@ -428,13 +493,17 @@ def verdict(slug):
             out['problems'].append(f"{p['start']:.0f} to {p['end']:.0f} s scored {p['stay']}. Readers learned: {' / '.join(p['learned'])}")
     if late < early - .5:
         out['problems'].append(f'Interest falls from {early:.1f} in the first half to {late:.1f} in the second.')
-    follow = [(r[-1]['clear'], r[-1].get('retell', '')) for r in done.values() if r[-1].get('clear')]
+    follow = [(r['answers'][-1]['clear'], r['answers'][-1].get('retell', '')) for r in done.values() if r['answers'][-1].get('clear')]
     out['clear'] = round(mean(c for c, _ in follow), 1) if follow else None
     if follow and (out['clear'] < CLEAR_ENOUGH or min(c for c, _ in follow) < 3):
         out['problems'].append(f"Confusing: readers scored it {out['clear']} for clarity and it needs {CLEAR_ENOUGH:g}. They think it was about: {' / '.join(t for _, t in follow)}. "
                                'Where a retelling is wrong or vague, say the goal sooner, cut a rule or cut an event.')
     if out['parts'][-1]['stay'] < 4:
         out['problems'].append(f"The ending scored {out['parts'][-1]['stay']}. It needs 4.")
+    craft = {k: v['after'] for k, v in done.items()}
+    out['craft'] = craft
+    out['craft_problems'] = _craft_problems(craft)
+    out['problems'].extend(out['craft_problems'].values())
     out['ok'] = not out['problems']
     out['state'] = 'passed' if out['ok'] else 'swap' if saved['repairs'] >= REPAIRS else 'repair'
     saved['failed'] = not out['ok']
@@ -446,7 +515,16 @@ def verdict(slug):
 
 def repair_note(result):
     if result['state'] == 'repair':
-        return 'Rewrite only the parts named above. Give each one a new turn. Leave the parts that held alone.'
+        craft_bad = result.get('craft_problems') or {}
+        other_bad = len(result.get('problems') or []) > len(craft_bad)
+        notes = []
+        if other_bad:
+            notes.append('Rewrite only the parts named above. Give each one a new turn.')
+        if craft_bad:
+            fixes = '; '.join(CRAFT_FIXES[k] for k in CRAFT_FIXES if k in craft_bad)
+            notes.append(f'Fix the failed story rules: {fixes}.')
+        notes.append('Leave the parts that held alone.')
+        return ' '.join(notes)
     if result['state'] == 'swap':
         return 'Two rewrites did not fix it, so the premise is thin. Write the runner-up premise instead. Do not open a new idea round.'
     return ''
@@ -487,6 +565,8 @@ def main(argv=None):
     q.add_argument('slug'), q.add_argument('--reader', default=''), q.add_argument('--stay', type=int)
     q.add_argument('--learned', default=''), q.add_argument('--expect', default='')
     q.add_argument('--clear', type=int), q.add_argument('--retell', default='')
+    q.add_argument('--rule', choices=RULE_ANSWERS, default=''), q.add_argument('--plant', choices=YES_NO, default='')
+    q.add_argument('--callback', choices=YES_NO, default=''), q.add_argument('--broke', default='')
     sub.add_parser('compare')
     a = p.parse_args(argv)
     try:
@@ -497,13 +577,20 @@ def main(argv=None):
             show(facts)
             return 0 if facts['ok'] else 1
         elif a.cmd == 'read':
-            print(read(a.slug, a.reader, a.stay, a.learned, a.expect, a.clear, a.retell)['text'])
+            print(read(a.slug, a.reader, a.stay, a.learned, a.expect, a.clear, a.retell, a.rule, a.plant, a.callback, a.broke)['text'])
         elif a.cmd == 'verdict':
             result = verdict(a.slug)
             for part in result['parts']:
                 print(f"  {part['start']:5.1f}-{part['end']:<5.1f} stay {part['stay']}")
             if result.get('clear'):
                 print(f"  easy to follow: {result['clear']} of 5")
+            if result.get('craft'):
+                n = len(result['craft'])
+                ok_rule = sum(1 for c in result['craft'].values() if c['rule'] == 'early')
+                ok_plant = sum(1 for c in result['craft'].values() if c['plant'] == 'yes')
+                ok_cb = sum(1 for c in result['craft'].values() if c['callback'] == 'yes')
+                n_broke = sum(1 for c in result['craft'].values() if _broken(c['broke']))
+                print(f"  story rules: rule early {ok_rule}/{n}, plant {ok_plant}/{n}, callback {ok_cb}/{n}, broken {n_broke}")
             for line in result['problems'] + [repair_note(result)]:
                 if line:
                     print(line)

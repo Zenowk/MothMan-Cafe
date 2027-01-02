@@ -224,11 +224,13 @@ class Scale:
 
 
 class LineTests(Bench):
-    def read_all(self, slug, data, reader, clear=5):
+    def read_all(self, slug, data, reader, clear=5, rule='early', plant='yes', callback='yes', broke='none', close=True):
         parts = story.slices(data)
         for i in range(len(parts)):
             last = dict(clear=clear, retell='A lift wants rent and the man inside has to pay it.') if i == len(parts) - 1 else {}
             story.read(slug, reader, stay=5, learned='a thing', expect='more', **last)
+        if close:
+            story.read(slug, reader, rule=rule, plant=plant, callback=callback, broke=broke)
 
     def test_a_confusing_story_fails_even_when_people_stay(self):
         self.start()
@@ -237,6 +239,61 @@ class LineTests(Bench):
         result = story.verdict('lift-test')
         self.assertFalse(result['ok'])
         self.assertIn('Confusing', result['problems'][0])
+
+    def test_verdict_gates_reference_story_rules_in_reader_checks(self):
+        self.start()
+        data = self.write(good_story())
+        # Waiting on closing check keeps the story unread rather than passing.
+        self.read_all('lift-test', data, 'R1', close=False), self.read_all('lift-test', data, 'R2', close=False)
+        waiting = story.verdict('lift-test')
+        self.assertEqual(waiting['state'], 'unread')
+        self.assertIn('closing check', waiting['problems'][0])
+
+        # Each core reference rule failure fails verdict() and is named in problems and repair_note().
+        cases = (
+            ({'rule': 'no'}, 'World rule was not clear early', 'world rule in the opening'),
+            ({'rule': 'late'}, 'World rule was not clear early', 'world rule in the opening'),
+            ({'plant': 'no'}, 'Early plant did not pay off', 'plant the small thing'),
+            ({'callback': 'no'}, 'Ending missed the opening callback', 'opening rule or picture'),
+            ({'broke': 'Lift opened for free'}, 'Broken rule: R2: Lift opened for free', 'broken rule'),
+        )
+        for idx, (bad, problem_text, note_text) in enumerate(cases):
+            slug = f'rule-case-{idx}'
+            case_data = self.write(good_story(slug))
+            self.read_all(slug, case_data, 'R1')
+            self.read_all(slug, case_data, 'R2', **bad)
+            result = story.verdict(slug)
+            self.assertFalse(result['ok'], bad)
+            self.assertEqual(result['state'], 'repair', bad)
+            self.assertIn(problem_text, ' '.join(result['problems']), bad)
+            self.assertIn(note_text, story.repair_note(result), bad)
+
+        # Passes when both readers confirm all four rules (including "Nothing." for broke).
+        ok_data = self.write(good_story('rule-pass'))
+        self.read_all('rule-pass', ok_data, 'R1', broke='none')
+        self.read_all('rule-pass', ok_data, 'R2', broke='Nothing.')
+        passed = story.verdict('rule-pass')
+        self.assertTrue(passed['ok'], passed)
+        self.assertEqual(passed['state'], 'passed')
+        self.assertEqual(passed['problems'], [])
+        self.assertEqual(story.repair_note(passed), '')
+
+    def test_closing_check_requires_finishing_story_and_all_fields(self):
+        self.start()
+        data = self.write(good_story())
+        with self.assertRaisesRegex(ValueError, 'Finish reading'):
+            story.read('lift-test', 'R1', rule='early', plant='yes', callback='yes', broke='none')
+        self.read_all('lift-test', data, 'R1', close=False)
+        with self.assertRaisesRegex(ValueError, '--plant'):
+            story.read('lift-test', 'R1', rule='early')
+        done = story.read('lift-test', 'R1', rule='early', plant='yes', callback='yes', broke='none')
+        self.assertTrue(done['done'])
+        with self.assertRaisesRegex(ValueError, 'finished'):
+            story.read('lift-test', 'R1', rule='early', plant='yes', callback='yes', broke='none')
+        self.read_all('lift-test', data, 'R2', close=False)
+        with mock.patch('builtins.print'):
+            self.assertEqual(story.main(['read', 'lift-test', '--reader', 'R2', '--rule', 'early', '--plant', 'yes', '--callback', 'yes', '--broke', 'none']), 0)
+            self.assertEqual(story.main(['verdict', 'lift-test']), 0)
 
     def test_readers_are_asked_about_the_craft_only_after_the_ending(self):
         self.start()
