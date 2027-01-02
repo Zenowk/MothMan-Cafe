@@ -24,7 +24,7 @@ SHAPES = ('box', 'ball', 'cone', 'tube', 'plate', 'loft', 'ring', 'cloth', 'skir
 FLAT_SHAPES = ('box', 'plate', 'picture')
 FLAT_MIN_SPAN, FLAT_MIN_AREA = .75, .70      # studs and square studs: smaller faces skip relief
 SET_MIN_SPAN, SET_MIN_AREA = .80, 1.00       # metres and square metres for large set faces (walls, floors)
-DEFAULT_MAPS, DEFAULT_RELIEF = True, True
+DEFAULT_MAPS, DEFAULT_RELIEF = True, False
 POM_STEPS = 4
 POM_STEP_GROUP = 'Sculpt POM Step'
 STYLISED = ('cloth', 'leather', 'metal', 'wood', 'stone', 'scales')
@@ -32,23 +32,23 @@ POLYHAVEN = {'brick': 'brick', 'concrete': 'concrete', 'plaster': 'plaster', 'as
 MAP_SUFFIXES = ('.png', '.jpg', '.jpeg', '.webp')
 # tile (per stud), normal strength, relief depth (UV units), rough spread, mean rough, mean linear luminance (None = direct multiply)
 MAP_STYLE = {
-    'cloth': (.90, .55, .025, .22, .50, None),
-    'leather': (.85, .60, .030, .30, .50, None),
-    'metal': (.55, .55, .035, .35, .50, None),
-    'wood': (.45, .65, .040, .28, .50, None),
-    'stone': (.50, .75, .050, .22, .50, None),
-    'scales': (.75, .75, .045, .35, .50, None),
-    'brick': (.26, .80, .045, .35, .53, .12),
-    'concrete': (.24, .55, .025, .30, .74, .24),
-    'plaster': (.28, .45, .020, .25, .92, .38),
-    'asphalt': (.26, .65, .025, .35, .77, .10),
-    'rock': (.25, .80, .045, .30, .80, .34),
+    'cloth': (2.00, .38, .015, .16, .50, None),
+    'leather': (2.00, .42, .018, .24, .50, None),
+    'metal': (.90, .38, .020, .24, .50, None),
+    'wood': (.45, .62, .040, .26, .50, None),
+    'stone': (.50, .72, .050, .22, .50, None),
+    'scales': (.75, .70, .040, .32, .50, None),
+    'brick': (.26, .78, .050, .32, .53, .12),
+    'concrete': (.24, .50, .020, .28, .74, .24),
+    'plaster': (.28, .40, .015, .22, .92, .38),
+    'asphalt': (.26, .60, .020, .32, .77, .10),
+    'rock': (.25, .78, .050, .30, .80, .34),
 }
 # rough, metal, grain, grain size (per stud), depth of the grain, colour spread, then extras
 SURFACES = {
     'skin': (.48, 0, 'noise', 7, .10, .10, {'Subsurface Weight': .08}), 'plastic': (.34, 0, None, 1, 0, .04, {'Coat Weight': .25}),
-    'cloth': (.86, 0, 'weave', 10, .35, .16, {'Sheen Weight': .25}), 'leather': (.50, 0, 'cells', 24, .14, .12, {'Coat Weight': .12}),
-    'metal': (.30, .85, 'brushed', 6, .10, .22, {}), 'gold': (.24, .9, 'noise', 9, .06, .14, {}), 'rust': (.72, .45, 'noise', 5, .5, .55, {}),
+    'cloth': (.88, 0, 'weave', 10, .35, .16, {'Sheen Weight': .30}), 'leather': (.44, 0, 'cells', 24, .14, .12, {'Coat Weight': .18}),
+    'metal': (.26, .88, 'brushed', 6, .10, .22, {}), 'gold': (.24, .9, 'noise', 9, .06, .14, {}), 'rust': (.72, .45, 'noise', 5, .5, .55, {}),
     'scales': (.42, 0, 'scales', 7, .85, .30, {'Coat Weight': .3}), 'fur': (.92, 0, 'fur', 14, .55, .16, {'Sheen Weight': .5}),
     'hair': (.64, 0, 'fur', 7, .5, .34, {'Coat Weight': .04}), 'bone': (.56, 0, 'noise', 6, .3, .22, {}), 'stone': (.88, 0, 'rock', 3.4, .9, .34, {}),
     'wood': (.70, 0, 'wood', 2.6, .5, .40, {}), 'rubber': (.66, 0, None, 1, 0, .05, {}), 'slime': (.10, 0, 'noise', 2, .15, .18, {'Coat Weight': .9, 'Subsurface Weight': .3}),
@@ -1228,22 +1228,22 @@ def _stylised_fields(kind, size=512):
     axis = np.linspace(0., 1., size, endpoint=False, dtype=np.float64)
     u, v = np.meshgrid(axis, axis)      # u: left->right, v: top->bottom
     if kind == 'cloth':
-        n = 6.
-        # Continuous over/under weave: warp rides high when cos > 0 and dips smoothly under weft at cell edges.
+        n = 8.
+        # Fine, soft matte fabric weave: subtle over/under threads and gentle cloth fold.
         phase_u, phase_v = pi * u * n, pi * v * n
-        ribbon_u = np.sin(np.clip(((v * n) % 1. - .07) / .86, 0., 1.) * pi) ** .42
-        ribbon_v = np.sin(np.clip(((u * n) % 1. - .07) / .86, 0., 1.) * pi) ** .42
+        ribbon_u = np.sin(np.clip(((v * n) % 1. - .05) / .90, 0., 1.) * pi) ** .35
+        ribbon_v = np.sin(np.clip(((u * n) % 1. - .05) / .90, 0., 1.) * pi) ** .35
         arch = np.cos(phase_u) * np.cos(phase_v)
-        wu = ribbon_u * (.48 + .52 * np.clip(arch, -1., 1.))
-        wv = ribbon_v * (.48 - .52 * np.clip(arch, -1., 1.))
+        wu = ribbon_u * (.52 + .48 * np.clip(arch, -1., 1.))
+        wv = ribbon_v * (.52 - .48 * np.clip(arch, -1., 1.))
         weave = np.maximum(wu, wv)
         fold = .5 + .5 * np.sin(tau * (u + v))
-        h = np.clip(.16 + .70 * weave + .12 * fold, 0., 1.)
-        r = np.clip(.66 - .24 * weave - .04 * fold, .15, .85)
-        c = np.clip(.78 + .19 * weave + .03 * fold, .65, 1.)
-        return c, r, h, 7.5
+        h = np.clip(.34 + .52 * weave + .10 * fold, 0., 1.)
+        r = np.clip(.64 - .16 * weave - .04 * fold, .25, .85)
+        c = np.clip(.86 + .11 * weave + .02 * fold, .74, 1.)
+        return c, r, h, 5.0
     if kind == 'leather':
-        rng, cells = np.random.default_rng(19), 7
+        rng, cells = np.random.default_rng(19), 10
         pts = np.stack(((np.arange(cells)[:, None] + .18 + .64 * rng.random((cells, cells))) / cells,
                         (np.arange(cells)[None, :] + .18 + .64 * rng.random((cells, cells))) / cells), axis=-1).reshape(-1, 2)
         d1 = np.full_like(u, 9.)
@@ -1257,37 +1257,31 @@ def _stylised_fields(kind, size=512):
             closer = d < d1
             d2 = np.where(closer, d1, np.minimum(d2, d))
             d1 = np.where(closer, d, d1)
-        pad = _smoothstep(.0, .28, d2 - d1) * (1. - .14 * np.clip(d1 / .75, 0., 1.) ** 2)
+        pad = _smoothstep(.0, .24, d2 - d1) * (1. - .12 * np.clip(d1 / .75, 0., 1.) ** 2)
         crease = .5 + .5 * np.cos(tau * (u - v) + .5 * np.sin(tau * v))
-        h = np.clip(.34 + .54 * pad + .10 * crease, 0., 1.)
-        r = np.clip(.64 - .28 * pad - .04 * crease, .15, .85)
-        c = np.clip(.82 + .15 * pad + .03 * crease, .68, 1.)
-        return c, r, h, 5.5
+        h = np.clip(.48 + .40 * pad + .10 * crease, 0., 1.)
+        r = np.clip(.64 - .28 * pad - .05 * crease, .15, .85)
+        c = np.clip(.86 + .11 * pad + .02 * crease, .74, 1.)
+        return c, r, h, 4.2
     if kind == 'metal':
-        gx = np.minimum((u * 2.) % 1., 1. - (u * 2.) % 1.)
-        gy = np.minimum((v * 2.) % 1., 1. - (v * 2.) % 1.)
-        edge = np.minimum(gx, gy)
-        plate = _smoothstep(.016, .052, edge)
-        rivets = np.zeros_like(u)
-        for rx in (.09, .41, .59, .91):
-            for ry in (.09, .41, .59, .91):
-                dx = np.minimum(np.abs(u - rx), 1. - np.abs(u - rx))
-                dy = np.minimum(np.abs(v - ry), 1. - np.abs(v - ry))
-                rivets = np.maximum(rivets, _smoothstep(.032, .012, np.sqrt(dx * dx + dy * dy)))
+        # Clean forged/brushed metal: directional grain, subtle hammered sheen and crisp wear scratches (no baked tile grid).
+        brush = (.45 * np.sin(tau * (v * 18. + .12 * np.sin(tau * u * 2.)))
+                 + .30 * np.sin(tau * (v * 37. - .08 * np.cos(tau * u * 3.)))
+                 + .25 * np.sin(tau * (v * 61. + .06 * np.sin(tau * u * 5.))))
+        hammer = (.5 + .5 * np.sin(tau * (u * 2. + .3 * np.sin(tau * v * 2.)))
+                  * np.cos(tau * (v * 2. - .25 * np.cos(tau * u * 2.))))
         scratches = np.zeros_like(u)
-        for a, b, x0, y0, length in ((.38, .92, .22, .26, .18), (-.55, .83, .71, .68, .15), (.18, .98, .66, .24, .12)):
+        for a, b, x0, y0, length in ((.38, .92, .22, .26, .16), (-.55, .83, .71, .68, .14), (.18, .98, .66, .24, .11), (.86, -.51, .35, .78, .13)):
             du, dv = u - x0, v - y0
             du -= np.round(du)
             dv -= np.round(dv)
             along = du * a + dv * b
             across = np.abs(-du * b + dv * a)
-            scratches = np.maximum(scratches, _smoothstep(.0045, .001, across) * _smoothstep(length, length * .6, np.abs(along)))
-        brush = .018 * np.sin(tau * (v * 22. + .18 * np.sin(tau * u * 2.)))
-        rim = _smoothstep(.04, .065, edge) * (1. - _smoothstep(.065, .11, edge))
-        h = np.clip(.20 + .68 * plate + .10 * rivets - .18 * scratches + brush, 0., 1.)
-        r = np.clip(.44 + .32 * (1. - plate) + .26 * scratches - .08 * rivets + brush * 1.5, .15, .85)
-        c = np.clip(.74 + .22 * plate + .05 * rim + .04 * rivets - .10 * scratches, .65, 1.)
-        return c, r, h, 8.
+            scratches = np.maximum(scratches, _smoothstep(.0035, .0008, across) * _smoothstep(length, length * .6, np.abs(along)))
+        h = np.clip(.54 + .08 * hammer + .035 * brush - .22 * scratches, 0., 1.)
+        r = np.clip(.46 - .08 * hammer + .06 * brush + .32 * scratches, .15, .85)
+        c = np.clip(.91 + .06 * hammer + .02 * brush - .08 * scratches, .74, 1.)
+        return c, r, h, 4.5
     if kind == 'wood':
         rows = 3.
         row = np.floor(v * rows).astype(int)

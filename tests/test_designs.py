@@ -1157,6 +1157,37 @@ class PbrSurfaceTests(unittest.TestCase):
             self.assertNotIn('ShaderNodeTexImage', types(m_fb))
             self.assertIn('ShaderNodeTexNoise', types(m_fb))
 
+    def test_pbr_maps_are_default_and_relief_is_opt_in(self):
+        # Winning defaults from pbr-compare: PBR maps on, POM relief off by default (opt-in only).
+        self.assertTrue(sculpt.DEFAULT_MAPS)
+        self.assertFalse(sculpt.DEFAULT_RELIEF)
+        # Cloth (matte), leather (satin) and metal (glossy metallic) stay clearly separated.
+        c_rough, c_metal = sculpt.SURFACES['cloth'][:2]
+        l_rough, l_metal = sculpt.SURFACES['leather'][:2]
+        m_rough, m_metal = sculpt.SURFACES['metal'][:2]
+        self.assertGreater(c_rough - l_rough, .30)
+        self.assertGreater(l_rough - m_rough, .10)
+        self.assertEqual((c_metal, l_metal), (0, 0))
+        self.assertGreater(m_metal, .80)
+        # Calling paint() and apply_set_pbr() with default flags uses PBR maps without POM relief.
+        calls = []
+        large_box = {'on': 'torso', 'kind': 'box', 'size': [1.6, .2, 1.4], 'material': 'metal', 'color': [.7, .7, .7]}
+        with mock.patch.object(sculpt, 'surface', side_effect=lambda k, rgb, *a, **kw: calls.append((k, kw.get('maps'), kw.get('relief')))):
+            sculpt.paint(large_box, (.5, .5, .5))
+        self.assertEqual(calls, [('metal', True, False)])
+        with TemporaryDirectory() as tmp:
+            sdir, pdir = Path(tmp) / 'surfaces', Path(tmp) / 'polyhaven'
+            sculpt.make_maps(sdir, pdir, size=32)
+            bpy = fake_bpy()
+            mat = bpy.data.materials.new('SetWall')
+            bsdf = mat.node_tree.nodes['Principled BSDF']
+            with mock.patch.dict('sys.modules', bpy=bpy), mock.patch.object(sculpt, 'SURFACE_DIR', sdir), mock.patch.object(sculpt, 'POLYHAVEN_DIR', pdir):
+                ok = sculpt.apply_set_pbr(mat.node_tree, bsdf, 'wood', (.4, .28, .18), flat=True)
+            self.assertTrue(ok)
+            types = [n.bl_idname for n in mat.node_tree.nodes]
+            self.assertIn('ShaderNodeTexImage', types)
+            self.assertNotIn('ShaderNodeGroup', types)
+
 
 if __name__ == '__main__':
     unittest.main()

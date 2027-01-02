@@ -56,7 +56,7 @@ still blocky, and covered in sculpted hair, clothes, armour, straps, buttons, tr
                                         "row": true lines three eyes up. "brow" a colour, "brow_size" 1.3 thicker. Inside "eye", "lid" 0 to 0.9 is a heavy upper lid
                                         shape round, almond, tall or narrow, pupil round, slit, big or none, "glow": true for shining eyes
  "voice": "NPC_Male", "pitch": 2,
- "maps": true, "relief": true,          optional PBR map sets and parallax relief (large flat faces only). Set false to use plain procedural shading
+ "maps": true, "relief": false,         optional PBR map sets (on by default) and parallax relief (off by default, large flat faces only)
  "shapes": [ ... ]                      at least LEAST different ones, in at least KINDS materials. Good ones use 30 to 80.
                                         Copies of one shape count once, also when moved, turned or recoloured. Hidden parts count for nothing
 }
