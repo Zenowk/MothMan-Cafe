@@ -119,6 +119,58 @@ class SoundTests(Bench):
             x = np.asarray(make(rng))
             self.assertTrue(np.isfinite(x).all() and np.abs(x).max() > .05, name)
 
+    def test_cue_levels_and_layered_impacts(self):
+        from scipy import signal
+        db = {name: level for name, (_, level) in story_sound.SOUNDS.items()}
+        for hero in ('boom', 'punch', 'thud', 'bonk'):
+            self.assertGreaterEqual(db[hero], -13, hero)
+            self.assertGreaterEqual(db[hero] - db['whoosh'], 5, hero)
+            self.assertGreaterEqual(db[hero] - db['step'], 14, hero)
+        self.assertGreaterEqual(db['sting'], -16)
+
+        def band_share(x, lo, hi):
+            sos = signal.butter(2, (lo, hi), btype='bandpass', fs=story_sound.RATE, output='sos')
+            y = signal.sosfilt(sos, x)
+            return float(np.sqrt(np.mean(y * y)) / (np.sqrt(np.mean(x * x)) + 1e-9))
+
+        rng = np.random.default_rng(7)
+        for name in ('punch', 'boom', 'sting'):
+            x = np.asarray(story_sound.SOUNDS[name][0](rng), np.float32)
+            self.assertGreater(band_share(x, 1200, 8000), .15, name)
+            self.assertGreater(band_share(x, 25, 120), .25, name)
+        whoosh = np.asarray(story_sound.SOUNDS['whoosh'][0](rng), np.float32)
+        self.assertGreater(band_share(whoosh, 25, 120), .05)
+        self.assertGreater(band_share(whoosh, 120, 1200), .40)
+
+    def test_pre_punchline_and_pre_impact_silence_drops(self):
+        data = good_story()
+        data['lines'][5]['hit'] = {'Nora': {'how': 'flat', 'by': 'Finn', 'at': .6}}
+        rows = story.timed(data)
+        found = story_sound.drops(data, rows)
+        laugh_starts = [start for start, _, line in rows if line.get('laugh') and not line.get('turn') and start > 1]
+        self.assertGreaterEqual(len(laugh_starts), 3)
+        for start in laugh_starts:
+            self.assertTrue(any(abs(a - (start - .30)) < .02 and b > start and g == 0. for a, b, g in found), start)
+        hit_at = rows[5][0] + .6
+        self.assertTrue(any(abs(a - (hit_at - .16)) < .02 and abs(b - hit_at) < .02 and g <= .03 for a, b, g in found))
+        spec = story_sound.spec(data, rows)
+        self.assertEqual(len(spec.cuts), len(story_sound.rests(rows)) + len(found))
+        self.assertTrue(all(g <= .02 for _, _, g in story_sound.rests(rows)))
+        before = story_sound.mark(data, None)
+        data['lines'][3]['laugh'] = False
+        self.assertNotEqual(before, story_sound.mark(data, None))
+        # Room bed drops to zero during a hard pre-punchline cut when no SFX overlaps.
+        quiet_story = {'id': 'drop-bed', 'mood': 'sitcom', 'cast': {'Nora': [0, 0, 0]},
+                       'lines': [{'who': 'Nora', 'say': 'setup line one two three', 'hold': .4},
+                                 {'who': 'Nora', 'say': 'punchline lands now', 'laugh': True}]}
+        qrows = story.timed(quiet_story)
+        qspec = story_sound.spec(quiet_story, qrows)
+        bus = np.zeros((round((qrows[-1][1] + .5) * story_sound.RATE), 2), np.float32)
+        qspec.foley(bus, np.random.default_rng(3))
+        drop_a, drop_b, _ = story_sound.drops(quiet_story, qrows)[0]
+        sl = bus[round((drop_a + .02) * story_sound.RATE):round((drop_b - .02) * story_sound.RATE)]
+        self.assertAlmostEqual(float(np.max(np.abs(sl))), 0., places=6)
+
     def test_unknown_directions_are_named(self):
         data = good_story()
         data['lines'][0].update(sound='kazoo', do='levitate')
