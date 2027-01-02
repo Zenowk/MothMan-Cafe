@@ -306,6 +306,9 @@ class Realm(World):
         if self.time not in TIMES:
             raise ValueError(f'time must be one of {", ".join(TIMES)}')
         self.scene, self.seed, self.place = scene, int(place.get('seed', 1)), self.kind
+        import sculpt
+        self.use_maps = bool(place.get('maps', sculpt.DEFAULT_MAPS))
+        self.use_relief = bool(place.get('relief', sculpt.DEFAULT_RELIEF) and self.use_maps)
         self.look, self.scale, self.keep, self.surface = dict(TIMES[self.time]), 1., None, None
         self.ground = self.lawn = self.road_half = 0.
         if self.kind == 'dungeon':
@@ -344,19 +347,24 @@ class Realm(World):
         self.update(0.)
 
     def mat(self, key):
-        """A colour (r, g, b), optionally with glow and roughness, or one of world_gen's own materials by name."""
+        """A colour (r, g, b), optionally with glow, roughness and a set surface kind, or one of world_gen's own materials by name."""
         if not isinstance(key, tuple) or key in self.mats:
             return super().mat(key)
         import bpy
         rgb, glow, rough = key[:3], key[3] if len(key) > 3 else 0., key[4] if len(key) > 4 else .7
+        surf = key[5] if len(key) > 5 else None
         if self.paint and not glow:
             rgb = _tinted(rgb, self.paint)
         if self.kind != 'dungeon' and not glow:
             rgb = tuple(c ** 1.35 for c in rgb)      # a whole sky of light washes toy colours out, so start deeper
-        m = self.mats[key] = bpy.data.materials.new('Realm %.2f %.2f %.2f' % rgb)
+        m = self.mats[key] = bpy.data.materials.new('Realm %.2f %.2f %.2f %s' % (*rgb, surf or ''))
         m.use_nodes = True
         s, b = Shade(m.node_tree), m.node_tree.nodes['Principled BSDF']
         b.inputs['Base Color'].default_value, b.inputs['Roughness'].default_value = (*rgb, 1), rough
+        if surf and not glow and getattr(self, 'use_maps', False):
+            import sculpt
+            kind, flat = surf if isinstance(surf, tuple) else (surf, True)
+            sculpt.apply_set_pbr(m.node_tree, b, kind, rgb, rough=rough, maps=self.use_maps, relief=getattr(self, 'use_relief', False), flat=flat, coord='Object')
         if glow:
             b.inputs['Emission Color'].default_value, b.inputs['Emission Strength'].default_value = (*rgb, 1), glow
         self._finish(s, b)
@@ -615,7 +623,7 @@ class Realm(World):
                     m.tube((x + d, y, 0), (x + d * 2.4, y, self.rng.uniform(.18, .42)), .035, .004, (.26, .50, .16), 5)
             else:
                 r = self.rng.uniform(.14, .5)
-                m.blob((x, y, r * .3), (r, r * .9, r * .8), (.48, .46, .42), i, .3, 10)
+                m.blob((x, y, r * .3), (r, r * .9, r * .8), (.48, .46, .42, 0., .85, ('rock', False)), i, .3, 10)
         for s in (-1, 1):
             for y in range(7, 60, 9):
                 m.span((s * 1.6 - .25 + .02 * y * s, y - .5, .0), (s * 1.6 + .25 + .02 * y * s, y + .5, .05), (.60, .56, .48))
@@ -632,7 +640,7 @@ class Realm(World):
         m.span((-8.5, -12.5, -.28), (8.5, 8.5, -.05), (.66, .58, .46))
         for i in range(-5, 6):
             for j in range(-8, 6):
-                m.span((i * 1.5 - .735, j * 1.5 - .735, -.1), (i * 1.5 + .735, j * 1.5 + .735, 0.), pale if (i + j) % 2 else warm)
+                m.span((i * 1.5 - .735, j * 1.5 - .735, -.1), (i * 1.5 + .735, j * 1.5 + .735, 0.), (*(pale if (i + j) % 2 else warm), 0., .82, 'concrete'))
         for s in (-1, 1):
             for y in (-3., 2.6, 8.1):
                 m.span((s * 8.1 - .32, y - .32, -.05), (s * 8.1 + .32, y + .32, 1.0), (.62, .54, .42))
@@ -681,7 +689,7 @@ class Realm(World):
         self.put(m, (0, 0, -.012))
         m = Mesh('Academy school')
         wall, trim, roof, glass = (.84, .78, .66), (.50, .24, .18), (.20, .26, .38), (.20, .42, .62, .25, .15)
-        m.span((-17, 18, 0), (17, 26, 7.4), wall)
+        m.span((-17, 18, 0), (17, 26, 7.4), (*wall, 0., .85, 'plaster'))
         m.span((-17.3, 17.8, 7.4), (17.3, 26.2, 7.8), trim), m.span((-17.1, 17.85, 3.6), (17.1, 18, 3.85), trim), m.span((-17.1, 17.8, 0), (17.1, 18, .7), (.56, .48, .42))
         m.prism([(-17.6, 7.8), (17.6, 7.8), (15.6, 10.2), (-15.6, 10.2)], 18, 26, roof)
         for i in range(-7, 8):
@@ -758,7 +766,7 @@ class Realm(World):
         m = Mesh('Blocks bricks')
         for x, y, z, n in ((-3.2, 4.6, 3.3, 3), (2.1, 5.2, 4.6, 4), (-6.5, 8, 5.6, 4), (5.5, 9.5, 3.9, 3), (-1.5, 9.5, 6.6, 3)):
             for i in range(n):
-                m.span((x + i * .82, y, z), (x + i * .82 + .8, y + .8, z + .8), (.74, .30, .14))
+                m.span((x + i * .82, y, z), (x + i * .82 + .8, y + .8, z + .8), (.74, .30, .14, 0., .85, 'brick'))
                 for a, b in ((.36, .44),):
                     m.span((x + i * .82 - .005, y - .012, z + a), (x + i * .82 + .805, y, z + b), (.36, .13, .07))
                 m.span((x + i * .82 + .36, y - .012, z + .44), (x + i * .82 + .44, y, z + .8), (.36, .13, .07))
@@ -838,7 +846,7 @@ class Realm(World):
 
         def cottage(x, y, turn, roof, w=2.4, d=2.1, h=2.5, lit=.2):
             m = Mesh('Cottage')
-            m.span((-w, -d, 0), (w, d, .45), (.42, .40, .38)), m.span((-w + .06, -d + .06, .45), (w - .06, d - .06, h), plaster)
+            m.span((-w, -d, 0), (w, d, .45), (.42, .40, .38, 0., .86, 'rock')), m.span((-w + .06, -d + .06, .45), (w - .06, d - .06, h), (*plaster, 0., .86, 'plaster'))
             peak = h + w * .95
             m.prism([(-w + .06, h), (w - .06, h), (0, peak - .2)], -d + .06, d - .06, plaster)
             for s in (-1, 1):
@@ -923,18 +931,18 @@ class Realm(World):
         for i in range(-7, 7):
             for j in range(-10, 7):
                 k = self.rng.uniform(.8, 1.15)
-                m.span((i * 1.3 + .02, j * 1.3 + .02, -.2), (i * 1.3 + 1.28, j * 1.3 + 1.28, 0.), _grow(stone if (i + j) % 2 else dark, k))
+                m.span((i * 1.3 + .02, j * 1.3 + .02, -.2), (i * 1.3 + 1.28, j * 1.3 + 1.28, 0.), (*_grow(stone if (i + j) % 2 else dark, k), 0., .86, 'rock'))
         self.put(m, bevel=.025)
         m = Mesh('Dungeon walls')
         for row in range(13):
             for i in range(-7, 8):
                 x = i * 1.6 + .8 * (row % 2)
                 k = self.rng.uniform(.75, 1.2)
-                m.span((x - .78, 9.4 - self.rng.random() * .07, row * .72), (x + .78, 10.4, row * .72 + .7), _grow(stone, k))
+                m.span((x - .78, 9.4 - self.rng.random() * .07, row * .72), (x + .78, 10.4, row * .72 + .7), (*_grow(stone, k), 0., .88, 'rock'))
             for s in (-1, 1):
                 for j in range(-9, 7):
                     y, k = j * 1.6 + .8 * (row % 2), self.rng.uniform(.75, 1.2)
-                    m.span((s * 8.6 - .5 - self.rng.random() * .05, y - .78, row * .72), (s * 8.6 + .5, y + .78, row * .72 + .7), _grow(stone, k))
+                    m.span((s * 8.6 - .5 - self.rng.random() * .05, y - .78, row * .72), (s * 8.6 + .5, y + .78, row * .72 + .7), (*_grow(stone, k), 0., .88, 'rock'))
         self.put(m, bevel=.03)
         m = Mesh('Dungeon pillars')
         torches = []

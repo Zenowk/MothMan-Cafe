@@ -56,6 +56,7 @@ still blocky, and covered in sculpted hair, clothes, armour, straps, buttons, tr
                                         "row": true lines three eyes up. "brow" a colour, "brow_size" 1.3 thicker. Inside "eye", "lid" 0 to 0.9 is a heavy upper lid
                                         shape round, almond, tall or narrow, pupil round, slit, big or none, "glow": true for shining eyes
  "voice": "NPC_Male", "pitch": 2,
+ "maps": true, "relief": true,          optional PBR map sets and parallax relief (large flat faces only). Set false to use plain procedural shading
  "shapes": [ ... ]                      at least LEAST different ones, in at least KINDS materials. Good ones use 30 to 80.
                                         Copies of one shape count once, also when moved, turned or recoloured. Hidden parts count for nothing
 }
@@ -76,6 +77,7 @@ Anything held goes on "hand" with "side": "R" and points to -y, so it points up 
     letters text, size, thick
     picture file, size [w,h]                                          painted art from the concept folder, such as "zib/torso-front.png" at y -0.505 on a
                                                                       torso with size [1.98,1.98]. Turn it 180 around z for the back. wrap bends it round a head, with y 0
+                                                                      Companion -normal.png, -rough.png and -height.png beside the file are picked up automatically
 
     at [x,y,z]   turn [x,y,z] degrees   bevel   scale                  wrap 0.74 bends a box or plate around a head and sets it 0.74 from the middle, so leave y at 0
                                                                        on a flat chest use wrap 1.3 with y 0.8, which curves it against the front at -0.5
@@ -120,7 +122,7 @@ GUIDE = GUIDE.replace('PLAINBODIES', '\n'.join(f'    {base:<8} {limbs_of(base)},
 
 NEED = {'box': ('size',), 'ball': ('size',), 'cone': ('r', 'high'), 'tube': ('path',), 'plate': ('points',), 'loft': ('sections',), 'ring': ('r',),
         'cloth': ('wide', 'high'), 'skirt': ('r', 'high'), 'letters': ('text',), 'picture': ('file', 'size')}
-VIEWS = ('sheet.png', 'face.png', 'notes.md')      # what the artist must deliver. torso-front.png and torso-back.png help
+VIEWS = ('sheet.png', 'face.png', 'notes.md')      # what the artist must deliver. torso-front.png, torso-front-normal.png, torso-front-rough.png and torso-back.png help
 REGIONS = ('head', 'torso', 'arms', 'hands', 'legs', 'feet', 'belly', 'trim')
 # What gives each kind its form, with the values sculpt.py uses when a design leaves them out.
 FORM = {'box': {'size': None, 'taper': (1, 1), 'lean': (0, 0)}, 'ball': {'size': None, 'cut': (0, 1)}, 'cone': {'r': None, 'r2': 0, 'high': None, 'sides': 24},
@@ -136,7 +138,7 @@ SECOND = {'brute': ('belly',), 'beast': ('belly', 'trim'), 'serpent': ('belly',)
 # The plain parts that show each extra colour. A serpent's torso is its neck and its coils.
 SHOWS = {('brute', 'belly'): {'head', 'torso', 'arms'}, ('beast', 'belly'): {'head', 'torso'}, ('beast', 'trim'): {'tail'}, ('serpent', 'belly'): {'torso'},
          ('crawler', 'trim'): {'torso'}, ('blob', 'belly'): {'torso'}}
-PAINT = ('color', 'material', 'color2', 'pattern', 'pattern_size', 'glow')
+PAINT = ('color', 'material', 'color2', 'pattern', 'pattern_size', 'glow', 'maps', 'relief')
 PLACE = ('on', 'kind', 'name', 'note', 'at', 'turn', 'scale', 'wrap', 'mirror', 'around', 'arc', 'from', 'copies', 'sway', 'side', 'jaw', 'hinge')
 # Options that take one number, lowest to highest. The OPTIONAL ones may also be null.
 LIMITS = {'scale': (.01, 50), 'bevel': (0, 5), 'wrap': (0, 50), 'sway': (-90, 90), 'jaw': (-90, 90), 'arc': (-360, 360), 'from': (-360, 360), 'pattern_size': (.05, 50), 'glow': (0, 100),
@@ -199,7 +201,7 @@ def artist_brief(name):
     built, person = BUILT[base], base == 'person'
     fixed = '' if person else ' Use chunky rounded blocks, like the cast. Keep these proportions and this number of limbs, because the joints that move them are fixed.'
     still = ('arms at the sides' if built['arms'] else 'standing still') + ('' if person else ', mouth closed')
-    third = ('torso-front.png and torso-back.png: flat painted clothing art that fills the whole square, straight on, no background, perspective or cast shadow, as if painted on the front and back of the torso block. Show the weave or knit of the cloth, rows of stitches, soft folds, lapels and light trim on the hems, large enough to see on a phone, in the colours of the sheet.'
+    third = ('torso-front.png and torso-back.png: flat painted clothing art that fills the whole square, straight on, no background, perspective or cast shadow, as if painted on the front and back of the torso block. Show the weave or knit of the cloth, rows of stitches, soft folds, lapels and light trim on the hems, large enough to see on a phone, in the colours of the sheet. Also make torso-front-normal.png (tangent-space normal map, lilac base, raised folds, stitches and trim) and torso-front-rough.png (greyscale roughness map, dark where glossy and light where matte cloth), aligned pixel for pixel with torso-front.png.'
              if built['arms'] else 'mouth.png: the head straight on from the side, with its bill, snout or jaws wide open. Skip it if nothing opens.')
     return f"""You are the character designer for a comedy action animation made with blocky Roblox R6 style 3D characters. Another agent builds your design in Blender, so your pictures are the blueprint. Use your image generation tool. Do not write 3D code, edit source files or run git.
 
@@ -233,13 +235,60 @@ def draw(name):
     return concept(name)
 
 
-def fingerprint(d):
+def fingerprint(d, *, plain=False):
     """What the model looks like. Notes, references and the voice do not change the picture."""
     import hashlib
     from review_store import digest
-    painted = [hashlib.sha1(p.read_bytes()).hexdigest() for s in d.get('shapes') or [] if isinstance(s, dict) and s.get('kind') == 'picture'
-               for p in [folder() / str(s.get('file'))] if p.is_file()]
-    return digest({'painted': painted, **{k: v for k, v in d.items() if k not in ('who', 'based_on', 'references', 'voice', 'pitch')}})
+    import sculpt
+    design_maps = False if plain else bool(d.get('maps', sculpt.DEFAULT_MAPS))
+    design_relief = False if plain else bool(d.get('relief', sculpt.DEFAULT_RELIEF) and design_maps)
+    painted, mapped, rel_kinds = [], set(), set()
+    for s in d.get('shapes') or []:
+        if not isinstance(s, dict):
+            continue
+        s_maps = False if plain else bool(s.get('maps', design_maps))
+        s_relief = bool(s_maps and (False if plain else bool(s.get('relief', design_relief))) and sculpt.shape_allows_relief(s))
+        if s.get('kind') == 'picture':
+            p = folder() / str(s.get('file'))
+            if p.is_file():
+                entry = [hashlib.sha1(p.read_bytes()).hexdigest()]
+                comp = sculpt.picture_map_hashes(p, maps=s_maps, relief=s_relief)
+                if comp:
+                    entry.append(comp)
+                painted.append(entry[0] if len(entry) == 1 else entry)
+        elif s_maps:
+            mat = s.get('material', 'plastic')
+            (rel_kinds if s_relief else mapped).add(mat)
+    if not plain:
+        base, hide = d.get('base', 'person'), set(d.get('hide') or [])
+        body = d.get('body') if isinstance(d.get('body'), dict) else {}
+        left = PLAIN.get(base, set()) - hide
+        if base == 'person':
+            defaults = {'head': 'skin', 'torso': 'cloth', 'arms': 'cloth', 'hands': 'skin', 'legs': 'cloth', 'feet': 'rubber'}
+            for key in left:
+                part = body.get(key) if isinstance(body.get(key), dict) else {}
+                p_maps = bool(part.get('maps', design_maps))
+                if p_maps:
+                    mat = part.get('material', defaults[key])
+                    p_relief = bool(part.get('relief', design_relief) and sculpt.body_part_allows_relief(key))
+                    (rel_kinds if p_relief else mapped).add(mat)
+            if (d.get('hair') or {}).get('style') == 'ponytail' and design_maps:
+                mapped.add('cloth')
+        else:
+            if base == 'floater' and 'head' in hide:
+                left = left - {'torso'}
+            if left:
+                main = {**(body.get('torso') if isinstance(body.get('torso'), dict) else {}),
+                        **(body.get('head') if isinstance(body.get('head'), dict) else {})}
+                if main.get('maps', design_maps):
+                    mapped.add(main.get('material', 'skin'))
+    surface_digests = {}
+    if mapped - rel_kinds:
+        surface_digests.update(sculpt.map_hashes(mapped - rel_kinds, for_set=False, relief=False))
+    if rel_kinds:
+        surface_digests.update(sculpt.map_hashes(rel_kinds, for_set=False, relief=True))
+    extra = {'surfaces': surface_digests} if surface_digests else {}
+    return digest({'painted': painted, **extra, **{k: v for k, v in d.items() if k not in ('who', 'based_on', 'references', 'voice', 'pitch')}})
 
 
 def version(name):
@@ -302,11 +351,15 @@ def check(d):
         want('pattern_size' not in v or pattern and pattern != 'fade', f'{what}: pattern_size needs a pattern that repeats. Add one or remove pattern_size')
         for key in ('pattern_size', 'glow'):
             want(key not in v or _number(v[key], *LIMITS[key]), f'{what}: {key} is a number from {LIMITS[key][0]} to {LIMITS[key][1]}')
+        for key in ('maps', 'relief'):
+            want(key not in v or isinstance(v[key], bool), f'{what}: {key} is true or false')
 
     base, person = d.get('base', 'person'), d.get('base', 'person') == 'person'
     if not want(_one(base, BASES), f'base is {", ".join(BASES)}'):
         return bad      # every rule below depends on the base
-    known(d, ('who', 'based_on', 'references', 'base', 'size', 'body', 'hide', 'hair', 'face', 'voice', 'pitch', 'shapes', 'note', *(('girth',) if person else ())), 'a design' if person else f'a {base} design')
+    known(d, ('who', 'based_on', 'references', 'base', 'size', 'body', 'hide', 'hair', 'face', 'voice', 'pitch', 'shapes', 'note', 'maps', 'relief', *(('girth',) if person else ())), 'a design' if person else f'a {base} design')
+    for key in ('maps', 'relief'):
+        want(key not in d or isinstance(d[key], bool), f'{key} is true or false')
     want(str(d.get('who') or '').strip(), 'say who it is in `who`')
     want(_number(d.get('size', 1.8), .5, 6), 'size is 0.5 to 6 metres')
     want(_number(d.get('girth', .31), .1, 3), 'girth is half the width on the floor, 0.1 to 3')
@@ -363,7 +416,7 @@ def check(d):
             bad.append(f'{at}: kind is {", ".join(sculpt.SHAPES)}')
             continue
         kind, on = s['kind'], s.get('on')
-        known(s, (*PLACE, *FORM[kind], *(('material', 'glow') if kind == 'picture' else ('bevel', *PAINT))), f'{at}: a {kind}')
+        known(s, (*PLACE, *FORM[kind], *(('material', 'glow', 'maps', 'relief') if kind == 'picture' else ('bevel', *PAINT))), f'{at}: a {kind}')
         if want(_one(on, sculpt.PARTS), f'{at}: on is {", ".join(sculpt.PARTS)}'):
             want(on not in sculpt.LIMBS or on in limbs, f'{at}: a {base} has no {on}, so this would not be drawn. Put it on {", ".join(("head", "torso", "hips", *limbs))}')
             want(s.get('side') is None or on in sculpt.LIMBS, f'{at}: side only works on arms and legs. On the {on}, move it with "at": +x is the right of the picture')

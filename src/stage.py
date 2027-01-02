@@ -153,6 +153,9 @@ def validate(story):
         bad += worlds.check(place)
     elif place.get('look') or place.get('landmarks'):
         bad.append(f'place.look and place.landmarks need an anime or game place: {", ".join(WORLDS)}')
+    for key in ('maps', 'relief'):
+        if key in place and not isinstance(place[key], bool):
+            bad.append(f'place.{key} is true or false')
     spots, down = set(anchors(kind, place)), set()
     for p in story.get('props') or []:
         if p.get('kind') not in PROPS:
@@ -274,6 +277,8 @@ def weld(objects):
 
 class Builder:
     textured = False      # a room turns this on, so every box it builds gets a grain
+    use_maps = False
+    use_relief = False
 
     def __init__(self, scene):
         self.coll = bpy.data.collections.new('Stage')
@@ -285,7 +290,7 @@ class Builder:
         ob.location, ob.parent = at, parent
         return ob
 
-    def box(self, lo, hi, rgb, bevel=.015, rough=.6, metal=0., glow=0., parent=None, name='Box', grain=None):
+    def box(self, lo, hi, rgb, bevel=.015, rough=.6, metal=0., glow=0., parent=None, name='Box', grain=None, relief=None):
         c, h = [(a + b) / 2 for a, b in zip(lo, hi)], [(b - a) / 2 for a, b in zip(lo, hi)]
         me = bpy.data.meshes.new(name)
         v = [(x * h[0], y * h[1], z * h[2]) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
@@ -293,7 +298,8 @@ class Builder:
         grain = grain or self.textured and grain_of(rgb, rough, metal, glow)
         if grain:
             import sculpt
-            me.materials.append(sculpt.surface(grain, tuple(rgb), glow=glow, real=(rough, metal)))
+            want_relief = bool(self.use_maps and self.use_relief and (sculpt.box_allows_relief(lo, hi) if relief is None else relief))
+            me.materials.append(sculpt.surface(grain, tuple(rgb), glow=glow, real=(rough, metal), maps=self.use_maps, relief=want_relief, for_set=True))
         else:
             me.materials.append(material('M %.3f %.3f %.3f %.2f %.1f %.1f' % (*rgb, rough, metal, glow), rgb, rough, metal, glow))
         ob = self.add(name, me, c, parent)
@@ -525,10 +531,13 @@ def room(b, place, mood_room):
     from mathutils import Vector
     kind = place['kind']
     # Walls sit a step below skin tone so a face always stands off its background.
+    import sculpt
     wall, low, floor, accent = PALETTE[kind]
     wall = tuple(.62 * c for c in wall)
     back, side, tall = 2.9, 3.4, 3.1
     b.textured, (on_wall, on_low, on_floor) = True, GRAIN[kind]
+    b.use_maps = bool(place.get('maps', sculpt.DEFAULT_MAPS))
+    b.use_relief = bool(place.get('relief', sculpt.DEFAULT_RELIEF) and b.use_maps)
     b.box((-side - .2, -13, -.12), (side + .2, back + .2, 0), floor, 0, .5, name='Floor', grain=on_floor)
     for i in range(-3, 4) if on_floor != 'tile' else ():      # tiles bring their own lines
         b.box((i * 1. - .006, -13, 0), (i * 1. + .006, back, .002), tuple(c * .55 for c in floor), 0)
@@ -697,7 +706,7 @@ def room(b, place, mood_room):
         b.box((x - w, front - .1, z - h), (x + w, front - .07, z + h), c, .008)
         ink = (.02, .02, .025) if sum(c) > 1.2 else (1., 1., .96)
         b.text('\n'.join(rows), (x, front - .106, z), size, ink)
-    b.textured = False
+    b.textured = b.use_maps = b.use_relief = False
 
 
 def prop(b, spec):
@@ -1195,8 +1204,11 @@ class Film:
         d.sensor_fit, d.sensor_height, d.lens, d.clip_start, d.clip_end = 'VERTICAL', SENSOR, LENS, .05, 1400
 
     def _place(self, place):
+        import sculpt
         from world_gen import World
         time, seed = place.get('time', 'night'), int(place.get('seed', 1))
+        use_maps = bool(place.get('maps', sculpt.DEFAULT_MAPS))
+        use_relief = bool(place.get('relief', sculpt.DEFAULT_RELIEF) and use_maps)
         self.inside, self.anchors = place['kind'] in ROOMS, anchors(place['kind'], place)
         if place['kind'] in WORLDS:
             from worlds import Realm
@@ -1205,7 +1217,7 @@ class Film:
         elif self.inside:
             # Turn the street so it runs past the window.
             self.world = World(self.scene, seed=seed, place=place.get('outside', 'town'), time=time, origin=(0, 11.5, -.4), heading=90,
-                               keep=(-60, -9, -5, 9), surface=(-8, -4, -4, 4), light=False, lamp_lights=2, people=1)
+                               keep=(-60, -9, -5, 9), surface=(-8, -4, -4, 4), light=False, lamp_lights=2, people=1, maps=use_maps, relief=use_relief)
             room(self.b, place, self.rig.look['room'])
             glow = self.lamp = bpy.data.lights.new('Room', 'AREA')
             glow.shape, glow.size, glow.size_y = 'RECTANGLE', 5., 4.
@@ -1221,7 +1233,7 @@ class Film:
             ob.location, ob.rotation_euler.x = (0, -1.2, 2.55), pi
             self._room_light()
         else:
-            self.world = World(self.scene, seed=seed, place=place['kind'], time=time, light=True, surface=(0, 0, 0, 0), keep=tuple(place.get('keep', (-3, -4, 3, 6))))
+            self.world = World(self.scene, seed=seed, place=place['kind'], time=time, light=True, surface=(0, 0, 0, 0), keep=tuple(place.get('keep', (-3, -4, 3, 6))), maps=use_maps, relief=use_relief)
             # The sun already lights the face. Full film lights on top bleach skin to cream.
             self.rig.gain = {'day': .5, 'golden': .6, 'dawn': .7}.get(time, 1.)
 
@@ -1239,7 +1251,7 @@ class Film:
         seats = None if want['at'] else getattr(self.world, 'seats', None)
         cheering = not want['at'] and (seats is not None or place['kind'] == 'obby')
         for i, name in enumerate(want['designs']):
-            p = creatures.make(f'Crowd {i}', {'design': name, 'at': [0, 0, 0]}, self.scene)
+            p = creatures.make(f'Crowd {i}', {'design': name, 'at': [0, 0, 0]}, self.scene, plain=True)
             p.events = [(-9., POSES['cheer' if cheering else 'idle'], 'happy' if cheering else 'neutral', None)]
             p.pose(1. + i, {})
             size = p.size(0)
@@ -1962,11 +1974,28 @@ def picture_hash(story):
             h.update(ast.dump(tree).encode())
     h.update(json.dumps({k: story.get(k) for k in ('place', 'cast', 'creatures', 'wear', 'props', 'extras', 'module', 'impact_frames')}, sort_keys=True).encode())
     import designs
-    for _, name in designs.needed(story):
+    import sculpt
+    for who, name in designs.needed(story):
         try:
-            h.update(designs.fingerprint(designs.load(name)).encode() if name else b'-')
+            h.update(designs.fingerprint(designs.load(name), plain=who.startswith('crowd ')).encode() if name else b'-')
         except ValueError:
             h.update(b'?')
+    place = story.get('place') or {}
+    if place.get('maps', sculpt.DEFAULT_MAPS):
+        kind = place.get('kind')
+        set_relief = bool(place.get('relief', sculpt.DEFAULT_RELIEF))
+        if kind in ROOMS:
+            set_kinds = set(GRAIN[kind]) | {'plaster', 'wood', 'metal', 'cloth', 'brick', 'concrete', 'asphalt', 'rock'}
+        elif kind in STREETS:
+            set_kinds = {'asphalt', 'concrete', 'brick', 'plaster', 'wood', 'rock'}
+        elif kind in WORLDS:
+            set_kinds = {'arena': ('concrete',), 'academy': ('plaster',), 'blocks': ('brick',), 'village': ('plaster', 'rock'), 'dungeon': ('rock',), 'open': ('rock',)}.get(kind, ())
+        else:
+            set_kinds = ()
+        if set_kinds:
+            h.update(json.dumps(sculpt.map_hashes(set_kinds, for_set=True, relief=set_relief), sort_keys=True).encode())
+    if story.get('cast') and sculpt.DEFAULT_MAPS:
+        h.update(json.dumps(sculpt.map_hashes(('cloth', 'leather', 'metal'), for_set=False, relief=False), sort_keys=True).encode())
     return h.hexdigest()
 
 

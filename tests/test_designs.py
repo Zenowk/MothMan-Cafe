@@ -727,6 +727,435 @@ class ReferenceLooksTests(unittest.TestCase):
                 if base == 'person':
                     self.assertIn('weave or knit of the cloth', brief)
                     self.assertIn('rows of stitches', brief)
+                    self.assertIn('torso-front-normal.png', brief)
+                    self.assertIn('torso-front-rough.png', brief)
+                else:
+                    self.assertNotIn('torso-front-normal.png', brief)
+
+
+class FakeSocket:
+    def __init__(self, name, is_output=False):
+        self.name, self.is_output, self.default_value = name, is_output, (0., 0., 0., 1.)
+
+
+class FakeSockets(list):
+    def __init__(self, names=(), is_output=False):
+        super().__init__(FakeSocket(n, is_output) for n in names)
+        self._is_output = is_output
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            while len(self) <= key:
+                self.append(FakeSocket(str(len(self)), self._is_output))
+            return super().__getitem__(key)
+        for s in self:
+            if s.name == key:
+                return s
+        s = FakeSocket(key, self._is_output)
+        self.append(s)
+        return s
+
+
+class FakeNode:
+    def __init__(self, kind):
+        self.bl_idname = kind
+        self.type = kind.replace('ShaderNode', '').upper()
+        self.inputs = FakeSockets(is_output=False)
+        self.outputs = FakeSockets(('Out', 'X', 'Y', 'Z') if 'Separate' in kind else (), is_output=True)
+        self.image = self.node_tree = None
+        if kind == 'ShaderNodeSeparateXYZ':
+            self.outputs = FakeSockets(('X', 'Y', 'Z'), is_output=True)
+        elif kind == 'ShaderNodeTexCoord':
+            self.outputs = FakeSockets(('Generated', 'Normal', 'UV', 'Object'), is_output=True)
+        elif kind == 'ShaderNodeNewGeometry':
+            self.outputs = FakeSockets(('Position', 'Normal', 'Tangent', 'True Normal', 'Incoming'), is_output=True)
+        elif kind == 'ShaderNodeVectorMath':
+            self.outputs = FakeSockets(('Vector', 'Value'), is_output=True)
+        elif kind == 'ShaderNodeBsdfPrincipled':
+            self.inputs = FakeSockets(('Base Color', 'Roughness', 'Metallic', 'Normal', 'Alpha', 'Emission Color', 'Emission Strength', 'Subsurface Weight', 'Coat Weight', 'Sheen Weight'), is_output=False)
+
+
+class FakeTree:
+    def __init__(self, name='', with_bsdf=False):
+        self.name = name
+        self._nodes = []
+        self.links = SimpleNamespace(items=[], new=lambda a, b: self.links.items.append((a, b)))
+        self.interface = SimpleNamespace(sockets=[], new_socket=lambda name, in_out='INPUT', socket_type='NodeSocketFloat': self.interface.sockets.append((name, in_out, socket_type)))
+        if with_bsdf:
+            self._nodes.append(FakeNode('ShaderNodeBsdfPrincipled'))
+            self._nodes[-1].name = 'Principled BSDF'
+            self._nodes.append(FakeNode('ShaderNodeOutputMaterial'))
+            self._nodes[-1].name = 'Material Output'
+
+        class Nodes(list):
+            def new(nodes_self, kind):
+                n = FakeNode(kind)
+                nodes_self.append(n)
+                return n
+
+            def __getitem__(nodes_self, key):
+                if isinstance(key, str):
+                    for n in nodes_self:
+                        if getattr(n, 'name', '') == key:
+                            return n
+                    raise KeyError(key)
+                return super().__getitem__(key)
+
+        self.nodes = Nodes(self._nodes)
+
+
+def fake_bpy():
+    mats, groups, imgs = {}, {}, {}
+
+    def new_mat(name):
+        m = SimpleNamespace(name=name, use_nodes=False, node_tree=FakeTree(name, with_bsdf=True), surface_render_method='OPAQUE')
+        mats[name] = m
+        return m
+
+    def new_group(name, kind):
+        g = FakeTree(name)
+        groups[name] = g
+        return g
+
+    def load_img(path, check_existing=True):
+        if path not in imgs:
+            imgs[path] = SimpleNamespace(filepath=path, channels=3, depth=24, colorspace_settings=SimpleNamespace(name='sRGB'))
+        return imgs[path]
+
+    bpy = ModuleType('bpy')
+    bpy.types = SimpleNamespace(NodeSocket=FakeSocket)
+    bpy.data = SimpleNamespace(
+        materials=SimpleNamespace(get=mats.get, new=new_mat, items=mats),
+        node_groups=SimpleNamespace(get=groups.get, new=new_group, items=groups),
+        images=SimpleNamespace(load=load_img, items=imgs),
+    )
+    return bpy
+
+
+class PbrSurfaceTests(unittest.TestCase):
+    def test_relief_is_chosen_for_large_flat_faces_only(self):
+        large_plate = {'on': 'torso', 'kind': 'plate', 'points': [[-.7, -.7], [.7, -.7], [.7, .7], [-.7, .7]], 'thick': .12, 'material': 'metal'}
+        small_badge = {'on': 'torso', 'kind': 'plate', 'points': [[-.15, -.15], [.15, -.15], [.15, .15], [-.15, .15]], 'thick': .06, 'material': 'metal'}
+        wrapped_plate = {**large_plate, 'wrap': 1.2}
+        armour_box = {'on': 'torso', 'kind': 'box', 'size': [1.6, .2, 1.4], 'material': 'metal'}
+        thin_strap = {'on': 'torso', 'kind': 'box', 'size': [1.8, .1, .14], 'material': 'leather'}
+        button = {'on': 'torso', 'kind': 'box', 'size': [.18, .08, .18], 'material': 'metal'}
+        pyramid = {'on': 'torso', 'kind': 'box', 'size': [1.5, 1.5, 1.5], 'taper': [0, 0], 'material': 'stone'}
+        torso_art = {'on': 'torso', 'kind': 'picture', 'file': 'zib/torso-front.png', 'size': [1.98, 1.98]}
+        small_art = {'on': 'torso', 'kind': 'picture', 'file': 'zib/torso-front.png', 'size': [.4, .4]}
+        wrapped_art = {'on': 'head', 'kind': 'picture', 'file': 'zib/torso-front.png', 'size': [1.98, 1.98], 'wrap': .74}
+        for s in (large_plate, armour_box, torso_art):
+            self.assertTrue(sculpt.shape_allows_relief(s), s)
+        for s in (small_badge, wrapped_plate, thin_strap, button, pyramid, small_art, wrapped_art):
+            self.assertFalse(sculpt.shape_allows_relief(s), s)
+        for kind in ('ball', 'cone', 'tube', 'loft', 'ring', 'cloth', 'skirt', 'letters'):
+            self.assertFalse(sculpt.shape_allows_relief({'on': 'torso', 'kind': kind, 'size': [2, 2, 2]}), kind)
+        self.assertTrue(sculpt.body_part_allows_relief('torso'))
+        for part in ('head', 'arms', 'hands', 'legs', 'feet'):
+            self.assertFalse(sculpt.body_part_allows_relief(part), part)
+        # Set boxes: large walls and floors qualify; beams, notes and props do not.
+        self.assertTrue(sculpt.box_allows_relief((-3.4, -13, -.12), (3.4, 2.9, 0)))
+        self.assertTrue(sculpt.box_allows_relief((-3.4, 2.9, 0), (-1.2, 3.05, 3.1)))
+        self.assertFalse(sculpt.box_allows_relief((-3.4, .1, 2.93), (3.4, .28, 3.1)))
+        self.assertFalse(sculpt.box_allows_relief((0, 0, 0), (.32, .32, .30)))
+
+    def test_design_options_allow_maps_and_relief_toggles(self):
+        for base in ('person', 'brute'):
+            d = {'who': 'a test subject', 'base': base, 'maps': False, 'relief': False,
+                 'body': {'torso': {'color': [.3, .4, .5], 'material': 'cloth', 'maps': True, 'relief': False}},
+                 'shapes': [{**BOX, 'material': 'metal', 'maps': True, 'relief': True}]}
+            self.assertEqual(designs.check(d), [], base)
+        self.assertIn('maps is true or false', ' '.join(designs.check({'who': 'x', 'maps': 'yes'})))
+        self.assertIn('relief is true or false', ' '.join(designs.check({'who': 'x', 'relief': 1})))
+        self.assertIn('relief is true or false', ' '.join(designs.check({'who': 'x', 'shapes': [{**BOX, 'relief': 'high'}]})))
+
+    def test_surface_maps_triplanar_pom_and_missing_map_fallback(self):
+        with TemporaryDirectory() as tmp:
+            sdir, pdir = Path(tmp) / 'surfaces', Path(tmp) / 'polyhaven'
+            made = sculpt.make_maps(sdir, pdir, size=64)
+            self.assertEqual(len(made), len(sculpt.STYLISED) * 4)
+            for kind in sculpt.STYLISED:
+                found = sculpt.surface_maps(kind, surface_dir=sdir, polyhaven_dir=pdir)
+                self.assertEqual(set(found), {'color', 'rough', 'normal', 'height'}, kind)
+                nor = np.asarray(Image.open(found['normal']), float) / 255.
+                self.assertGreater(nor[..., 2].mean(), .7, kind)      # valid OpenGL normal map facing +Z
+            bpy = fake_bpy()
+            with mock.patch.dict('sys.modules', bpy=bpy), mock.patch.object(sculpt, 'SURFACE_DIR', sdir), mock.patch.object(sculpt, 'POLYHAVEN_DIR', pdir):
+                m_default = sculpt.surface('metal', (.7, .7, .75))
+                m_relief = sculpt.surface('metal', (.7, .7, .75), maps=True, relief=True)
+                m_relief2 = sculpt.surface('metal', (.3, .3, .35), maps=True, relief=True)
+                m_maps = sculpt.surface('metal', (.7, .7, .75), maps=True, relief=False)
+                m_plain = sculpt.surface('metal', (.7, .7, .75), maps=False, relief=True)
+            node_types = lambda m: [n.bl_idname for n in m.node_tree.nodes]
+            # surface() defaults relief=False so callers without a flat-face check never get POM.
+            self.assertIn('ShaderNodeTexImage', node_types(m_default))
+            self.assertNotIn('ShaderNodeGroup', node_types(m_default))
+            self.assertIs(m_default, m_maps)
+            self.assertLessEqual(len(m_relief.name), 63)
+            self.assertIn('ShaderNodeTexImage', node_types(m_relief))
+            self.assertIn('ShaderNodeGroup', node_types(m_relief))
+            self.assertIn(sculpt.POM_STEP_GROUP, bpy.data.node_groups.items)
+            # Both metal materials reuse the exact same shared POM node group.
+            g1 = next(n.node_tree for n in m_relief.node_tree.nodes if n.bl_idname == 'ShaderNodeGroup')
+            g2 = next(n.node_tree for n in m_relief2.node_tree.nodes if n.bl_idname == 'ShaderNodeGroup')
+            self.assertIs(g1, g2)
+            # Color and rough use three-side BOX projection; normal uses Non-Color + VectorTransform.
+            texs = [n for n in m_maps.node_tree.nodes if n.bl_idname == 'ShaderNodeTexImage']
+            self.assertTrue(any(n.projection == 'BOX' for n in texs))
+            self.assertIn('ShaderNodeVectorTransform', node_types(m_maps))
+            self.assertNotIn('ShaderNodeGroup', node_types(m_maps))
+            self.assertNotIn('ShaderNodeTexImage', node_types(m_plain))
+            self.assertNotIn('ShaderNodeGroup', node_types(m_plain))
+            # Missing maps fall back to the present procedural look even with maps=True, relief=True.
+            bpy2 = fake_bpy()
+            empty = Path(tmp) / 'empty'
+            with mock.patch.dict('sys.modules', bpy=bpy2), mock.patch.object(sculpt, 'SURFACE_DIR', empty), mock.patch.object(sculpt, 'POLYHAVEN_DIR', empty):
+                m_fallback = sculpt.surface('cloth', (.4, .2, .2), maps=True, relief=True)
+            self.assertNotIn('ShaderNodeTexImage', node_types(m_fallback))
+            self.assertNotIn('ShaderNodeGroup', node_types(m_fallback))
+            self.assertIn('ShaderNodeBump', node_types(m_fallback))
+
+    def test_picture_picks_up_companion_maps_and_falls_back_when_missing(self):
+        with TemporaryDirectory() as tmp:
+            art_dir = Path(tmp) / 'zib'
+            art_dir.mkdir()
+            front = art_dir / 'torso-front.png'
+            Image.new('RGB', (16, 16), (120, 40, 40)).save(front)
+            bpy = fake_bpy()
+            with mock.patch.dict('sys.modules', bpy=bpy):
+                m_missing = sculpt.picture(front, 'cloth', maps=True, relief=True)
+            self.assertNotIn('ShaderNodeNormalMap', [n.bl_idname for n in m_missing.node_tree.nodes])
+            self.assertNotIn('ShaderNodeGroup', [n.bl_idname for n in m_missing.node_tree.nodes])
+            # Add torso-front-normal.png, torso-front-rough.png and torso-front-height.png.
+            Image.new('RGB', (16, 16), (128, 128, 255)).save(art_dir / 'torso-front-normal.png')
+            Image.new('L', (16, 16), 180).save(art_dir / 'torso-front-rough.png')
+            Image.new('L', (16, 16), 128).save(art_dir / 'torso-front-height.png')
+            bpy2 = fake_bpy()
+            with mock.patch.dict('sys.modules', bpy=bpy2):
+                m_default = sculpt.picture(front, 'cloth')
+                m_full = sculpt.picture(front, 'cloth', maps=True, relief=True)
+                m_off = sculpt.picture(front, 'cloth', maps=False, relief=True)
+            types_full = [n.bl_idname for n in m_full.node_tree.nodes]
+            # picture() also defaults relief=False so wrapped/small art never gets POM by accident.
+            self.assertIn('ShaderNodeNormalMap', [n.bl_idname for n in m_default.node_tree.nodes])
+            self.assertNotIn('ShaderNodeGroup', [n.bl_idname for n in m_default.node_tree.nodes])
+            self.assertIn('ShaderNodeNormalMap', types_full)
+            self.assertIn('ShaderNodeGroup', types_full)
+            self.assertEqual(bpy2.data.images.items[str(art_dir / 'torso-front-normal.png')].colorspace_settings.name, 'Non-Color')
+            self.assertEqual(bpy2.data.images.items[str(art_dir / 'torso-front-rough.png')].colorspace_settings.name, 'Non-Color')
+            self.assertNotIn('ShaderNodeNormalMap', [n.bl_idname for n in m_off.node_tree.nodes])
+            self.assertNotIn('ShaderNodeGroup', [n.bl_idname for n in m_off.node_tree.nodes])
+
+    def test_two_characters_with_same_height_filename_do_not_collide_in_pom_group(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fronts = []
+            for who, shade in (('alpha', 60), ('beta', 210)):
+                d = root / who
+                d.mkdir()
+                f = d / 'torso-front.png'
+                Image.new('RGB', (16, 16), (shade, 40, 40)).save(f)
+                Image.new('L', (16, 16), shade).save(d / 'torso-front-height.png')
+                fronts.append((f, d / 'torso-front-height.png'))
+            bpy = fake_bpy()
+            with mock.patch.dict('sys.modules', bpy=bpy):
+                m_a = sculpt.picture(fronts[0][0], 'cloth', maps=True, relief=True)
+                m_a2 = sculpt.picture(fronts[0][0], 'cloth', maps=True, relief=True)
+                m_b = sculpt.picture(fronts[1][0], 'cloth', maps=True, relief=True)
+            self.assertIs(m_a, m_a2)
+            self.assertIsNot(m_a, m_b)
+            g_a = next(n.node_tree for n in m_a.node_tree.nodes if n.bl_idname == 'ShaderNodeGroup')
+            g_b = next(n.node_tree for n in m_b.node_tree.nodes if n.bl_idname == 'ShaderNodeGroup')
+            self.assertIsNot(g_a, g_b)
+            self.assertLessEqual(len(g_a.name), 63)
+            self.assertLessEqual(len(g_b.name), 63)
+            img_a = next(n.image.filepath for n in g_a.nodes if n.bl_idname == 'ShaderNodeTexImage')
+            img_b = next(n.image.filepath for n in g_b.nodes if n.bl_idname == 'ShaderNodeTexImage')
+            self.assertEqual(Path(img_a).resolve(), fronts[0][1].resolve())
+            self.assertEqual(Path(img_b).resolve(), fronts[1][1].resolve())
+
+    def test_paint_and_plain_crowd_gate_maps_and_relief(self):
+        calls = []
+
+        def watch_surface(kind, rgb, *a, **k):
+            calls.append((kind, k.get('maps'), k.get('relief')))
+            return 'mat'
+
+        large_box = {'on': 'torso', 'kind': 'box', 'size': [1.6, .2, 1.4], 'material': 'metal', 'color': [.7, .7, .7]}
+        round_ball = {'on': 'torso', 'kind': 'ball', 'size': [1.6, 1.6, 1.6], 'material': 'metal', 'color': [.7, .7, .7]}
+        with mock.patch.object(sculpt, 'surface', side_effect=watch_surface):
+            sculpt.paint(large_box, (.5, .5, .5), maps=True, relief=True)
+            sculpt.paint(round_ball, (.5, .5, .5), maps=True, relief=True)
+            sculpt.paint({**large_box, 'relief': False}, (.5, .5, .5), maps=True, relief=True)
+        self.assertEqual(calls, [('metal', True, True), ('metal', True, False), ('metal', True, False)])
+        # Crowd plain mode overrides design maps=True, relief=True on non-person bases via cover.
+        seen = []
+        body = SimpleNamespace(kind='brute', head=SimpleNamespace(name='h', location=Vec((0, 0, 0))), body=SimpleNamespace(name='b', location=Vec((0, 0, 0))),
+                               top=0., loose=[], lids=[], brows=[], jaws=[], mouth=None, arms=[], legs=[], segments=[], sway=[], coll=SimpleNamespace(objects=[]),
+                               b=SimpleNamespace(add=lambda n, m, at, p: SimpleNamespace(modifiers=mock.MagicMock())), joint=lambda *a: SimpleNamespace(location=Vec((0, 0, 0))))
+        maths = ModuleType('mathutils')
+        maths.Matrix, maths.Vector, maths.Euler = Mat, Vec, Euler
+        with mock.patch.dict('sys.modules', mathutils=maths, bpy=mock.MagicMock()), \
+                mock.patch.object(sculpt, 'mesh', lambda s, m, e: SimpleNamespace(name='M', materials=[], transform=lambda x: None)), \
+                mock.patch.object(sculpt, 'surface', side_effect=lambda k, rgb, *a, **kw: seen.append((kw.get('maps'), kw.get('relief')))):
+            sculpt.cover(body, {'maps': True, 'relief': True, 'shapes': [large_box]}, plain=True)
+            sculpt.cover(body, {'maps': True, 'relief': True, 'shapes': [large_box]}, plain=False)
+        self.assertEqual(seen, [(False, False), (True, True)])
+
+    def test_figure_plain_crowd_and_non_flat_accessories_skip_pbr_and_pom(self):
+        class StubKit:
+            def __init__(self, name, spec):
+                self.name, self.spec, self.m = name, spec, {}
+                self.arm, self.bone = mock.MagicMock(), 'Head'
+                self.col = SimpleNamespace(objects=[])
+                for key, grain in (('shirt', 'cloth'), ('accent', 'cloth'), ('band', 'cloth'), ('hair', None)):
+                    self.material(key, spec['accent'], .65, grain=grain)
+
+            def material(self, key, rgb, rough, metal=0, grain=None, thread=None):
+                if grain:
+                    self.m[key] = sculpt.surface(grain, rgb, real=(rough, metal))
+                    return
+                self.m[key] = ('plain_mat', key)
+
+            def face(self, expr):
+                pass
+
+            def hair(self):
+                pass
+
+            def box(self, *a, **k):
+                pass
+
+            def attach(self, ob):
+                pass
+
+        class StubActor:
+            def __init__(self, name, arm):
+                self.name, self.arm = name, arm
+                self._face = SimpleNamespace(mesh=SimpleNamespace(materials=[]))
+                self.shoes = {'.L': [], '.R': []}
+
+        cast_mod = ModuleType('productions.recurring_cast')
+        cast_mod._Kit = StubKit
+        cast_mod.CAST_SPECS = {'First': {}, 'Second': {}}
+        wall_mod = ModuleType('productions.wall_cast')
+        wall_mod.Actor = StubActor
+        prod_pkg = ModuleType('productions')
+        prod_pkg.recurring_cast = cast_mod
+        prod_pkg.wall_cast = wall_mod
+        maths = ModuleType('mathutils')
+        maths.Matrix, maths.Vector, maths.Euler = Mat, Vec, Euler
+
+        large_box = {'on': 'torso', 'kind': 'box', 'size': [1.6, .2, 1.4], 'material': 'metal', 'color': [.7, .7, .7]}
+        round_ball = {'on': 'head', 'kind': 'ball', 'size': [.6, .6, .6], 'material': 'cloth', 'color': [.5, .2, .2]}
+        design = {'who': 'hero', 'base': 'person', 'maps': True, 'relief': True,
+                  'hair': {'style': 'ponytail', 'color': [.2, .1, .1]},
+                  'body': {'torso': {'color': [.3, .4, .5], 'material': 'cloth', 'maps': True, 'relief': True}},
+                  'shapes': [large_box, round_ball]}
+
+        def run(d, plain):
+            calls = []
+            with mock.patch.dict('sys.modules', {'productions': prod_pkg, 'productions.recurring_cast': cast_mod, 'productions.wall_cast': wall_mod,
+                                                 'mathutils': maths, 'bpy': mock.MagicMock()}), \
+                    mock.patch.object(sculpt, 'mesh', lambda s, m, e: SimpleNamespace(name='M', materials=[], transform=lambda x: None)), \
+                    mock.patch.object(sculpt, 'surface', side_effect=lambda k, rgb, *a, **kw: (calls.append((k, kw.get('maps'), kw.get('relief'))), (k, kw.get('maps'), kw.get('relief')))[1]):
+                actor = sculpt.figure('Crowd 0' if plain else 'Hero', d, plain=plain)
+            return actor, calls
+
+        plain_actor, plain_calls = run(design, plain=True)
+        # Crowd plain mode disables maps and relief everywhere, including inherited accent/band and torso/shapes.
+        self.assertTrue(plain_calls)
+        self.assertTrue(all(m is False and r is False for _, m, r in plain_calls), plain_calls)
+        self.assertEqual(plain_actor.kit.m['accent'], ('cloth', False, False))
+        self.assertEqual(plain_actor.kit.m['band'], ('cloth', False, False))
+        self.assertEqual(plain_actor.kit.m['torso'], ('cloth', False, False))
+
+        hero_actor, hero_calls = run(design, plain=False)
+        # Non-crowd person: curved/inherited accent & band get maps without relief; flat torso gets relief; narrow arms do not.
+        self.assertEqual(hero_actor.kit.m['accent'], ('cloth', True, False))
+        self.assertEqual(hero_actor.kit.m['band'], ('cloth', True, False))
+        self.assertEqual(hero_actor.kit.m['torso'], ('cloth', True, True))
+        self.assertEqual(hero_actor.kit.m['arms'], ('cloth', True, False))
+        self.assertIn(('metal', True, True), hero_calls)
+        self.assertIn(('cloth', True, False), hero_calls)
+
+        off_actor, off_calls = run({**design, 'maps': False, 'body': {}}, plain=False)
+        self.assertEqual(off_actor.kit.m['accent'], ('cloth', False, False))
+        self.assertEqual(off_actor.kit.m['band'], ('cloth', False, False))
+        self.assertTrue(all(m is False and r is False for _, m, r in off_calls), off_calls)
+
+    def test_fingerprint_changes_when_surface_or_torso_map_changes(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sdir, pdir, kit = root / 'surfaces', root / 'polyhaven', root / 'kit'
+            (kit / 'designs' / 'zib').mkdir(parents=True)
+            sculpt.make_maps(sdir, pdir, size=32)
+            front = kit / 'designs' / 'zib' / 'torso-front.png'
+            nor = kit / 'designs' / 'zib' / 'torso-front-normal.png'
+            rough = kit / 'designs' / 'zib' / 'torso-front-rough.png'
+            Image.new('RGB', (8, 8), 'red').save(front)
+            Image.new('RGB', (8, 8), (128, 128, 255)).save(nor)
+            Image.new('L', (8, 8), 180).save(rough)
+            d = {'who': 'hero', 'base': 'person', 'maps': True, 'relief': True,
+                 'shapes': [{'on': 'torso', 'kind': 'picture', 'file': 'zib/torso-front.png', 'size': [1.98, 1.98]},
+                            {'on': 'torso', 'kind': 'box', 'size': [1.5, .2, 1.2], 'material': 'metal', 'color': [.7, .7, .7]}]}
+            with mock.patch.object(story, 'KIT', kit), mock.patch.object(sculpt, 'SURFACE_DIR', sdir), mock.patch.object(sculpt, 'POLYHAVEN_DIR', pdir):
+                h0 = designs.fingerprint(d)
+                h_off = designs.fingerprint({**d, 'maps': False})
+                h_plain = designs.fingerprint(d, plain=True)
+                Image.new('RGB', (8, 8), (140, 120, 255)).save(nor)
+                h1 = designs.fingerprint(d)
+                self.assertNotEqual(h0, h1)
+                Image.new('L', (8, 8), 90).save(rough)
+                h2 = designs.fingerprint(d)
+                self.assertNotEqual(h1, h2)
+                Image.new('L', (32, 32), 200).save(sdir / 'metal_height.png')
+                h3 = designs.fingerprint(d)
+                self.assertNotEqual(h2, h3)
+                # Changing maps does not change a plain crowd fingerprint or a design with maps=False.
+                self.assertEqual(h_off, designs.fingerprint({**d, 'maps': False}))
+                self.assertEqual(h_plain, designs.fingerprint(d, plain=True))
+
+    def test_world_and_realm_use_polyhaven_maps_and_fall_back_when_missing_or_off(self):
+        import world_gen
+        import worlds
+        with TemporaryDirectory() as tmp:
+            sdir, pdir = Path(tmp) / 'surfaces', Path(tmp) / 'polyhaven'
+            sdir.mkdir(), pdir.mkdir()
+            for prefix in ('brick', 'plaster', 'asphalt', 'rock_boulder_cracked'):
+                Image.new('RGB', (16, 16), (120, 110, 100)).save(pdir / f'{prefix}_Diffuse.jpg')
+                Image.new('RGB', (16, 16), (128, 128, 255)).save(pdir / f'{prefix}_nor_gl.jpg')
+                Image.new('L', (16, 16), 190).save(pdir / f'{prefix}_Rough.jpg')
+            for kind in ('brick', 'plaster', 'asphalt', 'rock'):
+                Image.new('L', (16, 16), 140).save(sdir / f'{kind}_height.png')
+            bpy = fake_bpy()
+            w = world_gen.World.__new__(world_gen.World)
+            w.mats, w.look, w.scale, w.time, w.use_maps, w.use_relief = {}, world_gen.TIMES['day'], 1., 'day', True, True
+            r = worlds.Realm.__new__(worlds.Realm)
+            r.mats, r.look, r.scale, r.time, r.kind, r.paint, r.use_maps, r.use_relief = {}, world_gen.TIMES['day'], 1., 'day', 'dungeon', None, True, True
+            with mock.patch.dict('sys.modules', bpy=bpy), mock.patch.object(world_gen, 'bpy', bpy, create=True), \
+                    mock.patch.object(sculpt, 'SURFACE_DIR', sdir), mock.patch.object(sculpt, 'POLYHAVEN_DIR', pdir):
+                m_road = w.mat('road')          # flat -> PBR maps + shared POM
+                m_rock = w.mat('rock')          # curved -> PBR maps, NO POM
+                m_dun = r.mat((.2, .2, .25, 0., .86, 'rock'))       # flat dungeon wall -> PBR + POM
+                m_blob = r.mat((.4, .4, .4, 0., .86, ('rock', False)))  # curved rock blob -> PBR, NO POM
+            types = lambda m: [n.bl_idname for n in m.node_tree.nodes]
+            self.assertIn('ShaderNodeTexImage', types(m_road))
+            self.assertIn('ShaderNodeGroup', types(m_road))
+            self.assertIn('ShaderNodeTexImage', types(m_rock))
+            self.assertNotIn('ShaderNodeGroup', types(m_rock))
+            self.assertIn('ShaderNodeGroup', types(m_dun))
+            self.assertNotIn('ShaderNodeGroup', types(m_blob))
+            # Missing maps or maps=False fall back cleanly to procedural shading.
+            bpy2 = fake_bpy()
+            w2 = world_gen.World.__new__(world_gen.World)
+            w2.mats, w2.look, w2.scale, w2.time, w2.use_maps, w2.use_relief = {}, world_gen.TIMES['day'], 1., 'day', True, True
+            empty = Path(tmp) / 'empty'
+            with mock.patch.dict('sys.modules', bpy=bpy2), mock.patch.object(world_gen, 'bpy', bpy2, create=True), \
+                    mock.patch.object(sculpt, 'SURFACE_DIR', empty), mock.patch.object(sculpt, 'POLYHAVEN_DIR', empty):
+                m_fb = w2.mat('road')
+            self.assertNotIn('ShaderNodeTexImage', types(m_fb))
+            self.assertIn('ShaderNodeTexNoise', types(m_fb))
 
 
 if __name__ == '__main__':

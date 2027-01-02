@@ -355,7 +355,7 @@ class Face:
 class Body(Face):
     """The parts and their joints. It stands in for the cast's rig, so the film treats both the same way."""
 
-    def __init__(self, name, spec, scene, design=None):
+    def __init__(self, name, spec, scene, design=None, *, plain=False):
         import bpy
         from stage import Builder, weld
         self.spec, self.kind = spec, spec['body']
@@ -374,7 +374,7 @@ class Body(Face):
         self._extras()
         if design:
             import sculpt
-            sculpt.cover(self, design)
+            sculpt.cover(self, design, plain=True) if plain else sculpt.cover(self, design)
         weld([ob for ob in self.coll.objects if ob.type == 'MESH' and ob not in self.loose])
 
     def face(self, parent, wide, z, front, tall=None, round_=False, lip=0.):
@@ -641,7 +641,7 @@ class Body(Face):
         return self.world(self.head) @ Vector((0, -.5, 0))
 
 
-def make(name, spec, scene):
+def make(name, spec, scene, *, plain=False):
     """A creature that takes the same directions as a person."""
     from mathutils import Matrix, Vector
     import slapstick
@@ -650,11 +650,11 @@ def make(name, spec, scene):
     import designs
     design, spec = designs.load(spec['design']) if spec.get('design') else None, full(spec)
     if spec.get('body') == 'person':
-        return _person(name, spec, design)
+        return _person(name, spec, design, plain=plain)
 
     class Creature(Player):
         def __init__(self):
-            self.name, self.actor, self.spec = name, Body(name, spec, scene, design), spec
+            self.name, self.actor, self.spec = name, Body(name, spec, scene, design, plain=plain), spec
             kind, self.base = BODIES[spec['body']], float(spec.get('size', 1.8)) / 1.8
             x, y, yaw = (*spec['at'], 0)[:3]
             self.events, self.walks, self.voice = [(-9., {}, 'neutral', None)], [(-9., -8., (x, y), (x, y), yaw, yaw, [(0., x, y, yaw)])], []
@@ -774,7 +774,7 @@ def make(name, spec, scene):
     return Creature()
 
 
-def _person(name, spec, design):
+def _person(name, spec, design, *, plain=False):
     """Someone new on the cast's own rig, so they walk, act, fall and talk as well as the lead does."""
     from mathutils import Vector
     import sculpt
@@ -782,7 +782,7 @@ def _person(name, spec, design):
 
     class Person(Player):
         def __init__(self):
-            self.name, self.actor, self.spec = name, sculpt.figure(name, design), spec
+            self.name, self.actor, self.spec = name, sculpt.figure(name, design, plain=True) if plain else sculpt.figure(name, design), spec
             self.start(spec['at'], float(spec.get('size', 1.8)) / 1.8)
             self.head_high = BODIES['person']['head']
             self.girth, self.wide = max(.31, float(design.get('girth', .31))), max(.74, 2.4 * float(design.get('girth', .31)))

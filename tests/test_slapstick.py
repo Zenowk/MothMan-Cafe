@@ -555,6 +555,65 @@ class LooksTests(unittest.TestCase):
         self.assertIn(('Ceiling', 'tile', 0.), office_boxes)
         self.assertEqual(sum(1 for n, _, _ in office_boxes if n == 'Beam'), 0)
 
+    def test_set_maps_relief_toggles_polyhaven_hash_and_plain_crowd(self):
+        from PIL import Image
+        import sculpt
+        import world_gen
+        import worlds
+        # Validate place.maps and place.relief options.
+        self.assertEqual(stage.validate({**story(), 'place': {'kind': 'office', 'maps': False, 'relief': False}}), [])
+        self.assertIn('place.maps is true or false', ' '.join(stage.validate({**story(), 'place': {'kind': 'office', 'maps': 'on'}})))
+        self.assertIn('place.relief is true or false', ' '.join(stage.validate({**story(), 'place': {'kind': 'office', 'relief': 2}})))
+        # Polyhaven set map change updates picture_hash when maps are on, and not when place.maps is off.
+        with TemporaryDirectory() as tmp:
+            sdir, pdir = Path(tmp) / 'surfaces', Path(tmp) / 'polyhaven'
+            sdir.mkdir(), pdir.mkdir()
+            plaster_nor = pdir / 'plaster_nor_gl.jpg'
+            plaster_h = sdir / 'plaster_height.png'
+            Image.new('RGB', (16, 16), (128, 128, 255)).save(plaster_nor)
+            Image.new('L', (16, 16), 120).save(plaster_h)
+            room_on = {**story(), 'cast': {}, 'place': {'kind': 'office', 'maps': True, 'relief': True}}
+            room_no_rel = {**story(), 'cast': {}, 'place': {'kind': 'office', 'maps': True, 'relief': False}}
+            room_off = {**story(), 'cast': {}, 'place': {'kind': 'office', 'maps': False, 'relief': False}}
+            with mock.patch.object(sculpt, 'SURFACE_DIR', sdir), mock.patch.object(sculpt, 'POLYHAVEN_DIR', pdir):
+                a_on, a_nr, a_off = stage.picture_hash(room_on), stage.picture_hash(room_no_rel), stage.picture_hash(room_off)
+                Image.new('L', (16, 16), 240).save(plaster_h)
+                self.assertNotEqual(a_on, stage.picture_hash(room_on))      # height change updates relief hash
+                self.assertEqual(a_nr, stage.picture_hash(room_no_rel))     # relief off ignores height map
+                self.assertEqual(a_off, stage.picture_hash(room_off))       # maps off ignores set maps
+                Image.new('RGB', (16, 16), (150, 128, 255)).save(plaster_nor)
+                self.assertNotEqual(a_nr, stage.picture_hash(room_no_rel))  # normal map change updates mapped hash
+                self.assertEqual(a_off, stage.picture_hash(room_off))       # maps off still unchanged
+                # Polyhaven maps are found for sets when present and fall back cleanly when missing.
+                self.assertIn('normal', sculpt.surface_maps('plaster', for_set=True, surface_dir=sdir, polyhaven_dir=pdir))
+                self.assertEqual(sculpt.surface_maps('plaster', for_set=True, surface_dir=Path(tmp) / 'none', polyhaven_dir=Path(tmp) / 'none'), {})
+                self.assertFalse(sculpt.apply_set_pbr(None, None, 'plaster', (.5, .5, .5), maps=False))
+        # Set surface relief is only enabled on large flat surfaces in world_gen.
+        self.assertTrue(all(world_gen.SET_SURFACE[k][1] for k in ('road', 'concrete', 'brick', 'masonry', 'wall')))
+        self.assertTrue(all(not world_gen.SET_SURFACE[k][1] for k in ('kerb', 'wood', 'rock')))
+        # Film._crowd builds crowd figures with plain=True.
+        film = stage.Film.__new__(stage.Film)
+        film.story, film.inside, film.scene = {**story(), 'place': {'kind': 'open', 'crowd': ['fan']}}, False, None
+        film.world = mock.MagicMock(spec=['coll'])
+        film._ground, film._seen = (lambda x, y, high=0: 0.), (lambda x, y, z: True)
+        body = mock.MagicMock(girth=.31, **{'size.return_value': 1.})
+        with mock.patch.object(stage, 'bpy', mock.MagicMock()), mock.patch.object(stage.creatures, 'make', return_value=body) as mk, \
+                mock.patch.dict('sys.modules', sculpt=mock.MagicMock()):
+            film._crowd(film.story['place'])
+        self.assertTrue(mk.call_args.kwargs.get('plain'))
+        # Room Builder passes relief=True for walls/floors and relief=False for beams/small props.
+        calls = []
+        b = stage.Builder.__new__(stage.Builder)
+        b.coll, b.textured, b.use_maps, b.use_relief = mock.MagicMock(), True, True, True
+        bpy = mock.MagicMock()
+        bpy.data.meshes.new.return_value = SimpleNamespace(from_pydata=lambda *a: None, materials=[])
+        with mock.patch.object(stage, 'bpy', bpy), mock.patch.object(sculpt, 'mark'), \
+                mock.patch.object(sculpt, 'surface', side_effect=lambda *a, **k: (calls.append((k.get('maps'), k.get('relief'), k.get('for_set'))), 'm')[1]):
+            b.box((-3.4, -13, -.12), (3.4, 2.9, 0), (.3, .3, .3), 0, .5, grain='wood')       # floor -> relief True
+            b.box((-3.4, .1, 2.93), (3.4, .28, 3.1), (.3, .2, .1), .015, .8, grain='wood')   # narrow beam -> relief False
+        self.assertEqual(calls, [(True, True, True), (True, False, True)])
+        self.assertEqual(worlds.Realm.mat.__name__, 'mat')
+
 
 if __name__ == '__main__':
     unittest.main()

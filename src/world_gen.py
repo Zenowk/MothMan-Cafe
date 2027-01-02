@@ -426,13 +426,24 @@ class Mesh:
         return me
 
 
+# World material keys mapped to (sculpt surface kind, flat large face eligible for relief).
+SET_SURFACE = {
+    'road': ('asphalt', True), 'concrete': ('concrete', True), 'kerb': ('concrete', False),
+    'brick': ('brick', True), 'masonry': ('brick', True), 'wall': ('plaster', True),
+    'wood': ('wood', False), 'rock': ('rock', False),
+}
+
+
 class World:
     def __init__(self, scene, *, seed=1, place='suburb', time='night', keep=None, surface=None, origin=(0, 0, 0), heading=0.,
                  scale=1., ground=0., lawn=.12, road_half=2.8, lot=12.5, setback=6.5, sky=True, light=False, clouds=1.,
-                 traffic=None, people=None, lamp_lights=6, dress=()):
+                 traffic=None, people=None, lamp_lights=6, dress=(), maps=None, relief=None):
         if time not in TIMES:
             raise ValueError(f'time must be one of {", ".join(TIMES)}')
+        import sculpt
         self.scene, self.seed, self.place, self.time = scene, seed, place, time
+        self.use_maps = sculpt.DEFAULT_MAPS if maps is None else bool(maps)
+        self.use_relief = bool((sculpt.DEFAULT_RELIEF if relief is None else bool(relief)) and self.use_maps)
         self.look, self.scale, self.road_half = TIMES[time], scale, road_half
         self.ground, self.lawn = ground, lawn
         self.keep, self.surface = keep, surface or keep
@@ -518,7 +529,15 @@ class World:
         if emit:
             b.inputs['Emission Color'].default_value = (*rgb, 1)
             b.inputs['Emission Strength'].default_value = emit
-        custom = getattr(self, '_mat_' + key, None)
+        mapped = False
+        if key in SET_SURFACE and getattr(self, 'use_maps', False):
+            import sculpt
+            surf_kind, is_flat = SET_SURFACE[key]
+            tint = s.prop('tint')[0] if key in ('wall', 'masonry') else None
+            use_rgb = ((.042, .044, .054) if self.time in ('night', 'overcast') else (.072, .072, .076)) if key == 'road' else rgb
+            use_rough = (.35 if self.time in ('night', 'overcast') else .80) if key == 'road' else (.9 if key == 'masonry' else rough)
+            mapped = sculpt.apply_set_pbr(m.node_tree, b, surf_kind, use_rgb, rough=use_rough, maps=self.use_maps, relief=getattr(self, 'use_relief', False), flat=is_flat, coord='Object', tint_socket=tint)
+        custom = None if mapped else getattr(self, '_mat_' + key, None)
         if custom:
             custom(s, b)
         self._finish(s, b)
