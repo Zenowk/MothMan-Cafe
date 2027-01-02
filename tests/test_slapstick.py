@@ -184,6 +184,27 @@ class InkTests(unittest.TestCase):
         self.assertEqual(slapstick.in_play(4., flying, held, ['Bob']), ['pan', 'pie'])      # still in the hand
         self.assertEqual(slapstick.in_play(8., flying, held, ['Bob']), ['pan'])             # long since on the floor
 
+    def test_impact_frames_hide_bystanders_ink_heavy_lids_and_keep_contrast(self):
+        lid = thing('Lid', 'skin', parent=thing('eye.002'))
+        bystander = thing('BystanderBody', 'teal')
+        bystander_hat = thing('BystanderHat', 'purple')
+        self.film.players['Cy'] = SimpleNamespace(actor=SimpleNamespace())
+        self.film.bodies['Cy'] = [bystander]
+        self.film.costume['Cy'] = {'hat': [bystander_hat]}
+        self.film.bodies['Ogre'].append(lid)
+        for burst, outer, light, dark, _ in slapstick.Ink.DRAWN:
+            self.assertNotEqual(burst, outer)
+            self.assertNotEqual(light, dark)
+        self.ink.show(0, (.5, .5), ['pie'], hide=['Cy'])
+        self.assertEqual(lid.material_slots[0].material, 'ink')
+        self.assertEqual(self.eye.material_slots[0].material, 'white')
+        self.assertTrue(bystander.hide_render and bystander_hat.hide_render)
+        self.assertEqual(bystander.material_slots[0].material, 'teal')      # hidden, not inked
+        self.ink.show(None, None)
+        self.assertEqual(lid.material_slots[0].material, 'skin')
+        self.assertFalse(bystander.hide_render or bystander_hat.hide_render)
+        self.assertTrue(self.spare.hide_render)
+
 
 class WorldTests(unittest.TestCase):
     def test_every_world_has_places_to_look_at_and_needs_no_hour(self):
@@ -337,6 +358,52 @@ class BlowTests(unittest.TestCase):
         self.assertEqual(list(solid), sorted(solid, reverse=True))
         self.assertEqual((solid[0], solid[-1]), (1., 0.))
         self.assertGreater(slapstick.dust(20 / 30)[1], .3)      # still there after the 20 frames the references show
+
+    def test_pop_waits_for_the_blow_on_the_same_character(self):
+        for who in ('Ann', 'Beast'):
+            line = {'hit': {who: {'how': 'fly', 'at': 1.2}}, 'pop': {who: {'text': '-95', 'color': 'red'}}, 'hold': 1.5}
+            self.assertAlmostEqual(slapstick.pop_at(line, 5., 8., who, line['pop'][who]), 6.2)
+            pop_t = [t for t, n in slapstick.sounds(line, 5., 8.) if n == 'pop']
+            self.assertEqual(pop_t, [6.2])
+        plain = {'pop': {'Ann': {'text': 'NICE', 'color': 'gold'}}, 'hold': .5}
+        self.assertAlmostEqual(slapstick.pop_at(plain, 2., 4., 'Ann', plain['pop']['Ann']), 2.1)
+        explicit = {'hit': {'Ann': {'how': 'flat', 'at': 1.2}}, 'pop': {'Ann': {'text': 'POW', 'at': .5}}, 'hold': 1.5}
+        self.assertAlmostEqual(slapstick.pop_at(explicit, 2., 5., 'Ann', explicit['pop']['Ann']), 2.5)
+
+    def test_dizzy_stars_move_past_the_crown_when_lying_down(self):
+        stand = slapstick.dizzy_center(None, (1., 2., 1.6), 1.)
+        self.assertEqual(stand, (1., 2., 2.02))
+        for how, size in (('fly', 1.), ('trip', 1.6)):
+            fall = slapstick.Fall(0., how, (0., 0.), 0., by=(1., 0.))
+            state = fall.state(fall.land + .5, size)
+            hp = slapstick.head(state, size)
+            c = slapstick.dizzy_center(state, hp, size)
+            self.assertGreater(hypot(c[0] - hp[0], c[1] - hp[1]), .25 * size, (how, size))
+            self.assertLess(abs(c[2] - hp[2]), .25 * size, (how, size))
+
+    def test_dash_leaves_room_to_turn_and_two_shot_stays_tight_on_fighters(self):
+        for beasts in (set(), {'Bob'}):
+            f = film([(0., 4., {'who': 'Bob', 'say': 'Take this!', 'shot': 'two', 'on': 'Bob', 'to': 'Ann', 'hold': 1.5,
+                                'hit': {'Ann': {'how': 'fly', 'by': 'Bob', 'to': [-3.6, 1.0]}}})],
+                     {'Ann': (-1.4, .2, 24), 'Bob': (1.4, .2, -26)})
+            f.beasts = beasts
+            if 'Bob' in beasts:
+                f.players['Bob'].girth, f.players['Bob'].base = .5, 1.2
+            at = 2.5
+            # Bob turns and runs smoothly without teleporting in a single frame.
+            xs = [f.players['Bob'].place(at - .7 + i / 30)[0] for i in range(22)]
+            self.assertLess(max(abs(a - b) for a, b in zip(xs, xs[1:])), .35, beasts)
+            self.assertLess(f.players['Bob'].place(at)[0], .2, beasts)
+            # Two-shot centers on the fighters at the blow (not dragged by far landing or stale midpoint), then pans with flight.
+            shot = f.shots[0]
+            shot.update(facing=-26., sink=0.)
+            _, _, focus_hit, high_hit, _ = f.lens(shot, at + .03)
+            _, _, focus_fly, _, _ = f.lens(shot, at + slapstick.HOW['fly'])
+            bob_x = f.players['Bob'].place(at + .03)[0]
+            mid_x = (-1.4 + bob_x) / 2
+            self.assertAlmostEqual(focus_hit[0], mid_x, delta=.35, msg=beasts)
+            self.assertLess(high_hit, 4.5, beasts)
+            self.assertLess(focus_fly[0], focus_hit[0] - 1.0, beasts)
 
 
 class ReactionTests(unittest.TestCase):

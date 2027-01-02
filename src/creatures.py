@@ -155,6 +155,31 @@ def opening(was, face, q, level):
     return min(1., max(gape, level * .85) + .15 * gape * level)
 
 
+def lid_cover(cover, wide):
+    """Share of an eye covered by a resting heavy lid. Wide-eyed shock and terror snap it open."""
+    if wide > 1.:
+        return max(0., cover * max(0., 1. - 3. * (wide - 1.)))
+    return min(.9, max(0., cover + .5 * (1. - wide)))
+
+
+def mouth_shape(curve, gape, wide, n=12):
+    """Upper and lower lip curves, mouth width, upper-teeth share and tongue height for one expression.
+
+    Positive curve smiles (U-shaped bottom, bright grin teeth). Negative curve arches into a grimace or frown,
+    and a mid-negative open mouth pulls inward into a shocked O-gasp so shock never reads as a laugh.
+    """
+    frown = max(0., -curve)
+    o_mix = min(1., max(0., (frown - .05) / .15)) * min(1., max(0., (.45 - frown) / .15)) * min(1., max(0., (gape - .25) / .35))
+    span = wide * (1. - .42 * o_mix)
+    us = [2 * i / n - 1 for i in range(n + 1)]
+    top = [wide * (.20 * curve * (u * u - .45)) + wide * (.05 + .14 * o_mix + .04 * frown) * gape * (1 - u * u) for u in us]
+    drop = [wide * (.055 + (.62 - .12 * frown) * gape * (1 - u * u) ** .6 * (1 - .36 * frown * (1 - o_mix) * (1 - u * u)) * (1 if abs(u) < 1 else 0)) * (1 - .55 * u ** 6) for u in us]
+    low = [t - d for t, d in zip(top, drop)]
+    teeth = min(1., max(0., gape * 3.2 - .25)) * max(0., 1. - o_mix) * (1. if curve >= 0 else .45 if frown >= .5 else 0.)
+    tongue = (.42 if curve >= 0 else .22) * min(1., max(0., gape * 3.2 - .25)) * max(0., 1. - .7 * o_mix)
+    return us, span, top, low, teeth, tongue
+
+
 def open_jaws(hinged, talk):
     """Open every sculpted jaw. Each one is (joint, degrees when wide open), and degrees above 0 go down."""
     for joint, much in hinged:
@@ -321,20 +346,18 @@ class Face:
         if not self.mouth:
             return
         n, w, out = self.cells, self.wide, []
-        top = lambda u: w * (.20 * curve * (u * u - .45)) + w * .05 * gape * (1 - u * u)
-        low = lambda u: top(u) - w * (.055 + .62 * gape * (1 - u * u) ** .6 * (1 if abs(u) < 1 else 0)) * (1 - .55 * u ** 6)
-        us = [2 * i / n - 1 for i in range(n + 1)]
-        out += [(u * w / 2, 0., top(u)) for u in us] + [(u * w / 2, 0., low(u)) for u in us]
+        us, span, tops, lows, teeth, tongue = mouth_shape(curve, gape, w, n)
+        out += [(u * span / 2, 0., z) for u, z in zip(us, tops)] + [(u * span / 2, 0., z) for u, z in zip(us, lows)]
         for i, s in self.fang:
-            a, b = us[i] * w / 2, us[i + 1] * w / 2
-            edge = top if s > 0 else low
-            z0, z1 = edge(us[i]), edge(us[i + 1])
+            a, b = us[i] * span / 2, us[i + 1] * span / 2
+            edge = tops if s > 0 else lows
+            z0, z1 = edge[i], edge[i + 1]
             out += [(a, -.006, z0), (b, -.006, z1), ((a + b) / 2, -.012, (z0 + z1) / 2 - s * w * (.24 if s > 0 else .15))]
-        room = [max(0., top(u) - low(u)) for u in us]
-        show = min(1., max(0., gape * 3.2 - .25))
-        out += [(u * w / 2 * .8, -.003, low(u * .8) + .004) for u in us] + [(u * w / 2 * .8, -.003, low(u * .8) + .42 * show * r * (1 - u * u)) for u, r in zip(us, room)]
+        room = [max(0., a - b) for a, b in zip(tops, lows)]
+        interp = lambda vals, u: vals[min(n, max(0, round((u + 1) * n / 2)))]
+        out += [(u * span / 2 * .8, -.003, interp(lows, u * .8) + .004) for u in us] + [(u * span / 2 * .8, -.003, interp(lows, u * .8) + tongue * r * (1 - u * u)) for u, r in zip(us, room)]
         if self.grin:
-            out += [(u * w / 2 * .94, -.005, top(u * .94)) for u in us] + [(u * w / 2 * .94, -.005, top(u * .94) - show * min(.15 * w, .40 * r)) for u, r in zip(us, room)]
+            out += [(u * span / 2 * .94, -.005, interp(tops, u * .94)) for u in us] + [(u * span / 2 * .94, -.005, interp(tops, u * .94) - teeth * min(.15 * w, .40 * r)) for u, r in zip(us, room)]
         if self.round:
             out = [(x, y + self.round - max(0., self.round ** 2 - x * x) ** .5, z) for x, y, z in out]
         self.mouth.data.vertices.foreach_set('co', [v for p in out for v in p])
@@ -348,12 +371,12 @@ class Face:
             lid.scale = 1, 1, max(.08, wide * (1 - .92 * shut))
             one.scale = pupil, 1, pupil / max(.3, wide)
         for cap, high, cover in self.caps:
-            cap.location.z = high * (1 - 2 * min(.9, max(0., cover + .5 * (1 - wide))))
+            cap.location.z = high * (1 - 2 * lid_cover(cover, wide))
         for brow, side, z, r in self.brows:
             brow.rotation_euler.y = radians(tilt * side)
             brow.location.z = z + r * (lift + .55 * (wide - 1) - .5 * max(0., 1 - wide))
         talk = opening(was, face, q, level)
-        curve *= 1 - .45 * level
+        curve *= 1 - (.20 if curve < 0 else .45) * level
         self.speak(curve, talk)
         return round(curve, 3), round(talk, 3)
 

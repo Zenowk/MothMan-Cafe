@@ -34,6 +34,16 @@ def moment(line, start, end, hit):
     return start + float(hit['at']) if 'at' in hit else end - float(line.get('hold', .2))
 
 
+def pop_at(line, start, end, name, what=None):
+    """When a pop word appears: its own 'at', on the blow if the same person is hit in this line, or just after the line starts."""
+    if isinstance(what, dict) and 'at' in what:
+        return start + float(what['at'])
+    hits = line.get('hit') or {}
+    if name in hits:
+        return moment(line, start, end, spec(hits[name]))
+    return start + .1
+
+
 def check(line, cast, props, down, want, inside):
     """Name every hit the kit cannot perform. `down` holds who is on the floor and changes as lines pass."""
     for name in line.get('up') or []:
@@ -80,9 +90,11 @@ def sounds(line, start, end):
             yield at + HOW[how], 'thud'
     if line.get('up'):
         yield start + .1, 'boing'
-    for what in (line.get('pop') or {}).values():
+    hits = line.get('hit') or {}
+    for name, what in (line.get('pop') or {}).items():
         gold = isinstance(what, dict) and what.get('color') in ('gold', 'green')
-        yield start + .12, 'levelup' if gold else 'pop'
+        at = pop_at(line, start, end, name, what)
+        yield at + (0. if name in hits or (isinstance(what, dict) and 'at' in what) else .02), 'levelup' if gold else 'pop'
     if any((line.get('aura') or {}).values()):
         yield start, 'charge'
 
@@ -264,6 +276,15 @@ def head(state, size=1.):
     return x - w * sin(tip) * sin(yaw), y + w * sin(tip) * cos(yaw), z + w * cos(tip) * state['flat']
 
 
+def dizzy_center(state, head_pos, size=1.):
+    """Centre of the dizzy stars: above the head when standing, and past the crown when lying down so stars never cover the face."""
+    x, y, z = head_pos
+    if not state or abs(state.get('tip', 0.)) < 20:
+        return x, y, z + .42 * size
+    tip, yaw = radians(state['tip']), radians(state['yaw'])
+    return x - .34 * size * sin(tip) * sin(yaw), y + .34 * size * sin(tip) * cos(yaw), z + .14 * size
+
+
 def thrown(t, at, a, b, rest):
     """A prop on its way to somebody's face: in from `a`, hits `b` at `at`, bounces and comes to rest."""
     if t < at:
@@ -286,8 +307,9 @@ class Effects:
     # ---- what the story asks for
     def line(self, start, end, line):
         for name, what in (line.get('pop') or {}).items():
+            at = pop_at(line, start, end, name, what)
             what = {'text': what} if isinstance(what, str) else what
-            self.pops.append((start + .1, name, self._words(str(what['text']), COLORS[what.get('color', 'red')])))
+            self.pops.append((at, name, self._words(str(what['text']), COLORS[what.get('color', 'red')])))
         for name, full in (line.get('bar') or {}).items():
             self.bars.setdefault(name, []).append((start + .1, full))
         for name, color in (line.get('aura') or {}).items():
@@ -317,6 +339,21 @@ class Effects:
         """A flat star in the picture plane. The back half step keeps layers from fighting."""
         ring = [((1. if i % 2 == 0 else inner) * sin(pi * i / points), (1. if i % 2 == 0 else inner) * cos(pi * i / points), z) for i in range(points * 2)]
         return self._mesh('Star', ring + [(0, 0, z)], [(i, (i + 1) % (points * 2), points * 2) for i in range(points * 2)], rgb, glow, parent)
+
+    def _puff(self, n=12, m=6):
+        """A smooth cartoon dust cloud sphere instead of a flat-shaded cone."""
+        verts, faces = [], []
+        for j in range(m + 1):
+            a = pi * j / m - pi / 2
+            for i in range(n):
+                verts.append((cos(a) * cos(2 * pi * i / n), cos(a) * sin(2 * pi * i / n), .85 * sin(a)))
+        for j in range(m):
+            faces += [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for i in range(n)]
+        ob = self._mesh('Dust', verts, faces, (.92, .90, .86), .35)
+        for p in ob.data.polygons:
+            p.use_smooth = True
+        self._fades(ob.data.materials[0])
+        return ob
 
     def _words(self, text, rgb):
         root = self.b.add('Pop words', None)
@@ -391,12 +428,7 @@ class Effects:
                 root = self.b.add('Impact', None)
                 for n, inner, rgb, z, s in ((9, .5, (1., .16, .03), 0., 1.), (9, .5, (1., .72, .05), .01, .76), (9, .5, (1., 1., .9), .02, .46)):
                     self._star(n, inner, rgb, 1.15, root, z).scale = (s, s, 1)
-                puffs = []
-                for n in range(9):
-                    ob = self.b.round((0, 0, 0), 1., .9, (.80, .76, .68), .55, n=10, name='Dust', glow=.25)
-                    ob.visible_shadow = False
-                    self._fades(ob.data.materials[0])
-                    puffs.append(ob)
+                puffs = [self._puff() for _ in range(9)]
                 self.made['hit', i] = root, puffs
             root, puffs = self.made['hit', i]
             self._show(root, live and star and k < 1)
@@ -424,18 +456,22 @@ class Effects:
                 ob.hide_render = not dizzy or name in film.hidden
                 if dizzy:
                     a = t * 5 + n * pi / 2
-                    h, size = Vector(p.head(t)), p.size(t)
-                    self._face(ob, h + Vector((.40 * cos(a), .40 * sin(a), .42 if dizzy.how == 'spin' else .36)) * size, .085 * size, cam, t * 3 + n)
+                    size = p.size(t)
+                    center = Vector(dizzy_center(p.fallen(t), p.head(t), size))
+                    r = (.40 if dizzy.how == 'spin' else .30) * size
+                    self._face(ob, center + Vector((r * cos(a), r * sin(a), 0.)), .085 * size, cam, t * 3 + n)
         for at, name, root in self.pops:
             u = (t - at) / 1.25
             live = 0 <= u < 1 and name not in film.hidden
             self._show(root, live)
             if live:
                 from stage import spring
-                h = Vector(film.players[name].head(t))
+                p = film.players[name]
+                h = Vector(p.head(t))
                 shot = film.shot_at(t)
                 grow = {'tight': .58, 'close': .74, 'medium': .9, 'over': .7}.get(shot['shot'], 1. + .12 * max(0., film.high - 2))
-                self._face(root, near(h + up * ((.30 + .30 * (1 - (1 - min(1., u * 1.6)) ** 2)) * grow + .14 + .3 * max(0., film.players[name].base - 1))), grow * spring(u * 4.5) * min(1., (1 - u) / .16), cam, .06 * sin(u * 9))
+                clear = .14 + (max(.32, getattr(p, 'headroom', .32)) * p.size(t) - .18 if not p.fallen(t) else .3 * max(0., p.base - 1))
+                self._face(root, near(h + up * ((.30 + .30 * (1 - (1 - min(1., u * 1.6)) ** 2)) * grow + clear)), grow * spring(u * 4.5) * min(1., (1 - u) / .16), cam, .06 * sin(u * 9))
         for name, steps in self.bars.items():
             root, fills = self._bar(name)
             past = [s for s in steps if s[0] <= t]
@@ -443,6 +479,7 @@ class Effects:
             live = full is not None and name not in film.hidden and film.players[name].here(t)
             self._show(root, live)
             if live:
+                p = film.players[name]
                 was = next((s[1] for s in reversed(past[:-1]) if s[1] is not None), full)
                 now = was + (full - was) * _ease((t - past[-1][0]) / .45)
                 tone = 'green' if now > 50 else 'gold' if now > 22 else 'red'
@@ -451,8 +488,8 @@ class Effects:
                     ob.scale.x = max(1e-4, now / 100)
                 jolt = .03 * sin(t * 70) * max(0., 1 - (t - past[-1][0]) / .4) if was != full else 0.
                 grow = max(.42, min(1., .18 + .19 * film.high))
-                over = .3 * max(0., film.players[name].base - 1)      # clear of a big head
-                self._face(root, near(Vector(film.players[name].head(t)) + right * jolt + up * (.33 + .09 * grow + over)), grow, cam)
+                over = (getattr(p, 'headroom', .33 + .3 * max(0., p.base - 1)) * p.size(t) + .08) if not p.fallen(t) else .33 + .3 * max(0., p.base - 1)
+                self._face(root, near(Vector(p.head(t)) + right * jolt + up * (over + .09 * grow)), grow, cam)
         for name, steps in self.auras.items():
             now = next((s for s in reversed(steps) if s[0] <= t), None)
             for (kind, who, color), made in [(k, v) for k, v in self.made.items() if k[0] == 'aura' and k[1] == name]:
@@ -501,8 +538,8 @@ class Ink:
     Three drawings, each unlike the last. Faces keep their own paint. The set, the crowd and the extras are hidden.
     """
 
-    # background, rays, lit side of a body, dark side, how much of a body is lit
-    DRAWN = (((0, 0, 0), (1, 1, 1), (1, 1, 1), (0, 0, 0), .05), ((1, 1, 1), (.02, .02, .02), (.90, .02, .02), (0, 0, 0), .62), ((1., .62, .0), (1., .98, .86), (1, 1, 1), (.02, .0, .05), -.05))
+    # burst, outer, lit side of a body, dark side, how much of a body is lit
+    DRAWN = (((1, 1, 1), (0, 0, 0), (1, 1, 1), (0, 0, 0), .35), ((0, 0, 0), (1, 1, 1), (.92, .02, .02), (0, 0, 0), .45), ((1., .52, .0), (0, 0, 0), (1., .92, .55), (0, 0, 0), .45))
 
     def __init__(self, film):
         import bpy
@@ -565,26 +602,30 @@ class Ink:
         edge.inputs[0].default_value = .5
         nt.links.new(shape.outputs['Normal'], way.inputs[0])
         lit = maths('GREATER_THAN', way.outputs['Value'], .05)
-        nt.links.new(maths('MULTIPLY', lit, maths('LESS_THAN', edge.outputs['Facing'], .80)), pick.inputs[0])
+        nt.links.new(maths('MULTIPLY', lit, maths('LESS_THAN', edge.outputs['Facing'], .72)), pick.inputs[0])
         return m, pick, lit.node
 
-    def _slots(self, props):
-        """Every material slot that turns to ink."""
-        film, out = self.film, []
+    def _slots(self, props, hide=()):
+        """Every material slot that turns to ink. Heavy skin eyelids turn to ink too; eyeballs and pupils stay."""
+        film, hide, out = self.film, set(hide), []
         for name, p in film.players.items():
+            if name in hide:
+                continue
             keep = {ob.name for ob in getattr(p.actor, 'loose', ())}
             face = getattr(p.actor, '_face', None)
             worn = [ob for obs in film.costume.get(name, {}).values() for ob in obs]
             for ob in (*film.bodies[name], *worn):
-                if ob.type == 'MESH' and ob.name not in keep and not (face and ob.data is face.mesh) and not any(o and o.name.startswith(('eye', 'pupil')) for o in (ob, ob.parent)):
+                is_eye = not ob.name.startswith('Lid') and any(o and o.name.startswith(('eye', 'pupil')) for o in (ob, ob.parent))
+                if ob.type == 'MESH' and ob.name not in keep and not (face and ob.data is face.mesh) and not is_eye:
                     out += ob.material_slots
         return out + [slot for ob in props for slot in ob.material_slots]
 
-    def _on(self, props):
-        self.was = [(slot, slot.material) for slot in self._slots(props)]
+    def _on(self, props, hide=()):
+        self.was = [(slot, slot.material) for slot in self._slots(props, hide)]
         for slot, _ in self.was:
             slot.material = self.body[0]
-        self.away = [ob for ob in self.film.extras if not ob.hide_render]
+        bystanders = [ob for name in hide for ob in (*self.film.bodies.get(name, ()), *(o for obs in self.film.costume.get(name, {}).values() for o in obs))]
+        self.away = [ob for ob in (*self.film.extras, *bystanders) if not ob.hide_render]
         for ob in self.away:
             ob.hide_render = True
         self.guests = list(props)      # their own collection is hidden with the set, so they visit this one
@@ -602,8 +643,8 @@ class Ink:
         self.was, self.away, self.guests = [], [], []
         self._sets(False)
 
-    def show(self, drawing, where, props=()):
-        """Put up drawing 0, 1 or 2 around a point in the picture, or None to go back to the film. `props` names the ones to draw."""
+    def show(self, drawing, where, props=(), hide=()):
+        """Put up drawing 0, 1 or 2 around a point in the picture, or None to go back to the film. `props` names the ones to draw; `hide` names bystanders to drop."""
         film, view = self.film, self.film.scene.view_settings
         if drawing is None:
             if self.up is not None:
@@ -613,7 +654,7 @@ class Ink:
             return
         if self.up is None:
             self.view = view.view_transform, view.look, view.exposure, view.use_curve_mapping
-            self._on([ob for name in props for ob in (film.props[name], *film.props[name].children_recursive)])
+            self._on([ob for name in props for ob in (film.props[name], *film.props[name].children_recursive)], hide)
             view.look, view.view_transform, view.exposure, view.use_curve_mapping = 'None', 'Standard', 0., False
         self.up = drawing
         back, rays, light, dark, share = self.DRAWN[drawing]

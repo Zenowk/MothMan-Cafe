@@ -69,6 +69,37 @@ class CreatureTests(unittest.TestCase):
         for name in ('stomp', 'roar', 'growl', 'clang'):
             self.assertGreater(float(np.abs(story_sound.SOUNDS[name][0](np.random.default_rng(1))).max()), .1, name)
 
+    def test_heavy_lids_snap_open_on_shock_and_terror(self):
+        for face in ('shock', 'terrified'):
+            wide = creatures.LOOKS[face][2]
+            self.assertLess(creatures.lid_cover(.46, wide), .06, face)
+        self.assertAlmostEqual(creatures.lid_cover(.46, creatures.LOOKS['neutral'][2]), .46)
+        self.assertGreater(creatures.lid_cover(.46, creatures.LOOKS['deadpan'][2]), .6)
+        self.assertLessEqual(creatures.lid_cover(.8, .1), .9)
+
+    def test_mouth_shapes_separate_smile_shock_gasp_and_angry_frown(self):
+        us, w_happy, top_h, _, teeth_h, tongue_h = creatures.mouth_shape(1., .35, .4)
+        _, w_shock, _, _, teeth_s, _ = creatures.mouth_shape(-.2, .75, .4)
+        _, w_angry, top_a, _, teeth_a, _ = creatures.mouth_shape(-.8, .5, .4)
+        mid = len(us) // 2
+        self.assertAlmostEqual(w_happy, .4)
+        self.assertGreater(top_h[0], top_h[mid])      # corners lift on a smile
+        self.assertGreater(teeth_h, .7)
+        self.assertGreater(tongue_h, .2)
+        self.assertLess(w_shock, .4 * .7)             # shock pulls inward into an O-gasp
+        self.assertEqual(teeth_s, 0.)                 # no bright smile teeth on shock
+        self.assertAlmostEqual(w_angry, .4)
+        self.assertLess(top_a[0], top_a[mid])         # corners drop on an angry frown
+        self.assertTrue(.1 < teeth_a < .6)            # gritted upper teeth without a full grin
+        # Talking keeps an angry frown intact instead of washing it out.
+        face = creatures.Face.__new__(creatures.Face)
+        face.lids, face.pupils, face.caps, face.brows, face.mouth = [], [], [], [], None
+        face.spec = {'mouth': 'plain'}
+        curve_angry, _ = face.emote(0., 0., 'angry', 'angry', 1., 1.)
+        curve_happy, _ = face.emote(0., 0., 'happy', 'happy', 1., 1.)
+        self.assertLess(curve_angry, -.6)
+        self.assertAlmostEqual(curve_happy, .55, places=3)
+
 
 class WorldTests(unittest.TestCase):
     def test_looks_and_landmarks_are_checked(self):

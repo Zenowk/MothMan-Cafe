@@ -1166,7 +1166,7 @@ class Film:
             for n, what in (line.get('wear') or {}).items():
                 self.worn[n].append((start, tuple(_list(what))))
         self.fx, self.flying, self.high = slapstick.Effects(self), {}, 2.
-        self.blows, self.stops, self.ink = slapstick.impacts(data, self.rows), slapstick.stops(data, self.rows), None
+        self.blows, self.stops, self.ink, self.blow_fighters = slapstick.impacts(data, self.rows), slapstick.stops(data, self.rows), None, []
         self.costume = {n: {k: wear(self.b, self.players[n].actor, k) for k in {k for _, ks in w for k in ks}} for n, w in self.worn.items()}
         self.skins = {}
         self._extras(data.get('extras') or [])
@@ -1183,6 +1183,7 @@ class Film:
         self.bodies = {n: [o for o in p.actor.arm.users_collection[0].objects if not o.hide_render] for n, p in self.players.items()}
         for n, kinds in self.costume.items():
             self.bodies[n] = [o for o in self.bodies[n] if not any(o in got for got in kinds.values())]
+        self._measure_headroom()
         self.rig.only([o for p in self.players.values() for o in p.actor.arm.users_collection[0].objects]
                       + [o for root in (*self.props.values(), *([self.b.door] if self.inside else [])) for o in (root, *root.children_recursive)])
         self._scenery()
@@ -1457,8 +1458,8 @@ class Film:
             return
         k = (far - arm) / far
         end = x + (gx - x) * k, y + (gy - y) * k
-        span = min(.9, max(.3, (far - arm) / 6))
         head = degrees(atan2(gx - x, -(gy - y)))
+        span = min(.9, max(.3, (far - arm) / 6)) + (TURN if abs((head - yaw + 180) % 360 - 180) > 25 else 0.)
         path = [(0., x, y, head), (far - arm, *end, head)]
         q.walks.append((at - .06 - span, at - .06, (x, y), end, yaw, head, path))
         q.walks.sort(key=lambda w: w[0])
@@ -1476,6 +1477,7 @@ class Film:
             q.direct(at - .07, 'punch', q.events[-1][2], name)
             q.direct(at + .55, 'idle', h.get('after', 'smug'), name)
         fall = p.struck(at, h.get('how', 'flat'), h.get('to'), from_)
+        self.__dict__.setdefault('blow_fighters', []).append((at, {name, *([by] if by in self.players else [])}))
         p.direct(at - .02, 'idle', h.get('face', 'shock'), p.events[-1][3])
         if fall.how not in ('launch',):
             p.direct(max(at + .1, min(fall.land + .55, end - .15)), 'idle', h.get('then', 'crying' if was == 'crying' else 'deadpan'), None)
@@ -1490,6 +1492,17 @@ class Film:
             self.flying.setdefault(by, []).append((at, (*a, 2.)[:3], (x, y, z - .1 if fall.how != 'squash' else .35), rest))
         if 'bar' in h:
             self.fx.drain(name, at, h['bar'])
+
+    def _measure_headroom(self):
+        """Height from each character's head centre to the top of their hat, horns or hair, so bars and pops clear them."""
+        from mathutils import Vector
+        for n, p in self.players.items():
+            p.pose(-9., {})
+        bpy.context.view_layer.update()
+        for n, p in self.players.items():
+            pts = [(ob.matrix_world @ Vector(c)).z for ob in self.bodies[n] if ob.type == 'MESH' for c in ob.bound_box]
+            if pts:
+                p.headroom = max(.26, min(1.5, (max(pts) - p.head(-9.)[2]) / max(.1, p.size(-9.))))
 
     def _weld(self):
         """People are about 150 pieces each and sets hundreds. Join what never moves apart."""
@@ -1705,15 +1718,24 @@ class Film:
             group = [q for q in rest if hypot(q[0] - x, q[1] - y) < 3.2 or q in wanted] or [near] if kind == 'wide' else wanted or [near]
             hurt = [(1., f) for f in path] + [(self.players[n].size(mid), f) for n in shot.get('with', ()) if n != on
                                               for f in self.players[n].falls if f.how != 'spin' and shot['start'] < f.land and f.at < shot['end']]
+            pan = [0., 0.]
             for size, f in hurt:      # whoever threw the punch, the whole flight and the body lying at the end of it
                 over = .95 * size * (1 if f.end[0] >= f.start[0] else -1)
-                group = group + [q for q in rest if q not in group and hypot(q[0] - f.start[0], q[1] - f.start[1]) < 2.6] + [f.start, (f.end[0] + over, f.end[1])]
+                if kind == 'wide':
+                    group = group + [q for q in rest if q not in group and hypot(q[0] - f.start[0], q[1] - f.start[1]) < 2.6] + [f.start, (f.end[0] + over, f.end[1])]
+                else:
+                    # A two-shot stays tight on the fighters through the blow and impact frames, then pans smoothly with the flight.
+                    group = group + [f.start]
+                    u = smooth((t - f.at) / max(.15, f.land - f.at))
+                    pan[0] += (f.end[0] + over * .4 - f.start[0]) * .65 * u
+                    pan[1] += (f.end[1] - f.start[1]) * .65 * u
             xs, ys = [x] + [q[0] for q in group], [y] + [q[1] for q in group]
             big = [p for n, p in self.players.items() if n in self.beasts and p.here(mid) and (n == on or any(hypot(p.place(mid)[0] - q[0], p.place(mid)[1] - q[1]) < .1 for q in group))]
             for p in big:      # a monster is wider than the spot it stands on
-                bx, r = p.place(mid)[0], p.girth * p.size(mid)
-                xs += [bx - r + .3, bx + r - .3]
-            focus = [(min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, 1.3 if kind == 'two' else .8]
+                bx = x if p is self.players.get(on) else p.place(shot['end'] if kind == 'wide' else mid)[0]
+                pad = max(0., p.girth * p.size(mid) - .3)
+                xs += [bx - pad, bx + pad]
+            focus = [(min(xs) + max(xs)) / 2 + pan[0], (min(ys) + max(ys)) / 2 + pan[1], 1.3 if kind == 'two' else .8]
             high, turn, rise = max(high, (max(xs) - min(xs) + (1.25 if kind == 'wide' else 1.05)) * 16 / 9), 6. * side, 7. if kind == 'wide' else 4.
             tallest = max([p.tall(mid) for p in big] or [0])
             if tallest > 1.9:      # room for its head above and the captions below
@@ -1861,7 +1883,9 @@ class Film:
             bpy.context.view_layer.update()
             hurt = next((p for p in self.players.values() if any(abs(f.at - t) < .05 for f in p.falls)), None)
             spot = world_to_camera_view(self.scene, cam, Vector(hurt.head(t))) if hurt else (.5, .5)
-            self.ink.show(drawing, (min(.8, max(.2, spot[0])), min(.8, max(.2, spot[1]))), slapstick.in_play(t, self.flying, self.held, self.hidden))
+            fighters = {n for at, group in getattr(self, 'blow_fighters', ()) if abs(at - t) < .05 for n in group}
+            away = [n for n in self.players if fighters and n not in fighters]
+            self.ink.show(drawing, (min(.8, max(.2, spot[0])), min(.8, max(.2, spot[1]))), slapstick.in_play(t, self.flying, self.held, self.hidden), away)
 
     # ------------------------------------------------------------- measuring
     def faces(self, t):
