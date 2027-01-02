@@ -457,6 +457,94 @@ class LineTests(Bench):
         self.write(data)
         self.assertEqual(pipeline.finish('lift-test')['state'], 'finished')      # the edit was undone, so the cut is right again
 
+    def test_package_keeps_video_quality_blockers(self):
+        data, film = self.filmed()
+        film()
+        video_bad = [
+            'video: Silent audio track',
+            'video: Frame 1 (0.0s) is too dark - brighten foreground face/subject for scroll-stop',
+            'video: Long frozen stretches (>3s): [(1.0, 5.0)]',
+        ]
+        self.gate.return_value = {'blockers': video_bad}
+        self.assertEqual(pipeline._test_package('lift-test', data), video_bad)
+        self.gate.return_value = {'blockers': ['video: Silent audio track', 'release: Missing thumbnail.png']}
+        self.assertEqual(pipeline._test_package('lift-test', data), ['video: Silent audio track', 'release: Missing thumbnail.png'])
+        self.gate.return_value = {'blockers': ['video: Missing audio stream']}
+        self.assertEqual(pipeline._test_package('lift-test', data), ['video: Missing audio stream'])
+        self.gate.return_value = {'blockers': ['release: Missing thumbnail.png']}
+        with self.assertRaisesRegex(pipeline.NotYet, 'Missing thumbnail.png'):
+            pipeline._test_package('lift-test', data)
+
+    def test_approve_warns_when_a_design_changes_after_render(self):
+        import os
+        from PIL import Image
+        import publish
+        story_data = {
+            **good_story(),
+            **self.designed(
+                ogre={'size': 3, 'voice': 'NPC_Male', 'pitch': -3, 'shapes': [{'on': 'torso', 'kind': 'picture', 'file': 'ogre/torso-front.png', 'size': [1.9, 1.9]}]},
+                fan={'size': 1.8, 'voice': 'NPC_Female', 'pitch': 1},
+            ),
+            'place': {'kind': 'arena', 'time': 'day', 'seed': 1, 'crowd': ['fan']},
+            'lines': good_story()['lines'],
+        }
+        art = story.KIT / 'designs' / 'ogre' / 'torso-front.png'
+        Image.new('RGB', (16, 16), (20, 40, 60)).save(art)
+        self.write(story_data)
+        rev, pub = self.root / 'review', self.root / 'publish'
+        rev.mkdir()
+        (rev / 'TikTok.mp4').write_bytes(b'cut')
+        (rev / 'upload-package.json').write_text('{}', encoding='utf-8')
+        (rev / 'tiktok-upload.txt').write_text('caption', encoding='utf-8')
+        scene_path = story.path('lift-test')
+        ep = SimpleNamespace(
+            id='lift-test', slug='lift-test', title='Lift', part=None, duration=60,
+            scene_module=str(scene_path), script=[(0, 'Hi.')], music_in_tiktok=False,
+        )
+        with mock.patch.object(publish, 'get_episode', return_value=ep), \
+                mock.patch.object(publish, 'review_dir', return_value=rev), \
+                mock.patch.object(publish, 'publish_dir', return_value=pub), \
+                mock.patch.object(publish, '_workspace_revision', return_value=''), \
+                mock.patch.object(publish, 'sync_vault'), \
+                mock.patch.object(publish, '_update_note_frontmatter'), \
+                mock.patch('builtins.print'):
+            publish.record_render('lift-test')
+            publish.approve('lift-test', 'tiktok', copy_mode=True, force=False)
+
+            # Editing a character design must warn and block approve without --force.
+            self.redesign(size=4)
+            with self.assertRaisesRegex(RuntimeError, 'stale'):
+                publish.approve('lift-test', 'tiktok', copy_mode=True, force=False)
+
+            # Editing a crowd design must also block approve.
+            publish.record_render('lift-test')
+            fan_file = story.KIT / 'designs' / 'fan.json'
+            fan_file.write_text(json.dumps({**json.loads(fan_file.read_text(encoding='utf-8')), 'size': 2.1}), encoding='utf-8')
+            with self.assertRaisesRegex(RuntimeError, 'stale'):
+                publish.approve('lift-test', 'tiktok', copy_mode=True, force=False)
+
+            # Editing painted art referenced by a design must also block approve.
+            publish.record_render('lift-test')
+            Image.new('RGB', (16, 16), (200, 10, 10)).save(art)
+            with self.assertRaisesRegex(RuntimeError, 'stale'):
+                publish.approve('lift-test', 'tiktok', copy_mode=True, force=False)
+
+            # An older manifest without design entries still catches a design edited after rendered_at.
+            publish.record_render('lift-test')
+            manifest_path = rev / 'manifest.json'
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            manifest.pop('design_hashes', None)
+            manifest['source_mtimes'] = {k: v for k, v in manifest['source_mtimes'].items() if 'designs' not in k}
+            manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+            ogre_file = story.KIT / 'designs' / 'ogre.json'
+            future = ogre_file.stat().st_mtime + 120
+            os.utime(ogre_file, (future, future))
+            with self.assertRaisesRegex(RuntimeError, 'stale'):
+                publish.approve('lift-test', 'tiktok', copy_mode=True, force=False)
+
+            # --force still overrides the warning.
+            publish.approve('lift-test', 'tiktok', copy_mode=True, force=True)
+
     def test_only_a_whole_render_makes_a_cut_current(self):
         data, film = self.filmed()
         film()

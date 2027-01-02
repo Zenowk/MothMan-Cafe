@@ -215,7 +215,7 @@ def film_frames(scene_module, size, frames, folder, fps, *, captions_data=None, 
     if total < 48:
         workers = 1      # opening a second Blender costs more than it saves
 
-    def finish(raw, target, t, mark, words):
+    def finish(raw, target, t, mark, words, stamp):
         try:
             with Image.open(raw) as im:
                 image = im.convert('RGB')
@@ -226,7 +226,7 @@ def film_frames(scene_module, size, frames, folder, fps, *, captions_data=None, 
             image.save(packed, format='PNG', compress_level=2)
             packed.replace(target)
             raw.unlink()
-            target.with_suffix('.mark').write_text(f'{mark}\n{words}', encoding='utf-8')
+            target.with_suffix('.mark').write_text(f'{mark}\n{stamp}', encoding='utf-8')
         except Exception as error:
             errors.append(error)
         finally:
@@ -244,16 +244,17 @@ def film_frames(scene_module, size, frames, folder, fps, *, captions_data=None, 
                         left = len(todo)
                     t, target = frame / fps, folder / f'frame_{frame:06d}.png'
                     note, words, have = target.with_suffix('.mark'), _caption_mark(captions_data, t), ''
+                    stamp = f'{size[0]}x{size[1]} {words}'
                     if note.is_file() and target.is_file() and target.stat().st_size:
                         mark, _, said = note.read_text(encoding='utf-8').partition('\n')
-                        have = mark if said == words else ''
+                        have = mark if said == stamp else ''
                     raw = Path(fast) / f'frame_{frame:06d}.png'
                     mark, new = session.film(t, raw, have)
                     frame = None
                     if new:
                         note.unlink(missing_ok=True)
                         room.acquire()
-                        pool.submit(finish, raw, target, t, mark, words)
+                        pool.submit(finish, raw, target, t, mark, words, stamp)
                         made[0] += 1
                     if left and left % 300 == 0:
                         print(f'{total - left}/{total}', flush=True)

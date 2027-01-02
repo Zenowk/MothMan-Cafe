@@ -217,7 +217,7 @@ class WorldTests(unittest.TestCase):
 
 
 class FilmFramesTests(unittest.TestCase):
-    def film(self, folder, looks, frames=range(60), cues=None, fail=()):
+    def film(self, folder, looks, frames=range(60), cues=None, fail=(), size=(54, 96)):
         from PIL import Image
         filmed = []
 
@@ -229,14 +229,14 @@ class FilmFramesTests(unittest.TestCase):
                 if have == looks(i):
                     return have, False
                 filmed.append(i)
-                Image.new('RGB', (54, 96), (i, 0, 0)).save(out)
+                Image.new('RGB', size, (i, 0, 0)).save(out)
                 return looks(i), True
 
         @contextmanager
         def session(*a, **k):
             yield Session()
         with mock.patch.object(eevee_render, 'render_session', session):
-            count = eevee_render.film_frames('x.json', (54, 96), frames, folder, 10, captions_data=cues, workers=2)
+            count = eevee_render.film_frames('x.json', size, frames, folder, 10, captions_data=cues, workers=2)
         return sorted(filmed), count
 
     def test_only_changed_frames_are_filmed_again(self):
@@ -252,6 +252,19 @@ class FilmFramesTests(unittest.TestCase):
             self.film(temp, str, cues=[(1., 2., 'OLD WORD')])
             again, _ = self.film(temp, str, cues=[(1., 2., 'NEW WORD')])
             self.assertEqual(again, list(range(10, 20)))
+
+    def test_a_different_frame_size_is_filmed_again(self):
+        from PIL import Image
+        with TemporaryDirectory() as temp:
+            self.film(temp, str, frames=range(6), size=(54, 96))
+            again, count = self.film(temp, str, frames=range(6), size=(108, 192))
+            self.assertEqual((again, count), (list(range(6)), 6))
+            with Image.open(Path(temp) / 'frame_000000.png') as im:
+                self.assertEqual(im.size, (108, 192))
+            self.assertEqual(self.film(temp, str, frames=range(6), size=(108, 192)), ([], 0))
+            # A legacy mark without size must also be re-filmed rather than reused blindly.
+            (Path(temp) / 'frame_000000.mark').write_text('0\n-', encoding='utf-8')
+            self.assertEqual(self.film(temp, str, frames=range(6), size=(108, 192)), ([0], 1))
 
     def test_missing_frames_are_an_error(self):
         with TemporaryDirectory() as temp, self.assertRaises(RuntimeError):

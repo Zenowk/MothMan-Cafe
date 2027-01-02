@@ -50,7 +50,14 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _source_files(ep: Episode) -> dict[str, float]:
+def _rel(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _scene_file(ep: Episode) -> Path | None:
     raw = ep.scene_module.strip().replace('\\', '/')
     candidates = [
         Path(raw),
@@ -58,11 +65,64 @@ def _source_files(ep: Episode) -> dict[str, float]:
         Path('src', *raw.split('.')).with_suffix('.js'),
         Path('src', *raw.split('.')).with_suffix('.py'),
     ]
-    scene = next((p for p in candidates if p.is_file()), None)
-    files = [CATALOG.relative_to(Path.cwd())]
+    return next((p for p in candidates if p.is_file()), None)
+
+
+def _source_files(ep: Episode) -> dict[str, float]:
+    scene = _scene_file(ep)
+    files = [CATALOG]
     if scene is not None:
         files.append(scene)
-    return {str(p).replace('\\', '/'): p.stat().st_mtime for p in files if p.exists()}
+        if scene.suffix == '.json':
+            data = read_json(scene, None)
+            if isinstance(data, dict):
+                if isinstance(data.get('module'), str) and data['module'].strip():
+                    mod = Path('src', *data['module'].strip().split('.')).with_suffix('.py')
+                    if mod.is_file():
+                        files.append(mod)
+                import designs
+                seen: set[str] = set()
+                for _, name in designs.needed(data):
+                    if not name or name in seen:
+                        continue
+                    seen.add(name)
+                    try:
+                        design_path = designs.path(name)
+                    except ValueError:
+                        continue
+                    if design_path.is_file():
+                        files.append(design_path)
+                        spec = read_json(design_path, None)
+                        if isinstance(spec, dict):
+                            for shape in spec.get('shapes') or []:
+                                if isinstance(shape, dict) and shape.get('kind') == 'picture' and shape.get('file'):
+                                    art = designs.folder() / str(shape['file'])
+                                    if art.is_file():
+                                        files.append(art)
+                                        for kind in ('normal', 'rough', 'height'):
+                                            comp = art.with_name(f'{art.stem}-{kind}.png')
+                                            if comp.is_file():
+                                                files.append(comp)
+    return {_rel(p): p.stat().st_mtime for p in files if p.exists()}
+
+
+def _design_hashes(ep: Episode) -> dict[str, str]:
+    scene = _scene_file(ep)
+    if scene is None or scene.suffix != '.json':
+        return {}
+    data = read_json(scene, None)
+    if not isinstance(data, dict):
+        return {}
+    import designs
+    out: dict[str, str] = {}
+    for who, name in designs.needed(data):
+        if not name or name in out:
+            continue
+        try:
+            out[name] = designs.fingerprint(designs.load(name), plain=who.startswith('crowd '))
+        except ValueError:
+            continue
+    return out
 
 
 def _workspace_revision(ep):
@@ -76,14 +136,31 @@ def _is_stale(ep: Episode, manifest: dict) -> list[str]:
     recorded = manifest.get('source_mtimes', {})
     # Existing review manifests predate extraction of the local catalog.
     if 'src/stories.py' in recorded:
-        recorded = {CATALOG.relative_to(Path.cwd()).as_posix(): recorded['src/stories.py'], **recorded}
+        recorded = {_rel(CATALOG): recorded['src/stories.py'], **recorded}
+    rendered_at = None
+    if manifest.get('rendered_at'):
+        try:
+            rendered_at = datetime.fromisoformat(str(manifest['rendered_at']).replace('Z', '+00:00')).timestamp()
+        except ValueError:
+            rendered_at = None
     stale = []
     if manifest.get('workspace_revision', '') != _workspace_revision(ep):
         stale.append('review draft or voice takes')
     for rel, mtime in _source_files(ep).items():
         prev = recorded.get(rel)
-        if prev is not None and mtime > prev + 1e-6:
+        if prev is not None:
+            if mtime > prev + 1e-6:
+                stale.append(rel)
+        elif rendered_at is not None and rel.endswith(('.json', '.png', '.jpg', '.jpeg', '.webp')) and mtime > rendered_at + 1.0:
             stale.append(rel)
+    recorded_designs = manifest.get('design_hashes')
+    if isinstance(recorded_designs, dict):
+        current_designs = _design_hashes(ep)
+        for name in sorted(set(recorded_designs) | set(current_designs)):
+            if recorded_designs.get(name) != current_designs.get(name):
+                tag = f'design {name}'
+                if not any(s.endswith(f'/{name}.json') or f'/{name}/' in s for s in stale):
+                    stale.append(tag)
     return stale
 
 
@@ -173,11 +250,18 @@ def record_render(story: str, *, preview=False, filmed: dict | None = None) -> P
         'source_mtimes': _source_files(ep),
         'files': files,
     }
+    design_hashes = _design_hashes(ep)
+    if design_hashes:
+        manifest['design_hashes'] = design_hashes
     # A storyboard refresh is not a new cut. Do not bless older MP4s against a newer draft.
     previous = before if preview else None
     if previous and any(name.endswith('.mp4') for name in files):
         manifest['source_mtimes'] = previous.get('source_mtimes', {})
         manifest['workspace_revision'] = previous.get('workspace_revision', '')
+        if 'design_hashes' in previous:
+            manifest['design_hashes'] = previous['design_hashes']
+        else:
+            manifest.pop('design_hashes', None)
         for name in files:
             if name.endswith('.mp4') and name in previous.get('files', {}):
                 files[name] = previous['files'][name]

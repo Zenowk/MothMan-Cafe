@@ -455,9 +455,8 @@ def _test_render(slug, data):
 
 def _test_package(slug, data):
     import daily_loop
-    bad = [b for b in daily_loop.run_quality_gate(episode_id=slug, video_path=_current(slug, data), require_release=True)['blockers']
-           if b.startswith('release')]
-    if bad and all('Missing ' in b for b in bad):
+    bad = daily_loop.run_quality_gate(episode_id=slug, video_path=_current(slug, data), require_video=True, require_release=True)['blockers']
+    if bad and all(b.startswith('release: Missing ') for b in bad):
         raise NotYet('; '.join(bad))
     return bad
 

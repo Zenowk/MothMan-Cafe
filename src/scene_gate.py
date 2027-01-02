@@ -330,7 +330,7 @@ def main(argv=None) -> int:
         if name == 'render':
             c.add_argument('--at', type=float, required=True, help='scene start in seconds')
             c.add_argument('--seconds', type=float, default=DEFAULT)
-            c.add_argument('--width', type=int, default=720)
+            c.add_argument('--width', type=int, default=1080)
         elif name == 'verdict':
             c.add_argument('--reviewer', required=True)
             c.add_argument('--heard', action='store_true', help='the reviewer listened to the audio')

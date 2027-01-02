@@ -166,6 +166,13 @@ class SceneGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             scene_gate.window(self.ep, 0)
 
+    def test_cli_render_defaults_to_full_film_width(self):
+        fake_take = {'number': 1, 'clip': 'take-1.mp4', 'sheet': 'take-1.jpg', 'motion': {'ok': True, 'findings': []}}
+        with mock.patch.object(scene_gate, 'render', return_value=fake_take) as mocked, mock.patch('builtins.print'):
+            rc = scene_gate.main(['render', 'fixture', '--at', '0'])
+        self.assertEqual(rc, 0)
+        mocked.assert_called_once_with('fixture', 0.0, scene_gate.DEFAULT, width=1080)
+
 
 if __name__ == '__main__':
     unittest.main()
