@@ -767,7 +767,8 @@ def make(name, spec, scene, *, plain=False):
             body.scale = 1 - s * .7, 1 - s * .7, 1 + s - .10 * crouch
             body.location = 0, -.30 * lunge, -.10 * crouch * (not soft) + .05 * move * abs(sin(tau * step)) + (.07 * sin(t * 1.9 + self.offset) if spec['body'] == 'floater' and not down else 0.)
             bend = radians(max(-18., min(20., lean * (.5 if spec['body'] == 'beast' else .8) + 10 * lunge)))
-            body.rotation_euler = bend, radians(3 * move * sin(tau * step)), 0
+            follow = max(-24., min(24., turn * .32)) if not down else 0.
+            body.rotation_euler = bend, radians(3 * move * sin(tau * step)), radians(follow)
             # It folds at the hips, not at the floor.
             waist = 0. if soft else .55
             body.location.y += waist * sin(bend)
@@ -792,7 +793,7 @@ def make(name, spec, scene, *, plain=False):
             for wing, side in a.wings:
                 airborne = hop > .05 or spec['body'] == 'floater'
                 wing.rotation_euler.y = radians(-side * (22 * sin(t * (15 if airborne else 2.6)) + 6))
-            a.head.rotation_euler = (Matrix.Rotation(radians(turn), 3, 'Z') @ Matrix.Rotation(radians(-nod + 2 * level), 3, 'X') @ Matrix.Rotation(radians(value('tilt') + shake), 3, 'Y')).to_euler()
+            a.head.rotation_euler = (Matrix.Rotation(radians(turn - follow), 3, 'Z') @ Matrix.Rotation(radians(-nod + 2 * level), 3, 'X') @ Matrix.Rotation(radians(value('tilt') + shake), 3, 'Y')).to_euler()
             # ---- face
             shut = self.shut(t)
             drawn = a.emote(t, self.offset, was_face, face, smooth((t - seen) / .14), level, shut)

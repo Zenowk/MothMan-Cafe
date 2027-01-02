@@ -91,7 +91,7 @@ BRIEFS = {
         '- Everyone in `creatures` already has a finished model. Show it off: a full-body shot when it arrives, and a close one for its best line. They hit, get hit, grow, talk and react like people.\n'
         '- Anime and game places are ready made: arena, academy, blocks, village, dungeon and obby, or `open` for bare ground. To make one read as a particular place, add a `look` (colours of everything) and two to five `landmarks` behind the actors. Let their rules show: `bar` for health, `pop` for damage or LEVEL UP, `aura` for a power-up, `lines` for speed.\n'
         '- Losing should look funny. `hit` knocks someone flat, trips, flings, launches, squashes or spins them, thrown by a person or a prop. '
-        'Hit in a `two` or `wide` shot with a `hold` of 1 or more. The film cuts to the floor by itself half a second later. Go `close` on that face next. Use `react` for witnesses, `laugh` for a real laugh and camera `snap` for one shock.\n'
+        'Hit in a `two` or `wide` shot with a `hold` of 1 or more. The film cuts to the floor by itself half a second later. Go `close` on that face next. Use `react` for witnesses, `laugh` for a real laugh, camera `snap` for one shock, `rise` for a slow vertical reveal and `whip` for a fast horizontal pan to a new subject.\n'
         '- The face matches the voice from the first word. When someone changes their mind or realises something, give that its own silent half second before they speak.\n'
         '- `wear` puts a mask, paper bag, horns, crown or shadow body on anyone, and can change in the cut.\n'
         '- Indoors, two or three wall `signs` with the rule or a joke make the story readable with the sound off.\n'

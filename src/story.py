@@ -9,6 +9,7 @@
     studio.cmd src/story.py compare               the same numbers for every registered episode
 
 The file is src/productions/kit/SLUG.json. Each line holds the words, what the viewer sees and what is NEW.
+Optional line camera moves: push, pull, hold, shake, snap, rise (slow vertical reveal), whip (fast horizontal pan).
 src/stage.py films the same file, so the script and the shot list never drift apart.
 """
 import argparse
@@ -37,6 +38,7 @@ LATE_RATIO = .45    # new words per second in the last 20 s, against the first 2
 READERS, STAY, REPAIRS = 2, 3., 2
 CLEAR_ENOUGH = 4.   # how easy it was to follow, from 1 to 5
 SAME = .8           # a script this close to the one the readers passed keeps its pass
+CAMERAS = ('push', 'pull', 'hold', 'shake', 'snap', 'rise', 'whip')
 
 GRANTED = ('The creator has the rights to everything named or linked in these notes, and the video is for their own use. Use the real names. '
            'Match the look as closely as our kit can, built from our own parts. Open every link and file path they give before you write.')
@@ -310,6 +312,9 @@ def check(data, clock=None):
             problems.append(f'{s:.0f} s: use straight quotes and no long dashes.')
         if not say.strip() and not str(r.get('see') or '').strip():
             problems.append(f'{s:.0f} s: a silent line needs something to see.')
+        cam = r.get('camera')
+        if cam is not None and cam not in CAMERAS:
+            problems.append(f'{s:.0f} s: unknown camera move {cam!r}; use {", ".join(CAMERAS)}.')
     if words / length < 2.4:
         notes.append(f'{words / length * 60:.0f} words a minute. That is slow unless the pictures carry it.')
     first = len(cues[0][2].split()) if cues else 0

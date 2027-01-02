@@ -8,7 +8,7 @@
 Coordinates are metres, Z up. The camera stays on the -Y side, so screen direction never flips.
 At yaw 0 a person faces the camera. A positive yaw turns them to screen right.
 A line in the story file can direct:
-    shot   close, medium, wide, two, over, low, high, insert, tight (all face, for the one biggest shock)      camera  push, pull, hold, shake, snap (1.5 times closer as the face changes. For shocks only)
+    shot   close, medium, wide, two, over, low, high, insert, tight (all face, for the one biggest shock)      camera  push, pull, hold, shake, snap (1.5 times closer as the face changes. For shocks only), rise (slow vertical reveal), whip (fast horizontal pan)
     do     a pose from POSES for the speaker                      face    an expression
     beats  [{"at": .5, "look": "door", "do": "recoil"}, {"at": 1.1, "do": "brace", "face": "terrified"}]   the speaker changes pose, face or gaze mid line
     react  {"Gus": "shock"} or {"Gus": {"face": "shock", "do": "recoil"}}
@@ -73,11 +73,12 @@ BLINK = .1             # seconds the eyes stay shut while the face changes
 LAUGH = .57            # seconds between two beats of a laughing arm
 CUT = .5               # seconds from a blow to the shot of where he landed
 SNAP, CLOSER = .17, 1.5       # seconds a snap takes, and how much larger the face gets
+RISE_SPAN, WHIP = 1.6, .5     # seconds for a slow vertical rise reveal, and a fast horizontal whip pan
 CAPTION = .67       # where the caption sits, from the top of the frame
 FACES = ('neutral', 'deadpan', 'shock', 'happy', 'angry', 'crying', 'smug', 'terrified', 'touched', 'scream')      # touched smiles through wet eyes, for the step between sad and glad. scream is nearly all mouth
 # A head fills about 46% of the width in close, 34% in medium and 63% in tight. The references stay near 20 to 45%, with a full room behind it.
 SHOTS = {'tight': 1.2, 'close': 1.65, 'medium': 2.2, 'wide': 4.0, 'two': 2.2, 'over': 1.45, 'low': 1.9, 'high': 2.6, 'insert': .7}
-MOVES = ('push', 'pull', 'hold', 'shake', 'snap')
+MOVES = ('push', 'pull', 'hold', 'shake', 'snap', 'rise', 'whip')
 ROOMS = ('office', 'containment', 'bedroom', 'kitchen', 'diner', 'shop', 'classroom')
 STREETS = ('suburb', 'town', 'city', 'country')
 BANGS = (0., .42, .84)
@@ -902,7 +903,7 @@ class Player:
     def part(self, t, get, i, sag=0.):
         """One number of the pose, `get(pose)`, at any second. A direction that interrupts another starts from wherever the body had got to."""
         at, now = self.begins(i), get(self.events[i][1])
-        span = PUNCH if self.events[i][1] is POSES['punch'] else ARRIVE
+        span = PUNCH if self.events[i][1] is POSES['punch'] else slapstick.WIND - PUNCH if self.events[i][1] is POSES['wind_up'] else ARRIVE
         now *= 1 - sag * smooth((t - at - .5) / 1.1)
         if not i or t >= at + span:
             return now
@@ -1007,7 +1008,7 @@ class Player:
         hx, hy, hz = heads[look]
         off = (degrees(atan2(hx - x, -(hy - y))) - yaw + 180) % 360 - 180
         # Stage cheat: eyes go most of the way to the other person, so the lens still sees the face.
-        pan = max(-56., min(56., off)) if strong else max(-38., min(38., off * .62))
+        pan = max(-80., min(80., off)) if strong else max(-60., min(60., off * .78))
         return pan, max(-20., min(24., degrees(atan2(hz - self.sight, max(.4, hypot(hx - x, hy - y))))))
 
     def pose(self, t, heads):
@@ -1101,6 +1102,14 @@ class Player:
         self.drawn = face, round(level, 3), round(glance[0], 2), round(shut, 2)
         self.actor.pose(t, (x, y, hop), yaw, face=face, speaking=level, look=glance, lean=lean, shut=shut,
                         left=left, right=right, step=step, crouch=max(0., min(1., crouch + .5 * max(0., .12 - abs(t - at - .1)))))
+        torso_turn = max(-28., min(28., glance[0] * .35)) if not down and abs(glance[0]) > 1. else 0.
+        if torso_turn and hasattr(self.actor, '_bones') and 'Torso' in self.actor._bones:
+            from mathutils import Matrix
+            twist = Matrix.Rotation(radians(torso_turn), 3, 'Z')
+            t_bone, (t_inv, t_bas) = self.actor._bones['Torso'], self.actor._rest['Torso']
+            t_bone.rotation_quaternion = (t_bone.rotation_quaternion.to_matrix() @ t_inv @ twist @ t_bas).to_quaternion()
+            h_bone, (h_inv, h_bas) = self.actor._bones['Head'], self.actor._rest['Head']
+            h_bone.rotation_quaternion = (h_inv @ twist.transposed() @ h_bas @ h_bone.rotation_quaternion.to_matrix()).to_quaternion()
         self.actor.arm.rotation_euler.x = radians(-tip)
         self.actor.arm.scale.z *= 1 - .09 * min(1., fold) + .05 * bob * sin(pi * rise)      # a touch of squash and stretch
         if flat != 1.:
@@ -1637,7 +1646,10 @@ class Film:
                 last['end'] = end
                 last['with'] += [n for n in pair if n not in last['with']]
             else:
-                self.shots.append({'start': start, 'end': end, 'shot': shot, 'on': on, 'camera': line.get('camera', 'push'), 'mood': mood, 'zoom': float(line.get('zoom', 1)), 'with': pair})
+                entry = {'start': start, 'end': end, 'shot': shot, 'on': on, 'camera': line.get('camera', 'push'), 'mood': mood, 'zoom': float(line.get('zoom', 1)), 'with': pair}
+                if last and last['on'] != on:
+                    entry['from'] = last['on']
+                self.shots.append(entry)
             self._aftermath(line, start, end, self.rows[i + 1][2] if i + 1 < len(self.rows) else {})
 
     def _aftermath(self, line, start, end, then):
@@ -1777,6 +1789,31 @@ class Film:
         at[2] = max(.18, at[2])
         drop = {'down': .15, 'fall': .1, 'tight': .13, 'close': .15, 'medium': .2, 'over': .12, 'low': .22, 'high': .22}.get(kind, 0.) * high
         aim = [focus[0], focus[1], focus[2] - drop]
+        if shot['camera'] == 'rise':
+            u = smooth((t - shot['start']) / max(.6, min(RISE_SPAN, shot['end'] - shot['start'])))
+            lift = min(high * .48, max(.75, aim[2] - .15))
+            aim[2] -= lift * (1 - u)
+            at[2] = max(.18, at[2] - lift * .85 * (1 - u))
+        elif shot['camera'] == 'whip':
+            u = min(1., max(0., (t - shot['start']) / WHIP))
+            w = u * u * u * (u * (u * 6 - 15) + 10)
+            prev = shot.get('from')
+            if prev in self.players:
+                px, py = self.players[prev].place(shot['start'])[:2]
+                dx, dy = px - aim[0], py - aim[1]
+            elif prev in self.anchors:
+                px, py = self.anchors[prev][:2]
+                dx, dy = px - aim[0], py - aim[1]
+            else:
+                dx, dy = 0., 0.
+            if hypot(dx, dy) < .5:
+                sweep = max(1.4, high * 1.1) * (-side)
+                dx, dy = cos(a) * sweep, sin(a) * sweep
+            aim[0] += dx * (1 - w)
+            aim[1] += dy * (1 - w)
+            at[0] += dx * .22 * (1 - w)
+            if self.inside:
+                at[0] = max(-3.05, min(3.05, at[0]))
         s = .006 * high
         aim[0] += s * sin(t * .9) + s * .5 * sin(t * 2.3 + 1)
         aim[2] += s * sin(t * .7 + 2)

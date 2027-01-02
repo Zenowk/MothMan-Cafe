@@ -19,7 +19,7 @@ from math import atan2, cos, degrees, hypot, pi, radians, sin
 
 HOW = {'flat': .33, 'trip': .33, 'fly': .45, 'launch': .8, 'squash': .1, 'spin': 1.3}      # seconds from the hit to the landing
 RISE = .6                 # seconds to get back up
-WIND = .34                # seconds a punch is drawn back before it lands
+WIND = .2                 # seconds a punch is drawn back before it lands (6 frames at 30 fps)
 THROW = .38               # seconds a thrown prop is in the air
 COLORS = {'red': (1., .09, .05), 'gold': (1., .66, .06), 'blue': (.10, .45, 1.), 'green': (.16, .85, .22), 'purple': (.55, .14, 1.), 'white': (1., 1., 1.)}
 WAIST, THICK = .9, .25    # metres from the feet to the middle of a body, and from the middle to the floor when lying
@@ -79,7 +79,7 @@ def sounds(line, start, end):
         h = spec(what)
         how, at = h.get('how', 'flat'), moment(line, start, end, h)
         if h.get('by'):
-            yield max(0., at - .26), 'whoosh'
+            yield max(0., at - WIND), 'whoosh'
         yield at, {'squash': 'squish', 'trip': 'bonk'}.get(how, 'punch')
         if how == 'launch':
             yield at + .05, 'whistle'
@@ -105,6 +105,31 @@ APART = 2.5              # seconds between two of them. More often is a strobe, 
 STOP = .13               # seconds every other blow freezes the film, so the eye gets the contact
 RUSH = .25               # seconds the action then takes to catch up. Shorter than any flight that matters
 DUST = 1.                # seconds a cloud of dust hangs about
+# Relative (dx, dy, dz, radius) lobes forming one billowing multi-lobe dust cloud cluster.
+CLOUD_LOBES = (
+    (0.00, 0.00, 0.08, 0.85),
+    (0.58, 0.16, -0.04, 0.68),
+    (-0.54, 0.22, 0.02, 0.64),
+    (0.18, -0.52, -0.06, 0.62),
+    (-0.24, -0.44, 0.28, 0.56),
+    (0.30, 0.34, 0.36, 0.52),
+    (-0.32, -0.08, 0.44, 0.48),
+)
+DUST_TONES = ((.74, .69, .60), (.63, .58, .49), (.82, .78, .70))
+CHIP_TONES = ((.38, .33, .27), (.52, .45, .36), (.26, .24, .22))
+
+
+def chip_arc(u, angle, speed, lift, floor=.03):
+    """Ballistic (dx, dy, dz) for a tumbling debris chip over normalized dust time u (0..1)."""
+    t = max(0., min(1., u)) * DUST
+    z = .08 + lift * t - 4.9 * t * t
+    if z < floor:
+        t_hit = (lift + (lift * lift + 4 * 4.9 * (.08 - floor)) ** .5) / 9.8
+        dt = max(0., t - t_hit)
+        vz = max(.35, (lift - 9.8 * t_hit) * -.42)
+        z = max(floor, floor + vz * dt - 4.9 * dt * dt)
+    reach = speed * (1 - (1 - min(1., u * 1.15)) ** 1.8)
+    return cos(angle) * reach, sin(angle) * reach * .78, z
 
 
 def impacts(story, rows):
@@ -325,12 +350,12 @@ class Effects:
         self.hits.append((at, where, size, star))
 
     # ---- parts
-    def _mesh(self, name, verts, faces, rgb, glow=1.1, parent=None):
+    def _mesh(self, name, verts, faces, rgb, glow=1.1, parent=None, rough=.8):
         import bpy
         from stage import material
         me = bpy.data.meshes.new(name)
         me.from_pydata(verts, [], faces)
-        me.materials.append(material('FX %.2f %.2f %.2f %.1f' % (*rgb, glow), rgb, .8, 0, glow))
+        me.materials.append(material('FX %.2f %.2f %.2f %.2f %.2f' % (*rgb, glow, rough), rgb, rough, 0, glow))
         ob = self.b.add(name, me, parent=parent)
         ob.visible_shadow = False
         return ob
@@ -340,18 +365,30 @@ class Effects:
         ring = [((1. if i % 2 == 0 else inner) * sin(pi * i / points), (1. if i % 2 == 0 else inner) * cos(pi * i / points), z) for i in range(points * 2)]
         return self._mesh('Star', ring + [(0, 0, z)], [(i, (i + 1) % (points * 2), points * 2) for i in range(points * 2)], rgb, glow, parent)
 
-    def _puff(self, n=12, m=6):
-        """A smooth cartoon dust cloud sphere instead of a flat-shaded cone."""
+    def _cloud(self, rgb, n=10, m=5):
+        """A clustered multi-lobe billowing dust cloud mesh."""
         verts, faces = [], []
-        for j in range(m + 1):
-            a = pi * j / m - pi / 2
-            for i in range(n):
-                verts.append((cos(a) * cos(2 * pi * i / n), cos(a) * sin(2 * pi * i / n), .85 * sin(a)))
-        for j in range(m):
-            faces += [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for i in range(n)]
-        ob = self._mesh('Dust', verts, faces, (.92, .90, .86), .35)
+        for ox, oy, oz, r in CLOUD_LOBES:
+            base = len(verts)
+            for j in range(m + 1):
+                a = pi * j / m - pi / 2
+                for i in range(n):
+                    verts.append((ox + r * cos(a) * cos(2 * pi * i / n), oy + r * cos(a) * sin(2 * pi * i / n), oz + r * .82 * sin(a)))
+            for j in range(m):
+                faces += [(base + j * n + i, base + j * n + (i + 1) % n, base + (j + 1) * n + (i + 1) % n, base + (j + 1) * n + i) for i in range(n)]
+        ob = self._mesh('Dust', verts, faces, rgb, .04, rough=.96)
         for p in ob.data.polygons:
             p.use_smooth = True
+        self._fades(ob.data.materials[0])
+        return ob
+
+    def _chip(self, rgb, variant=0):
+        """A small faceted blocky debris chip kicked up by a landing."""
+        sx, sy, sz = ((1.15, .82, .62), (.92, 1.18, .55), (.80, .74, 1.05))[variant % 3]
+        verts = [(-sx, -sy, -sz), (sx * .9, -sy * 1.05, -sz * .85), (sx * 1.05, sy * .85, -sz), (-sx * .85, sy, -sz * .9),
+                 (-sx * .78, -sy * .9, sz), (sx, -sy * .75, sz * .9), (sx * .82, sy * 1.05, sz * .8), (-sx, sy * .8, sz)]
+        faces = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
+        ob = self._mesh('Chip', verts, faces, rgb, 0., rough=.9)
         self._fades(ob.data.materials[0])
         return ob
 
@@ -428,11 +465,12 @@ class Effects:
                 root = self.b.add('Impact', None)
                 for n, inner, rgb, z, s in ((9, .5, (1., .16, .03), 0., 1.), (9, .5, (1., .72, .05), .01, .76), (9, .5, (1., 1., .9), .02, .46)):
                     self._star(n, inner, rgb, 1.15, root, z).scale = (s, s, 1)
-                puffs = [self._puff() for _ in range(9)]
-                self.made['hit', i] = root, puffs
-            root, puffs = self.made['hit', i]
+                puffs = [self._cloud(DUST_TONES[n % len(DUST_TONES)]) for n in range(6 if star else 14)]
+                chips = [self._chip(CHIP_TONES[n % len(CHIP_TONES)], n) for n in range(4 if star else 12)]
+                self.made['hit', i] = root, puffs, chips
+            root, puffs, chips = self.made['hit', i]
             self._show(root, live and star and k < 1)
-            for ob in puffs:
+            for ob in (*puffs, *chips):
                 ob.hide_render = not live
             if not live:
                 continue
@@ -440,14 +478,43 @@ class Effects:
             if star and k < 1:
                 self._face(root, near(p), size * .5 * (.45 + .75 * _ease(k * 3)) * (1 if k < .6 else (1 - k) / .4), cam, .25 * k)
             u, (grow, solid) = (t - at) / DUST, dust(t - at)
-            low = Vector((p[0], p[1], max(.08, min(p[2], .15 if not star else p[2]))))
+            low = Vector((p[0], p[1], max(.06, min(p[2], .12 if not star else p[2]))))
             for n, ob in enumerate(puffs):
-                a = 2 * pi * n / len(puffs) + i
-                run = size * (.25 + .75 * (1 - (1 - u) ** 2.5)) * (.75 + .25 * (n % 3))
-                ob.location = low + (Vector((cos(a) * run, sin(a) * run * .7, .10 + .3 * u * (n % 2))) if not star else right * cos(a) * run * .7 + up * sin(a) * run * .7)
-                ob.scale = (size * (.13 if not star else .05) * grow,) * 3
+                if not star:
+                    inner = n < 6
+                    ring_n = 6 if inner else 8
+                    idx = n if inner else n - 6
+                    a = 2 * pi * idx / ring_n + i * 1.1 + (0. if inner else .38)
+                    spread = (1 - (1 - u) ** 2.4)
+                    run = size * ((.06 + .48 * spread) if inner else (.20 + .82 * spread)) * (.86 + .14 * ((n * 7) % 3))
+                    billow = (.16 + .62 * u * (1 + .30 * (n % 2))) if inner else (.08 + .36 * u * (1 + .35 * (n % 2)))
+                    ob.location = low + Vector((cos(a) * run, sin(a) * run * .68, billow * size))
+                    s = size * ((.29 + .05 * (n % 3)) if inner else (.22 + .04 * (n % 3))) * grow
+                    ob.scale = (s * 1.12, s * 1.05, s * (.96 + .22 * u))
+                    ob.rotation_euler = .25 * sin(a) + u * .9, u * 1.1 * (1 if n % 2 else -1), a + u * .6
+                else:
+                    a = 2 * pi * n / len(puffs) + i
+                    run = size * (.18 + .55 * (1 - (1 - u) ** 2.5)) * (.8 + .2 * (n % 3))
+                    ob.location = low + right * cos(a) * run * .7 + up * sin(a) * run * .7
+                    ob.scale = (size * .075 * grow,) * 3
+                    ob.rotation_euler = a, u * 2.2, 0
                 ob.color = 1, 1, 1, solid
-                ob.rotation_euler = a, u * 3, 0
+            chip_alpha = 1. - _ease((u - .55) / .45)
+            for n, ob in enumerate(chips):
+                a = 2 * pi * n / len(chips) + i * 1.7 + .25
+                if not star:
+                    spd = size * (.80 + .70 * ((n * 5) % 4) / 3)
+                    lift = 2.15 + 1.35 * ((n * 3) % 4) / 3
+                    dx, dy, dz = chip_arc(u, a, spd, lift)
+                    ob.location = Vector((p[0] + dx, p[1] + dy, max(.03, p[2] - .05 + dz)))
+                    cs = size * (.048 + .026 * (n % 3))
+                else:
+                    run = size * (.25 + .85 * (1 - (1 - u) ** 2.2))
+                    ob.location = low + right * cos(a) * run * .8 + up * (sin(a) * run * .8 - .45 * u * u)
+                    cs = size * .022
+                ob.scale = (cs, cs, cs)
+                ob.rotation_euler = a + u * 11, u * 14 * (1 if n % 2 else -1), u * 9
+                ob.color = 1, 1, 1, chip_alpha
         for name, p in film.players.items():
             dizzy = next((f for f in p.falls if f.how in ('flat', 'trip', 'fly') and f.land + .15 <= t < (f.up or 1e9) + .2 or f.how == 'spin' and f.land - .25 <= t < f.land + 1.1), None)
             if p.falls and ('dizzy', name) not in self.made:

@@ -508,6 +508,70 @@ class CutTests(unittest.TestCase):
         self.assertEqual(said('medium'), ''), self.assertIn('needs room', said('close'))
         self.assertIn('needs room', said('tight'))
 
+    def test_rise_and_whip_camera_moves_validate_document_and_move(self):
+        import pipeline
+        import story as story_mod
+        for move in ('rise', 'whip'):
+            self.assertIn(move, stage.MOVES)
+            self.assertIn(move, story_mod.CAMERAS)
+            self.assertIn(move, stage.__doc__)
+            self.assertIn(move, story_mod.__doc__)
+            self.assertIn(move, pipeline.BRIEFS['film'])
+            self.assertEqual(stage.validate(story(camera=move)), [])
+        self.assertIn('unknown camera move', ' '.join(stage.validate(story(camera='barrel'))))
+        bad_script = {'premise': 'p', 'want': 'w', 'lane': 'brawl', 'lines': [{'who': 'Ann', 'say': 'Hi.', 'camera': 'barrel'}]}
+        self.assertIn('unknown camera move', ' '.join(story_mod.check(bad_script)['problems']))
+        good_script = {'premise': 'p', 'want': 'w', 'lane': 'brawl', 'lines': [{'who': 'Ann', 'say': 'Hi.', 'camera': 'rise'}, {'who': 'Bob', 'say': 'Yo.', 'camera': 'whip'}]}
+        self.assertNotIn('unknown camera move', ' '.join(story_mod.check(good_script)['problems']))
+        # Rise starts lower and climbs smoothly onto the normal framing.
+        f_rise = film([(0., 2., {'who': 'Ann', 'say': 'Behold.', 'shot': 'medium', 'camera': 'rise'}),
+                       (2., 4., {'who': 'Ann', 'say': 'Behold.', 'shot': 'medium', 'camera': 'hold'})], {'Ann': (0, 0)})
+        for s in f_rise.shots:
+            s.update(facing=0., sink=0.)
+        at0, aim0 = f_rise.lens(f_rise.shots[0], 0.)[:2]
+        at1, aim1 = f_rise.lens(f_rise.shots[0], stage.RISE_SPAN)[:2]
+        at_ref, aim_ref = f_rise.lens(f_rise.shots[1], 3.)[:2]
+        self.assertLess(aim0[2], aim1[2] - .5)
+        self.assertLess(at0[2], at1[2] - .35)
+        zs = [f_rise.lens(f_rise.shots[0], stage.RISE_SPAN * i / 10)[1][2] for i in range(11)]
+        self.assertEqual(zs, sorted(zs))
+        self.assertAlmostEqual(aim1[2], aim_ref[2], delta=.03)
+        # Whip pans horizontally from the previous subject onto the new subject in WHIP seconds.
+        f_whip = film([(0., 2., {'who': 'Ann', 'say': 'Wait.', 'shot': 'medium', 'camera': 'hold'}),
+                       (2., 4., {'who': 'Bob', 'say': 'Too late.', 'shot': 'medium', 'camera': 'whip'})], {'Ann': (-2., 0), 'Bob': (2., 0)})
+        for s in f_whip.shots:
+            s.update(facing=0., sink=0.)
+        self.assertEqual(f_whip.shots[1].get('from'), 'Ann')
+        xs = [f_whip.lens(f_whip.shots[1], 2. + stage.WHIP * i / 10)[1][0] for i in range(11)]
+        self.assertEqual(xs, sorted(xs))
+        self.assertAlmostEqual(xs[0], -2., delta=.05)
+        self.assertAlmostEqual(xs[-1], 2., delta=.05)
+        # Standalone whip still sweeps horizontally and lands on target.
+        f_solo = film([(0., 2., {'who': 'Bob', 'say': 'Hey!', 'shot': 'medium', 'camera': 'whip'})], {'Bob': (0., 0)})
+        f_solo.shots[0].update(facing=0., sink=0.)
+        x_start = f_solo.lens(f_solo.shots[0], 0.)[1][0]
+        x_end = f_solo.lens(f_solo.shots[0], stage.WHIP)[1][0]
+        self.assertGreater(abs(x_end - x_start), 1.3)
+        self.assertAlmostEqual(x_end, 0., delta=.05)
+
+    def test_wider_head_turn_tighter_wind_and_billowing_dust_specs(self):
+        self.assertTrue(5 <= slapstick.WIND * 30 <= 7)
+        p = person('Ann', (0, 0))
+        heads = {'Side': (5., 0., 1.58), 'Other': (-5., 0., 1.58)}
+        self.assertAlmostEqual(p._aim(('Side',), heads, 0., 0., 0.)[0], 80., delta=.1)
+        self.assertAlmostEqual(p._aim(('Other',), heads, 0., 0., 0.)[0], -80., delta=.1)
+        self.assertAlmostEqual(p._aim('Side', heads, 0., 0., 0.)[0], 60., delta=.1)
+        # Multi-lobe billowing dust cloud and ballistic debris chips.
+        self.assertGreaterEqual(len(slapstick.CLOUD_LOBES), 5)
+        self.assertGreaterEqual(len(slapstick.DUST_TONES), 2)
+        self.assertGreaterEqual(len(slapstick.CHIP_TONES), 2)
+        p0 = slapstick.chip_arc(0., 0., 1., 2.)
+        p_mid = slapstick.chip_arc(.2, 0., 1., 2.)
+        p_end = slapstick.chip_arc(1., 0., 1., 2.)
+        self.assertGreater(p_mid[2], p0[2])
+        self.assertGreater(p_end[0], p_mid[0])
+        self.assertGreaterEqual(p_end[2], .03)
+
 
 class LooksTests(unittest.TestCase):
     def test_stepped_back_shots_tight_and_scream(self):
