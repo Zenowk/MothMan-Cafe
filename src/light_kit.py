@@ -9,7 +9,7 @@ from math import cos, radians, sin
 MOODS = {
     # key, fill and rim are (colour, strength). `turn` and `rise` place the key in degrees from the lens.
     'sitcom': dict(key=((1., .93, .84), 1.), fill=((.82, .9, 1.), .5), rim=((1., .95, .88), .9), turn=30, rise=30, exposure=.15, room=1.),
-    'day': dict(key=((1., .95, .86), 1.05), fill=((.74, .86, 1.), .5), rim=((1., .97, .9), 1.), turn=38, rise=40, exposure=.05, room=1.15),
+    'day': dict(key=((1., .95, .86), 1.08), fill=((.78, .88, 1.), .56), rim=((1., .97, .9), .95), turn=38, rise=40, exposure=-.16, room=1.15),
     'golden': dict(key=((1., .76, .5), 1.1), fill=((.6, .7, 1.), .36), rim=((1., .66, .34), 1.5), turn=52, rise=20, exposure=.1, room=.8, wash=(1., .8, .58)),
     'night': dict(key=((1., .84, .66), .82), fill=((.4, .54, 1.), .3), rim=((.42, .6, 1.), 1.7), turn=42, rise=30, exposure=.3, room=.34, wash=(.62, .74, 1.)),
     'containment': dict(key=((.95, .98, 1.), .95), fill=((.62, .84, .92), .42), rim=((1., .32, .2), 1.5), turn=32, rise=36, exposure=.02, room=.6),
@@ -24,7 +24,7 @@ OUTDOOR = {'night': ('night', 'alarm', 'neon', 'containment'), 'dusk': ('golden'
            'golden': ('golden', 'day', 'sitcom'), 'day': ('day', 'sitcom', 'golden'), 'overcast': ('day', 'sitcom', 'containment')}
 
 
-CURVE = (.25, .215), (.72, .75)      # the references hold 15 to 21% contrast over a video, and a steeper curve gave us 25%
+CURVE = (.25, .228), (.72, .742)      # the references hold 15 to 21% contrast over a video, and a steeper curve gave us 25%
 
 
 def grade(scene, sky=.35):

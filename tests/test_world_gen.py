@@ -63,6 +63,44 @@ class WorldPlanTests(unittest.TestCase):
         self.assertTrue(all(s[3] < 75 for s in towers))
         self.assertTrue(all(s[3] >= 85 for s in high))
 
+    def test_day_lighting_and_sky_stay_balanced(self):
+        import light_kit
+        self.assertLess(light_kit.MOODS['day']['exposure'], 0.)
+        self.assertLessEqual(world_gen.TIMES['day']['key'][2], 2.7)
+        self.assertLessEqual(max(world_gen.TIMES['day']['lit']), 1.15)
+
+    def test_arena_village_and_academy_use_textured_surfaces_and_ridged_peaks(self):
+        for kind, want_surfs in (('arena', {'concrete', 'stone', 'wood', 'cloth', 'brick'}),
+                                 ('village', {'stone', 'plaster', 'wood', 'brick', 'cloth'}),
+                                 ('academy', {'concrete', 'stone', 'plaster', 'brick', 'wood'})):
+            r = worlds.Realm.__new__(worlds.Realm)
+            r.kind, r.words, r.crowd, r.live, r.rng = kind, None, ['x'], [], random.Random(2)
+            r.look = dict(world_gen.TIMES['day'])
+            seen = set()
+
+            def record(key):
+                if isinstance(key, tuple) and len(key) >= 6 and key[5]:
+                    seen.add(key[5][0] if isinstance(key[5], tuple) else key[5])
+
+            for name in ('put', 'write', '_ground', '_hills', '_peaks'):
+                setattr(r, name, mock.MagicMock())
+            with mock.patch.object(world_gen.Mesh, 'span', lambda self, a, b, k: record(k)), \
+                    mock.patch.object(world_gen.Mesh, 'poly', lambda self, v, f, k, *a, **kw: record(k)), \
+                    mock.patch.object(world_gen.Mesh, 'tube', lambda self, a, b, r0, r1, k, *ar, **kw: record(k)), \
+                    mock.patch.object(world_gen.Mesh, 'blob', lambda self, c, rad, k, *ar, **kw: record(k)), \
+                    mock.patch.object(world_gen.Mesh, 'bake'):
+                getattr(r, '_' + kind)()
+            self.assertTrue(want_surfs <= seen, (kind, want_surfs - seen))
+        # _peaks builds multi-ridge massifs with textured rock and snow, not bare single cones.
+        r = worlds.Realm.__new__(worlds.Realm)
+        r.rng, r.put = random.Random(1), mock.MagicMock()
+        polys = []
+        with mock.patch.object(world_gen.Mesh, 'poly', lambda self, v, f, k, *a, **kw: polys.append((len(f), k))):
+            r._peaks((.3, .4, .5), (.9, .9, 1.), 200, 4, 60)
+        self.assertGreater(len(polys), 12)      # 4 main massifs (3 tiers each) + shoulder sub-peaks
+        surfs = {k[5][0] for _, k in polys if isinstance(k, tuple) and len(k) >= 6 and isinstance(k[5], tuple)}
+        self.assertEqual(surfs, {'rock', 'plaster'})
+
 
 STORY = {'cast': {'Ann': [0, 0, 0], 'Bob': [1.5, .5, 0]}, 'creatures': {'Big': {'body': 'brute', 'size': 4, 'at': [-2.5, 2.5, 0]}},
          'lines': [{'move': {'Bob': [2, 6, 0]}}, {'hit': {'Ann': {'how': 'fly', 'by': 'Big'}}}, {'appear': {'Ann': [3, 1, 0]}}]}

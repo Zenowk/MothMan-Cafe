@@ -315,9 +315,10 @@ class Realm(World):
             dark = (.012, .010, .022)
             self.look.update(stops=(dark,) * 4, glow=(0, 0, 0), stars=0., disk=None, cover=2., haze=90., key=((-.2, -.5, .8), (.5, .55, 1.), .25))
         elif self.time == 'day':
-            # Game skies are bluer than real ones.
-            self.look.update(stops=((.55, .84, 1.), (.22, .58, 1.), (.06, .34, .95), (.03, .18, .74)), haze=700,
-                             key=((-.5, -.25, .8), (1., .90, .74), 3.9))
+            # Game skies are bluer than real ones, balanced to stay inside the reference brightness and contrast band.
+            self.look.update(stops=((.48, .76, .98), (.20, .54, .96), (.06, .32, .88), (.03, .16, .68)), haze=700,
+                             lit=(1.08, 1.10, 1.12), shade=(.46, .58, .80),
+                             key=((-.5, -.25, .8), (1., .92, .76), 2.85))
         self.paint, self.crowd = place.get('look'), place.get('crowd')
         if self.paint:
             sky, light = LOOKS[self.paint][3:]
@@ -361,10 +362,26 @@ class Realm(World):
         m.use_nodes = True
         s, b = Shade(m.node_tree), m.node_tree.nodes['Principled BSDF']
         b.inputs['Base Color'].default_value, b.inputs['Roughness'].default_value = (*rgb, 1), rough
-        if surf and not glow and getattr(self, 'use_maps', False):
+        if surf and not glow:
             import sculpt
-            kind, flat = surf if isinstance(surf, tuple) else (surf, True)
-            sculpt.apply_set_pbr(m.node_tree, b, kind, rgb, rough=rough, maps=self.use_maps, relief=getattr(self, 'use_relief', False), flat=flat, coord='Object')
+            if isinstance(surf, tuple):
+                kind = surf[0]
+                flat = surf[1] if len(surf) > 1 else True
+                tile = surf[2] if len(surf) > 2 else None
+            else:
+                kind, flat, tile = surf, True, None
+            mapped = getattr(self, 'use_maps', False) and sculpt.apply_set_pbr(
+                m.node_tree, b, kind, rgb, rough=rough, maps=self.use_maps,
+                relief=getattr(self, 'use_relief', False), flat=flat, coord='Object', tile=tile,
+            )
+            if not mapped:
+                p = s.new('TexCoord').outputs['Object']
+                grain = (s.noise(p, tile or 2.4, 4, .6) - .5) * .22
+                s.put(b.inputs['Base Color'], s.mix(grain.sat(), rgb, tuple(c * .78 for c in rgb)))
+                bump = s.new('Bump')
+                s.put(bump.inputs['Height'], s.noise(p, (tile or 2.4) * 2., 4, .6))
+                bump.inputs['Strength'].default_value, bump.inputs['Distance'].default_value = .18, .03
+                s.nt.links.new(bump.outputs[0], b.inputs['Normal'])
         if glow:
             b.inputs['Emission Color'].default_value, b.inputs['Emission Strength'].default_value = (*rgb, 1), glow
         self._finish(s, b)
@@ -414,20 +431,36 @@ class Realm(World):
 
     def _peaks(self, rock, snow, q, count, high, arc=2.9):
         m = Mesh('Realm peaks')
-        for i in range(count):
-            a = (i + self.rng.uniform(.25, .75)) / count * arc - arc / 2
-            h, w, d = high * self.rng.uniform(.6, 1.2), high * self.rng.uniform(.55, .85), q * self.rng.uniform(.85, 1.2)
-            c = d * sin(a), d * cos(a)
-            n, ring, cap = 7, [], []
+        rock_m = (*rock, 0., .90, ('rock', False, .06))
+        shade_m = (*_grow(rock, .78), 0., .92, ('rock', False, .06))
+        snow_m = (*snow, 0., .82, ('plaster', False, .05))
+
+        def massif(cx, cy, h, w, mat_rock):
+            n, base, mid, cap = 9, [], [], []
             turn = self.rng.random() * tau
             for k in range(n):
                 b = turn + tau * k / n
-                r = w * self.rng.uniform(.8, 1.2)
-                ring.append((c[0] + r * cos(b), c[1] + r * sin(b), -2.))
-                cap.append((c[0] + .36 * r * cos(b), c[1] + .36 * r * sin(b), h * self.rng.uniform(.58, .7)))
-            top = (*c, h)
-            m.poly(ring + cap, [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)], rock)
-            m.poly(cap + [top], [(k, (k + 1) % n, n) for k in range(n)], snow)
+                ridge = 1.22 if k % 3 == 0 else .82
+                r = w * ridge * self.rng.uniform(.86, 1.14)
+                base.append((cx + r * cos(b), cy + r * sin(b), -2.))
+                mid.append((cx + .62 * r * cos(b + .08), cy + .62 * r * sin(b + .08), h * self.rng.uniform(.34, .48)))
+                cap.append((cx + .28 * r * cos(b - .06), cy + .28 * r * sin(b - .06), h * self.rng.uniform(.66, .78)))
+            top = (cx + self.rng.uniform(-.06, .06) * w, cy + self.rng.uniform(-.06, .06) * w, h)
+            m.poly(base + mid, [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)], mat_rock)
+            m.poly(mid + cap, [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)], shade_m)
+            m.poly(cap + [top], [(k, (k + 1) % n, n) for k in range(n)], snow_m)
+
+        for i in range(count):
+            a = (i + self.rng.uniform(.25, .75)) / count * arc - arc / 2
+            h, w, d = high * self.rng.uniform(.65, 1.2), high * self.rng.uniform(.62, .92), q * self.rng.uniform(.85, 1.2)
+            cx, cy = d * sin(a), d * cos(a)
+            massif(cx, cy, h, w, rock_m)
+            # Shoulder sub-peaks break up the cone silhouette into a mountain range.
+            for side in (-1, 1):
+                if self.rng.random() < .75:
+                    sa = a + side * self.rng.uniform(.07, .13)
+                    sd = d * self.rng.uniform(.84, .96)
+                    massif(sd * sin(sa), sd * cos(sa), h * self.rng.uniform(.46, .68), w * self.rng.uniform(.52, .72), shade_m)
         self.put(m, bevel=0, shadow=False)
 
     def _tree(self, m, x, y, h, leaf, bark=(.22, .12, .07), puffs=6):
@@ -464,10 +497,14 @@ class Realm(World):
         self.live.append(bounce)
 
     def _banner(self, m, x, y, h, rgb, pole=(.30, .18, .10)):
-        m.tube((x, y, 0), (x, y, h), .06, .05, pole)
-        m.span((x - .5, y - .03, h - .12), (x + .5, y + .03, h - .04), pole)
-        m.prism([(x - .42, h - .12), (x + .42, h - .12), (x + .42, h - 1.9), (x, h - 2.3), (x - .42, h - 1.9)], y - .05, y - .02, rgb)
-        m.prism([(x + .2 * sin(tau * k / 20), h - 1. + .2 * cos(tau * k / 20)) for k in range(20)], y - .065, y - .045, (.97, .93, .82))
+        pole_m = (*pole, 0., .75, ('wood', False))
+        gold_m = (.90, .68, .18, 0., .30, ('metal', False))
+        cloth_m = (*rgb, 0., .88, ('cloth', False))
+        m.tube((x, y, 0), (x, y, h), .065, .052, pole_m)
+        m.blob((x, y, h + .12), .10, gold_m, 0, 0, 10)
+        m.span((x - .54, y - .035, h - .14), (x + .54, y + .035, h - .05), pole_m)
+        m.prism([(x - .44, h - .14), (x + .44, h - .14), (x + .44, h - 1.95), (x, h - 2.38), (x - .44, h - 1.95)], y - .05, y - .02, cloth_m)
+        m.prism([(x + .21 * sin(tau * k / 20), h - 1.02 + .21 * cos(tau * k / 20)) for k in range(20)], y - .065, y - .045, (.95, .90, .78, 0., .85, ('cloth', False)))
 
     # -------------------------------------------------------------- landmarks
     def _landmark(self, k):
@@ -633,92 +670,216 @@ class Realm(World):
 
     # ------------------------------------------------------------------ anime
     def _arena(self):
-        self._ground((.24, .46, .16), -1.1)
+        self._ground((.24, .48, .15), -1.1)
         m = Mesh('Arena ring')
-        pale, warm = (.60, .55, .46), (.50, .44, .36)
-        m.span((-8.3, -12.3, -1.05), (8.3, 8.3, -.16), (.36, .31, .27))
-        m.span((-8.5, -12.5, -.28), (8.5, 8.5, -.05), (.66, .58, .46))
+        pale = (.62, .53, .40, 0., .84, 'concrete')
+        warm = (.52, .43, .32, 0., .86, 'stone')
+        trim_s = (.66, .57, .44, 0., .80, 'stone')
+        dark_s = (.34, .28, .22, 0., .88, 'rock')
+        red_t = (.72, .14, .10, 0., .78, 'brick')
+        gold_m = (.92, .70, .18, 0., .32, ('metal', False))
+        wood_m = (.44, .25, .12, 0., .76, 'wood')
+        iron_m = (.16, .16, .19, 0., .38, ('metal', False))
+        # Stepped stone podium and recessed apron molding.
+        m.span((-8.5, -12.5, -1.08), (8.5, 8.5, -.82), dark_s)
+        m.span((-8.3, -12.3, -.82), (8.3, 8.3, -.18), (.34, .29, .25, 0., .86, 'brick'))
+        m.span((-8.55, -12.55, -.28), (8.55, 8.55, -.04), trim_s)
+        # Flagstone ring with tournament border inlay instead of a bare chessboard.
         for i in range(-5, 6):
             for j in range(-8, 6):
-                m.span((i * 1.5 - .735, j * 1.5 - .735, -.1), (i * 1.5 + .735, j * 1.5 + .735, 0.), (*(pale if (i + j) % 2 else warm), 0., .82, 'concrete'))
+                edge = abs(i) == 5 or j in (-8, 5)
+                mat = trim_s if edge else (pale if (i + j) % 2 else warm)
+                m.span((i * 1.5 - .735, j * 1.5 - .735, -.10), (i * 1.5 + .735, j * 1.5 + .735, 0.), mat)
+        # Subtle fighting-ring boundary inlay (flush, clear of feet).
+        for x0, x1, y0, y1 in ((-5.4, 5.4, -5.4, -5.18), (-5.4, 5.4, 5.18, 5.4), (-5.4, -5.18, -5.4, 5.4), (5.18, 5.4, -5.4, 5.4)):
+            m.span((x0, y0, -.01), (x1, y1, .006), red_t)
         for s in (-1, 1):
             for y in (-3., 2.6, 8.1):
-                m.span((s * 8.1 - .32, y - .32, -.05), (s * 8.1 + .32, y + .32, 1.0), (.62, .54, .42))
-                m.blob((s * 8.1, y, 1.3), .36, (1., .58, .06, .25, .25), 0, 0, 16)
+                m.span((s * 8.1 - .40, y - .40, -.05), (s * 8.1 + .40, y + .40, .18), dark_s)
+                m.span((s * 8.1 - .32, y - .32, .18), (s * 8.1 + .32, y + .32, 1.02), trim_s)
+                m.span((s * 8.1 - .38, y - .38, .96), (s * 8.1 + .38, y + .38, 1.08), dark_s)
+                m.tube((s * 8.1, y, 1.08), (s * 8.1, y, 1.32), .26, .42, iron_m, 12)
+                m.blob((s * 8.1, y, 1.42), .30, (1., .54, .06, .35, .25), 0, 0, 14)
+        # Front stone steps up onto the arena platform (on the +Y far edge, outside play).
+        for k in range(4):
+            m.span((-1.8, 8.5 + k * .42, -1.1), (1.8, 8.95 + k * .42, -.16 - k * .24), trim_s)
         self.put(m)
-        # The stands wrap the back half of the ring in straight sections.
+        # The stands wrap the back half of the ring in straight sections, with stone pilasters, benches, front parapet and rear arcade.
         m, spots = Mesh('Arena stands'), []
         rows = 6
+        stand_a = (.56, .47, .38, 0., .85, 'concrete')
+        stand_b = (.48, .39, .31, 0., .87, 'stone')
+        bench_m = (.52, .30, .14, 0., .74, 'wood')
+        wall_m = (.66, .58, .48, 0., .84, 'plaster')
+        roof_m = (.18, .28, .42, 0., .78, 'brick')
         for k in range(-3, 4):
             a = k * .42
+            u, v = (cos(a), -sin(a)), (sin(a), cos(a))
+            # Front parapet wall + red tournament rail before row 0.
+            q0, w0 = 13.45, 13.8 * .212
+            ppts = [(v[0] * d + u[0] * e, v[1] * d + u[1] * e) for d, e in ((q0 - .22, -w0), (q0 - .22, w0), (q0 + .16, w0), (q0 + .16, -w0))]
+            m.poly([(*p, -1.1) for p in ppts] + [(*p, .55) for p in ppts], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], trim_s)
+            rpts = [(v[0] * d + u[0] * e, v[1] * d + u[1] * e) for d, e in ((q0 - .26, -w0), (q0 - .26, w0), (q0 + .20, w0), (q0 + .20, -w0))]
+            m.poly([(*p, .55) for p in rpts] + [(*p, .68) for p in rpts], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], red_t)
             for r in range(rows):
                 q, z = 14. + r * 1.15, .2 + r * .85
-                u, v = (cos(a), -sin(a)), (sin(a), cos(a))
                 w = (q + .6) * .212
                 pts = [(v[0] * d + u[0] * e, v[1] * d + u[1] * e) for d, e in ((q - .2, -w), (q - .2, w), (q + 1.2, w), (q + 1.2, -w))]
                 low = [(*p, -1.1) for p in pts]
-                m.poly(low + [(*p, z) for p in pts], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], (.56, .48, .40) if r % 2 else (.48, .40, .34))
+                m.poly(low + [(*p, z) for p in pts], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], stand_a if r % 2 else stand_b)
+                # Wooden bench plank along the front lip of each tier.
+                bpts = [(v[0] * d + u[0] * e, v[1] * d + u[1] * e) for d, e in ((q - .12, -w * .94), (q - .12, w * .94), (q + .42, w * .94), (q + .42, -w * .94))]
+                m.poly([(*p, z - .02) for p in bpts] + [(*p, z + .05) for p in bpts], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], bench_m)
                 n = int(2 * w / .78)
                 spots += [(v[0] * (q + .3) + u[0] * ((i + .5) / n * 2 - 1) * w * .96, v[1] * (q + .3) + u[1] * ((i + .5) / n * 2 - 1) * w * .96, z) for i in range(n) if self.rng.random() < .9]
+            # Rear plaster colonnade wall and tiled roof canopy behind the top tier.
+            qb, zb = 14. + rows * 1.15 + .15, .2 + rows * .85
+            wb = (qb + .4) * .212
+            wpts = [(v[0] * d + u[0] * e, v[1] * d + u[1] * e) for d, e in ((qb, -wb), (qb, wb), (qb + .55, wb), (qb + .55, -wb))]
+            m.poly([(*p, -1.1) for p in wpts] + [(*p, zb + 2.8) for p in wpts], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], wall_m)
+            cpts = [(v[0] * d + u[0] * e, v[1] * d + u[1] * e) for d, e in ((qb - 1.5, -wb * 1.03), (qb - 1.5, wb * 1.03), (qb + .9, wb * 1.03), (qb + .9, -wb * 1.03))]
+            m.poly([(*p, zb + 2.7) for p in cpts] + [(*p, zb + 3.15) for p in cpts], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], roof_m)
+            for s in (-1, 1):
+                px, py = v[0] * (qb - .25) + u[0] * s * wb * .92, v[1] * (qb - .25) + u[1] * s * wb * .92
+                m.tube((px, py, zb - .8), (px, py, zb + 2.8), .22, .20, trim_s, 8)
         self.put(m)
         self._folk(spots)
         m = Mesh('Arena flags')
         for i, k in enumerate((-3.5, -2.5, -1.5, 1.5, 2.5, 3.5)):
             a = k * .42
-            self._banner(m, 22.5 * sin(a), 22.5 * cos(a), 11.5, ((.78, .08, .07), (.10, .22, .62), (.92, .55, .06))[i % 3])
-        # Scoreboard on two posts, over the middle of the crowd.
+            self._banner(m, 22.5 * sin(a), 22.5 * cos(a), 11.5, ((.74, .10, .09), (.12, .24, .58), (.86, .52, .08))[i % 3])
+        # Colourful festival pennant bunting strung between the scoreboard and inner banner poles.
+        bunting_cols = ((.82, .14, .12), (.94, .70, .10), (.14, .44, .80), (.94, .90, .82))
+        for s in (-1, 1):
+            p0 = (s * 3.1, 13.5, 7.1)
+            a1 = s * 1.5 * .42
+            p1 = (22.5 * sin(a1), 22.5 * cos(a1), 9.6)
+            for j in range(12):
+                u0, u1 = j / 12, (j + 1) / 12
+                q0 = tuple(p0[d] + (p1[d] - p0[d]) * u0 for d in range(3))
+                q1 = tuple(p0[d] + (p1[d] - p0[d]) * u1 for d in range(3))
+                sag0, sag1 = 1.4 * u0 * (1 - u0), 1.4 * u1 * (1 - u1)
+                a0_pt, a1_pt = (q0[0], q0[1], q0[2] - sag0), (q1[0], q1[1], q1[2] - sag1)
+                m.tube(a0_pt, a1_pt, .018, .018, iron_m, 4)
+                mid = ((a0_pt[0] + a1_pt[0]) / 2, (a0_pt[1] + a1_pt[1]) / 2, (a0_pt[2] + a1_pt[2]) / 2 - .55)
+                m.face([a0_pt, a1_pt, mid], (*bunting_cols[j % 4], 0., .85, ('cloth', False)))
+        # Scoreboard on two timber-and-stone posts, with temple eaves and hanging lanterns.
         for x in (-2.6, 2.6):
-            m.tube((x, 13.5, -1), (x, 13.5, 7.3), .14, .12, (.40, .10, .08))
-        m.span((-3.1, 13.35, 4.9), (3.1, 13.65, 7.3), (.55, .09, .07))
+            m.span((x - .36, 13.14, -1.1), (x + .36, 13.86, .35), dark_s)
+            m.tube((x, 13.5, .3), (x, 13.5, 7.3), .16, .13, (.38, .10, .08, 0., .75, ('wood', False)))
+        m.span((-3.15, 13.35, 4.85), (3.15, 13.68, 7.35), (.50, .10, .08, 0., .78, 'wood'))
         m.span((-2.9, 13.3, 5.1), (2.9, 13.36, 7.1), (.05, .05, .09))
-        m.prism([(-3.7, 7.3), (3.7, 7.3), (3.1, 8.), (-3.1, 8.)], 13.1, 13.9, (.14, .24, .34))
+        m.prism([(-3.8, 7.3), (3.8, 7.3), (3.15, 8.1), (-3.15, 8.1)], 13.05, 13.95, roof_m)
+        m.span((-3.85, 13.0, 7.22), (3.85, 14.0, 7.34), gold_m)
+        for s in (-1, 1):
+            m.tube((s * 3.45, 13.35, 6.75), (s * 3.45, 13.35, 7.25), .02, .02, iron_m, 6)
+            m.blob((s * 3.45, 13.35, 6.52), (.20, .20, .28), (.94, .22, .10, .75, .4), 0, 0, 12)
+        # Lived-in ringside props outside the play area: gong stand, weapon rack, water barrels and wooden crates.
+        # Tournament gong stand (back left behind ring edge).
+        m.span((-7.2, 8.9, -1.1), (-7.04, 9.06, 1.8), wood_m), m.span((-5.6, 8.9, -1.1), (-5.44, 9.06, 1.8), wood_m)
+        m.span((-7.4, 8.86, 1.72), (-5.24, 9.10, 1.92), red_t)
+        m.tube((-6.32, 8.92, .85), (-6.32, 9.04, .85), .62, .62, gold_m, 18)
+        # Water barrels and supply crates (back right behind ring edge).
+        for bx, by in ((6.1, 9.0), (6.75, 9.3)):
+            m.tube((bx, by, -1.1), (bx, by, -.25), .30, .34, wood_m, 12)
+            for z in (-.92, -.46):
+                m.tube((bx, by, z), (bx, by, z + .05), .345, .345, iron_m, 12)
+        m.span((7.2, 8.8, -1.1), (8.1, 9.6, -.35), (.44, .28, .15, 0., .80, 'wood'))
+        m.span((7.35, 8.9, -.35), (7.95, 9.5, .20), (.50, .32, .18, 0., .80, 'wood'))
         self.put(m)
         words = str(self.words or 'FINAL ROUND').upper()[:22]
         self.write(words, (0, 13.27, 6.1), min(1.05, 8.4 / max(6, len(words))), (1., .78, .2), 1.3)
-        self._peaks((.26, .36, .50), (.86, .92, 1.), 210, 11, 70)
-        self._hills([(.16, .38, .14), (.20, .44, .15)], 60, 110, 12, 12)
+        self._peaks((.26, .35, .48), (.84, .90, .98), 210, 11, 70)
+        self._hills([(.15, .36, .13), (.19, .42, .14)], 60, 110, 12, 12)
 
     def _academy(self):
-        self._ground((.34, .56, .20), -.03)
+        self._ground((.30, .54, .18), -.03)
+        pave_a = (.64, .54, .44, 0., .84, 'concrete')
+        pave_b = (.54, .45, .37, 0., .86, 'stone')
+        curb_m = (.68, .64, .58, 0., .82, 'concrete')
+        brick_m = (.60, .30, .20, 0., .88, 'brick')
+        stone_m = (.80, .75, .68, 0., .82, 'stone')
+        wood_m = (.46, .27, .14, 0., .76, 'wood')
+        iron_m = (.10, .12, .16, 0., .38, ('metal', False))
         m = Mesh('Academy path')
         for j in range(-12, 22):
             for i in range(-3, 3):
-                m.span((i * 1.1 + .02, j * 1.1 + .02, -.05), (i * 1.1 + 1.08, j * 1.1 + 1.08, .0 + .012), (.66, .58, .50) if (i + j) % 2 else (.58, .50, .44))
+                m.span((i * 1.1 + .02, j * 1.1 + .02, -.05), (i * 1.1 + 1.08, j * 1.1 + 1.08, .0 + .012), pave_a if (i + j) % 2 else pave_b)
         for s in (-1, 1):
-            m.span((s * 3.42 - .1, -13, -.05), (s * 3.42 + .1, 24, .14), (.72, .70, .66))
+            m.span((s * 3.42 - .12, -13, -.05), (s * 3.42 + .12, 24, .16), curb_m)
+            # Brick flowerbeds with trimmed shrubs bordering the walkway.
+            for y0 in (-2.5, 2.2, 10.5, 16.0):
+                m.span((s * 3.55, y0, -.02), (s * 4.45, y0 + 2.8, .36), brick_m)
+                m.span((s * 3.50, y0 - .05, .36), (s * 4.50, y0 + 2.85, .44), stone_m)
+                for k in range(3):
+                    m.blob((s * 4.0, y0 + .55 + k * .85, .64), (.36, .38, .32), (.16, .42, .14), y0 + k, .22, 10)
         self.put(m, (0, 0, -.012))
         m = Mesh('Academy school')
-        wall, trim, roof, glass = (.84, .78, .66), (.50, .24, .18), (.20, .26, .38), (.20, .42, .62, .25, .15)
-        m.span((-17, 18, 0), (17, 26, 7.4), (*wall, 0., .85, 'plaster'))
-        m.span((-17.3, 17.8, 7.4), (17.3, 26.2, 7.8), trim), m.span((-17.1, 17.85, 3.6), (17.1, 18, 3.85), trim), m.span((-17.1, 17.8, 0), (17.1, 18, .7), (.56, .48, .42))
-        m.prism([(-17.6, 7.8), (17.6, 7.8), (15.6, 10.2), (-15.6, 10.2)], 18, 26, roof)
+        wall, trim, roof, glass = (.82, .75, .64), (.50, .23, .16), (.18, .26, .40), (.20, .42, .62, .24, .15)
+        wall_m = (*wall, 0., .85, 'plaster')
+        trim_m = (*trim, 0., .82, 'brick')
+        roof_m = (*roof, 0., .78, 'brick')
+        m.span((-17, 18, 0), (17, 26, 7.4), wall_m)
+        m.span((-17.3, 17.8, 7.4), (17.3, 26.2, 7.82), trim_m), m.span((-17.1, 17.85, 3.6), (17.1, 18, 3.88), stone_m), m.span((-17.1, 17.78, 0), (17.1, 18.02, .95), brick_m)
+        m.prism([(-17.6, 7.8), (17.6, 7.8), (15.6, 10.2), (-15.6, 10.2)], 18, 26, roof_m)
+        # Rooftop parapet rail and facade pilasters.
+        for x in (-15.5, -11.0, -6.6, 6.6, 11.0, 15.5):
+            m.span((x - .22, 17.82, .95), (x + .22, 18.05, 7.4), stone_m)
         for i in range(-7, 8):
             if abs(i) < 2:
                 continue
             for z in (1.3, 4.6):
-                m.span((i * 2.2 - .78, 17.86, z - .1), (i * 2.2 + .78, 17.98, z + 1.9), (.92, .90, .84))
+                m.span((i * 2.2 - .80, 17.84, z - .12), (i * 2.2 + .80, 17.98, z + 1.92), stone_m)
+                m.span((i * 2.2 - .88, 17.72, z - .14), (i * 2.2 + .88, 17.98, z - .02), stone_m)
                 m.span((i * 2.2 - .68, 17.8, z), (i * 2.2 + .68, 17.88, z + 1.8), glass)
-                m.span((i * 2.2 - .04, 17.76, z), (i * 2.2 + .04, 17.84, z + 1.8), (.92, .90, .84)), m.span((i * 2.2 - .68, 17.76, z + .9), (i * 2.2 + .68, 17.84, z + .97), (.92, .90, .84))
-        m.span((-2.9, 17, 0), (2.9, 21, 10.6), _grow(wall, 1.06)), m.span((-3.1, 16.8, 10.6), (3.1, 21.2, 11), trim)
-        m.poly([(-3.3, 16.6, 11), (3.3, 16.6, 11), (3.3, 21.4, 11), (-3.3, 21.4, 11), (0, 19, 15)], [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)], roof)
-        m.prism([(1.5 * sin(tau * k / 32), 8.6 + 1.5 * cos(tau * k / 32)) for k in range(32)], 16.86, 17, trim)
-        m.prism([(1.3 * sin(tau * k / 32), 8.6 + 1.3 * cos(tau * k / 32)) for k in range(32)], 16.8, 16.9, (.97, .95, .88))
+                m.span((i * 2.2 - .04, 17.76, z), (i * 2.2 + .04, 17.84, z + 1.8), (.88, .86, .80)), m.span((i * 2.2 - .68, 17.76, z + .9), (i * 2.2 + .68, 17.84, z + .97), (.88, .86, .80))
+        m.span((-2.9, 17, 0), (2.9, 21, 10.6), (*_grow(wall, 1.04), 0., .85, 'plaster')), m.span((-3.15, 16.8, 10.6), (3.15, 21.2, 11.05), trim_m)
+        m.poly([(-3.3, 16.6, 11), (3.3, 16.6, 11), (3.3, 21.4, 11), (-3.3, 21.4, 11), (0, 19, 15)], [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)], roof_m)
+        # Entrance portico with columns, overhang and steps.
+        m.span((-2.3, 15.2, 0), (2.3, 17.0, .28), stone_m), m.span((-2.5, 14.8, 0), (2.5, 15.2, .14), stone_m)
+        m.span((-2.4, 15.1, 3.25), (2.4, 17.0, 3.55), stone_m)
+        for s in (-1, 1):
+            m.tube((s * 1.95, 15.45, .28), (s * 1.95, 15.45, 3.25), .18, .16, stone_m, 12)
+        m.prism([(1.5 * sin(tau * k / 32), 8.6 + 1.5 * cos(tau * k / 32)) for k in range(32)], 16.86, 17, trim_m)
+        m.prism([(1.3 * sin(tau * k / 32), 8.6 + 1.3 * cos(tau * k / 32)) for k in range(32)], 16.8, 16.9, (.92, .90, .82))
         for k in range(12):
             a = tau * k / 12
-            m.span((1.1 * sin(a) - .05, 16.77, 8.6 + 1.1 * cos(a) - .05), (1.1 * sin(a) + .05, 16.81, 8.6 + 1.1 * cos(a) + .05), (.05, .05, .07))
-        m.span((-.05, 16.74, 8.6), (.05, 16.79, 9.55), (.05, .05, .07)), m.span((-.02, 16.74, 8.55), (.7, 16.79, 8.65), (.05, .05, .07))
-        m.span((-1.5, 16.85, 0), (1.5, 17, 3.1), trim), m.span((-1.3, 16.8, 0), (-.06, 16.9, 2.9), glass), m.span((.06, 16.8, 0), (1.3, 16.9, 2.9), glass)
+            m.span((1.1 * sin(a) - .05, 16.77, 8.6 + 1.1 * cos(a) - .05), (1.1 * sin(a) + .05, 16.81, 8.6 + 1.1 * cos(a) + .05), iron_m)
+        m.span((-.05, 16.74, 8.6), (.05, 16.79, 9.55), iron_m), m.span((-.02, 16.74, 8.55), (.7, 16.79, 8.65), iron_m)
+        m.span((-1.5, 16.85, 0), (1.5, 17, 3.1), trim_m), m.span((-1.3, 16.8, 0), (-.06, 16.9, 2.9), glass), m.span((.06, 16.8, 0), (1.3, 16.9, 2.9), glass)
         self.put(m, (0, 9, 0))
         m = Mesh('Academy gate')
-        # Gate across the path.
+        # Textured brick gate pillars, stone caps, brass nameplate, lanterns and wrought-iron fence.
         for s in (-1, 1):
-            m.span((s * 2.9 - .4, 7.6, 0), (s * 2.9 + .4, 8.4, 2.9), (.62, .34, .25)), m.span((s * 2.9 - .5, 7.5, 2.9), (s * 2.9 + .5, 8.5, 3.15), (.86, .82, .74))
-            m.span((min(s * 3.3, s * 16), 7.85, 0), (max(s * 3.3, s * 16), 8.15, 1.1), (.62, .34, .25)), m.span((min(s * 3.3, s * 16), 7.8, 1.1), (max(s * 3.3, s * 16), 8.2, 1.25), (.86, .82, .74))
+            m.span((s * 2.9 - .42, 7.58, 0), (s * 2.9 + .42, 8.42, 2.9), brick_m), m.span((s * 2.9 - .52, 7.48, 2.9), (s * 2.9 + .52, 8.52, 3.18), stone_m)
+            m.span((s * 2.9 - .16, 7.84, 3.18), (s * 2.9 + .16, 8.16, 3.55), (1., .86, .54, .45, .3))
+            m.span((s * 2.9 - .22, 7.78, 3.55), (s * 2.9 + .22, 8.22, 3.64), iron_m)
+            m.span((min(s * 3.3, s * 16), 7.85, 0), (max(s * 3.3, s * 16), 8.15, 1.1), brick_m), m.span((min(s * 3.3, s * 16), 7.8, 1.1), (max(s * 3.3, s * 16), 8.2, 1.26), stone_m)
             for i in range(24):
                 x = s * (3.6 + i * .48)
-                m.span((x - .03, 7.97, 1.25), (x + .03, 8.03, 2.1), (.08, .10, .14))
+                m.span((x - .03, 7.97, 1.25), (x + .03, 8.03, 2.15), iron_m)
+            m.span((min(s * 3.4, s * 15.2), 7.96, 2.02), (max(s * 3.4, s * 15.2), 8.04, 2.10), iron_m)
+        m.span((2.65, 7.52, 1.2), (3.15, 7.58, 2.2), (.86, .72, .30, 0., .32, ('metal', False)))
+        # Lived-in courtyard props: wooden benches, campus noticeboard, bike rack and stone lanterns (all clear of [-3..3]).
+        for s in (-1, 1):
+            for by in (-1.2, 5.4, 13.8):
+                bx = s * 4.55
+                m.span((bx - .24, by - .75, .42), (bx + .24, by + .75, .49), wood_m)
+                m.span((bx + s * .18, by - .75, .49), (bx + s * .25, by + .75, .92), wood_m)
+                for dy in (-.62, .62):
+                    m.span((bx - .22, by + dy - .04, 0), (bx + .22, by + dy + .04, .42), iron_m)
+            # Courtyard lamp posts along the path.
+            for ly in (3.2, 11.8):
+                m.tube((s * 3.65, ly, 0), (s * 3.65, ly, 2.9), .06, .045, iron_m, 8)
+                m.blob((s * 3.65, ly, 3.02), .16, (1., .90, .64, .55, .3), 0, 0, 10)
+        # Campus noticeboard near right gate pillar.
+        for dx in (-.75, .75):
+            m.span((4.8 + dx - .05, 6.45, 0), (4.8 + dx + .05, 6.55, 2.05), wood_m)
+        m.span((4.05, 6.48, .95), (5.55, 6.56, 1.95), (.44, .30, .18, 0., .82, 'wood'))
+        for px, pz, pc in ((4.35, 1.55, (.92, .88, .76)), (4.82, 1.42, (.84, .92, .96)), (5.22, 1.58, (.96, .84, .82))):
+            m.span((px - .16, 6.45, pz - .18), (px + .16, 6.48, pz + .18), pc)
         self.put(m)
-        m, pink = Mesh('Academy trees'), (.98, .56, .68)
+        m, pink = Mesh('Academy trees'), (.98, .54, .68)
         for s in (-1, 1):
             for y in (-3.5, 1.2, 5.6, 11., 15., 19.):
                 self._tree(m, s * ((5.2 if y < 9 else 4.) + self.rng.uniform(-.3, .5)), y, self.rng.uniform(4.6, 5.6), pink, puffs=8)
@@ -727,7 +888,7 @@ class Realm(World):
         words = str(self.words or '').upper()[:16]
         if words:
             m = Mesh('Academy sign')
-            m.span((-3.1, 7.8, 3.3), (3.1, 8.1, 4.1), (.50, .24, .18))
+            m.span((-3.1, 7.8, 3.3), (3.1, 8.1, 4.1), trim_m)
             self.put(m)
             self.write(words, (0, 7.78, 3.7), min(.5, 5.6 / max(6, len(words))), (1., .9, .62), .8)
         # Petals drift down forever, each on its own loop.
@@ -742,7 +903,7 @@ class Realm(World):
                 ob.location = x + .6 * sin(t * 1.3 + i) + 1.6 * u, y, 5.2 * (1 - u)
                 ob.rotation_euler = t * 2.1 + i, t * 1.3 + i, i
         self.live.append(fall)
-        self._hills([(.22, .42, .20), (.30, .48, .24)], 70, 120, 12, 17)
+        self._hills([(.18, .38, .18), (.26, .44, .22)], 70, 120, 12, 17)
 
     # ------------------------------------------------------------------ games
     def _blocks(self):
@@ -827,103 +988,149 @@ class Realm(World):
         self._hills([(.30, .60, .80), (.38, .68, .86)], 110, 170, 11, 42)
 
     def _village(self):
-        self._ground((.22, .46, .11), -.02)
+        self._ground((.24, .50, .12), -.02)
+        cobbles = ((.52, .46, .38, 0., .86, 'stone'), (.44, .38, .32, 0., .88, 'rock'), (.58, .51, .41, 0., .85, 'stone'))
         m = Mesh('Village path')
         for _ in range(520):
             y = self.rng.uniform(-13, 24)
             x = 1.1 * sin(y * .16) + self.rng.gauss(0, 1.25)
             r = self.rng.uniform(.16, .36)
             n, turn = 6, self.rng.random()
-            m.face([(x + r * cos(tau * (k + turn) / n), y + r * .9 * sin(tau * (k + turn) / n), .012 + self.rng.random() * .004) for k in range(n)], self.rng.choice(((.50, .46, .40), (.42, .38, .34), (.58, .53, .45))))
+            m.face([(x + r * cos(tau * (k + turn) / n), y + r * .9 * sin(tau * (k + turn) / n), .012 + self.rng.random() * .004) for k in range(n)], self.rng.choice(cobbles))
         self.put(m, (0, 0, -.012), bevel=0)
         m = Mesh('Village path bed')
         pts = [(1.1 * sin(y * .16), y) for y in range(-14, 26, 2)]
+        bed_m = (.30, .21, .13, 0., .92, 'rock')
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-            m.face([(x0 - 2.1, y0, -.006), (x0 + 2.1, y0, -.006), (x1 + 2.1, y1, -.006), (x1 - 2.1, y1, -.006)], (.34, .24, .14))
+            m.face([(x0 - 2.1, y0, -.006), (x0 + 2.1, y0, -.006), (x1 + 2.1, y1, -.006), (x1 - 2.1, y1, -.006)], bed_m)
         self.put(m, bevel=0)
 
-        beam, plaster = (.24, .13, .07), (.86, .78, .60)
+        beam = (.28, .15, .08, 0., .78, 'wood')
+        plaster = (.84, .75, .58, 0., .86, 'plaster')
+        stone_m = (.48, .45, .41, 0., .88, 'rock')
+        iron_m = (.16, .16, .19, 0., .38, ('metal', False))
+        wood_m = (.50, .30, .15, 0., .78, 'wood')
 
-        def cottage(x, y, turn, roof, w=2.4, d=2.1, h=2.5, lit=.2):
+        def cottage(x, y, turn, roof, w=2.4, d=2.1, h=2.5, lit=.2, sign_col=None):
             m = Mesh('Cottage')
-            m.span((-w, -d, 0), (w, d, .45), (.42, .40, .38, 0., .86, 'rock')), m.span((-w + .06, -d + .06, .45), (w - .06, d - .06, h), (*plaster, 0., .86, 'plaster'))
+            roof_m = (*roof, 0., .80, 'brick')
+            shutter_m = (*_grow(roof, .88), 0., .74, 'wood')
+            m.span((-w, -d, 0), (w, d, .45), stone_m), m.span((-w + .06, -d + .06, .45), (w - .06, d - .06, h), plaster)
             peak = h + w * .95
             m.prism([(-w + .06, h), (w - .06, h), (0, peak - .2)], -d + .06, d - .06, plaster)
             for s in (-1, 1):
-                for k, z0 in ((0, 0), (1, .05)):
-                    a, b = (s * (w + .45), h - .42), (0., peak)
-                    off = .2
-                    m.poly([(a[0], yy, a[1] + e) for yy in (-d - .4, d + .4) for e in (0, off)] + [(b[0], yy, b[1] + e) for yy in (-d - .4, d + .4) for e in (0, off)],
-                           [(0, 1, 5, 4), (2, 6, 7, 3), (1, 3, 7, 5), (0, 4, 6, 2), (0, 2, 3, 1)], roof) if not k else None
-                m.span((s * w - .1, -d - .02, .4), (s * w + .1 if s < 0 else s * w + .1, -d + .16, h), beam)
+                a, b, off = (s * (w + .48), h - .44), (0., peak), .22
+                m.poly([(a[0], yy, a[1] + e) for yy in (-d - .42, d + .42) for e in (0, off)] + [(b[0], yy, b[1] + e) for yy in (-d - .42, d + .42) for e in (0, off)],
+                       [(0, 1, 5, 4), (2, 6, 7, 3), (1, 3, 7, 5), (0, 4, 6, 2), (0, 2, 3, 1)], roof_m)
+                m.span((s * w - .1, -d - .02, .4), (s * w + .1, -d + .16, h), beam)
             m.span((-w, -d - .02, h - .16), (w, -d + .12, h + .04), beam), m.span((-.08, -d - .0, h), (.08, -d + .1, peak - .25), beam)
             for s in (-1, 1):
                 m.poly([(s * .1, -d - .01, h + .1), (s * .28, -d - .01, h + .1), (s * (w * .62), -d - .01, h + w * .33), (s * (w * .62 - .16), -d - .01, h + w * .36)], [(0, 1, 2, 3), (3, 2, 1, 0)], beam)
-            m.span((-.5, -d - .08, 0), (.5, -d + .1, 1.95), (.46, .22, .10)), m.span((-.6, -d - .05, 1.95), (.6, -d + .1, 2.1), beam), m.span((.28, -d - .13, .95), (.38, -d - .07, 1.05), (.9, .7, .2))
+            # Stone doorstep, wooden door, porch lintel and brass knob.
+            m.span((-.68, -d - .42, 0), (.68, -d, .12), stone_m)
+            m.span((-.5, -d - .08, .12), (.5, -d + .1, 1.98), (.42, .20, .09, 0., .76, 'wood'))
+            m.span((-.64, -d - .08, 1.98), (.64, -d + .1, 2.14), beam)
+            m.span((.28, -d - .13, .98), (.38, -d - .07, 1.08), (.88, .68, .20, 0., .30, ('metal', False)))
             glow = (1., .66, .22, .25 + 2.2 * self.look['windows'], .3)
             for s in (-1, 1):
                 x0 = s * w * .6
                 m.span((x0 - .42, -d - .04, .95), (x0 + .42, -d + .08, 1.85), beam), m.span((x0 - .34, -d - .07, 1.03), (x0 + .34, -d, 1.77), glow)
-                m.span((x0 - .03, -d - .09, 1.03), (x0 + .03, -d, 1.77), beam), m.span((x0 - .46, -d - .24, .78), (x0 + .46, -d, .95), (.40, .20, .10))
+                m.span((x0 - .03, -d - .09, 1.03), (x0 + .03, -d, 1.77), beam), m.span((x0 - .46, -d - .24, .78), (x0 + .46, -d, .95), wood_m)
+                # Wooden shutters flanking each window.
+                for side in (-1, 1):
+                    m.span((x0 + side * .54 - .13, -d - .06, .95), (x0 + side * .54 + .13, -d + .02, 1.85), shutter_m)
                 for k in range(5):
-                    m.blob((x0 - .34 + k * .17, -d - .13, 1.0), .09, ((.92, .18, .22), (.98, .76, .18), (.9, .4, .7))[k % 3], k, .2, 8)
-            m.span((w * .45, .2, h), (w * .45 + .5, .7, peak + .35), (.44, .40, .38))
+                    m.blob((x0 - .34 + k * .17, -d - .13, 1.0), .09, ((.88, .18, .20), (.92, .72, .16), (.84, .38, .64))[k % 3], k, .2, 8)
+            if sign_col:
+                # Wrought-iron bracket and hanging village shop sign.
+                m.span((w - .15, -d - .72, 2.18), (w - .08, -d, 2.24), iron_m)
+                m.span((w - .14, -d - .66, 1.62), (w - .09, -d - .12, 2.14), (*sign_col, 0., .76, 'wood'))
+            m.span((w * .45, .2, h), (w * .45 + .54, .74, peak + .40), (.46, .26, .20, 0., .88, 'brick'))
+            m.span((w * .45 - .06, .14, peak + .38), (w * .45 + .60, .80, peak + .50), stone_m)
             self.put(m, (x, y, 0), turn)
-        cottage(-6.2, 6.4, .62, (.62, .16, .10)), cottage(6.2, 7., -.62, (.16, .30, .50)), cottage(-3.3, 14.5, .25, (.20, .42, .26)), cottage(3.9, 15.5, -.2, (.62, .30, .08))
-        cottage(-9.5, .2, 1.25, (.50, .26, .10)), cottage(9.6, .6, -1.25, (.56, .14, .16)), cottage(-11, 15, .6, (.16, .30, .50))
-        # Quest board.
+        cottage(-6.2, 6.4, .62, (.60, .16, .10), sign_col=(.84, .58, .16)), cottage(6.2, 7., -.62, (.16, .30, .48), sign_col=(.22, .48, .64))
+        cottage(-3.3, 14.5, .25, (.20, .40, .24)), cottage(3.9, 15.5, -.2, (.58, .28, .08))
+        cottage(-9.5, .2, 1.25, (.48, .24, .10)), cottage(9.6, .6, -1.25, (.54, .14, .16)), cottage(-11, 15, .6, (.16, .30, .48))
+        # Quest board with textured timber and shingled roof.
         m = Mesh('Quest board')
         for x in (-.95, .95):
             m.span((x - .07, -.07, 0), (x + .07, .07, 2.15), beam)
-        m.span((-.9, -.05, .8), (.9, .05, 1.9), (.48, .30, .15)), m.prism([(-1.2, 2.05), (1.2, 2.05), (.0, 2.55)], -.25, .25, (.62, .16, .10))
-        for x, z, c in ((-.6, 1.55, (.93, .87, .70)), (-.12, 1.35, (.95, .90, .76)), (.35, 1.6, (.90, .82, .62)), (.62, 1.15, (.93, .87, .70)), (-.55, 1.02, (.95, .90, .76))):
+        m.span((-.9, -.05, .8), (.9, .05, 1.9), wood_m), m.prism([(-1.2, 2.05), (1.2, 2.05), (.0, 2.55)], -.25, .25, (.60, .16, .10, 0., .82, 'brick'))
+        for x, z, c in ((-.6, 1.55, (.90, .84, .68)), (-.12, 1.35, (.92, .86, .72)), (.35, 1.6, (.88, .80, .60)), (.62, 1.15, (.90, .84, .68)), (-.55, 1.02, (.92, .86, .72))):
             m.span((x - .17, -.075, z - .2), (x + .17, -.05, z + .2), c), m.blob((x, -.08, z + .16), .025, (.8, .1, .1), 0, 0, 8)
             for k in range(3):
                 m.span((x - .11, -.08, z + .05 - k * .08), (x + .08, -.074, z + .075 - k * .08), (.25, .2, .15))
         self.put(m, (-2.5, 3.6, 0), .2)
-        # Well, barrels, fences and a stall of potions.
+        # Well, market stall, street lanterns, hay bales, barrels and fences (all clear of [-3..3, -3..3]).
         m = Mesh('Village things')
-        m.tube((2.9, 4.4, 0), (2.9, 4.4, .75), .72, .72, (.50, .48, .46), 16), m.tube((2.9, 4.4, .74), (2.9, 4.4, .76), .56, .56, (.03, .08, .14), 16)
+        m.tube((2.9, 4.4, 0), (2.9, 4.4, .75), .72, .72, stone_m, 16), m.tube((2.9, 4.4, .74), (2.9, 4.4, .76), .56, .56, (.03, .08, .14), 16)
+        m.tube((2.9, 4.4, .70), (2.9, 4.4, .79), .76, .76, (.52, .48, .44, 0., .84, 'stone'), 16)
         for s in (-1, 1):
             m.span((2.9 + s * .62 - .06, 4.34, .7), (2.9 + s * .62 + .06, 4.46, 1.9), beam)
-        m.prism([(2.9 - 1., 1.8), (2.9 + 1., 1.8), (2.9, 2.5)], 3.8, 5., (.46, .20, .10))
+        m.tube((2.32, 4.4, 1.38), (3.48, 4.4, 1.38), .05, .05, wood_m, 8)
+        m.prism([(2.9 - 1., 1.8), (2.9 + 1., 1.8), (2.9, 2.5)], 3.8, 5., (.46, .20, .10, 0., .82, 'brick'))
+        # Market stall with striped cloth awning and colourful crates/bottles on the right.
+        sx, sy = 5.1, 4.5
+        m.span((sx - 1.0, sy - .45, 0), (sx + 1.0, sy + .45, .86), wood_m)
+        for dx in (-.92, .92):
+            for dy in (-.38, .38):
+                m.span((sx + dx - .05, sy + dy - .05, .86), (sx + dx + .05, sy + dy + .05, 2.25), beam)
+        for k in range(5):
+            ax = sx - 1.0 + k * .40
+            m.poly([(ax, sy - .65, 2.02), (ax + .40, sy - .65, 2.02), (ax + .40, sy + .55, 2.38), (ax, sy + .55, 2.38)],
+                   [(0, 1, 2, 3), (3, 2, 1, 0)], (.76, .14, .12, 0., .86, ('cloth', False)) if k % 2 == 0 else (.92, .88, .78, 0., .86, ('cloth', False)))
+        for cx, col in ((sx - .55, (.82, .22, .14)), (sx, (.20, .62, .24)), (sx + .55, (.88, .66, .14))):
+            m.span((cx - .22, sy - .24, .86), (cx + .22, sy + .24, 1.12), beam)
+            m.blob((cx, sy, 1.18), (.16, .16, .12), col, cx, .15, 8)
+        # Street lantern posts along the winding path.
+        for lx, ly in ((-3.8, 1.6), (3.8, 1.2), (-3.9, 9.2), (3.9, 9.6)):
+            m.span((lx - .06, ly - .06, 0), (lx + .06, ly + .06, 2.65), beam)
+            m.span((lx - .04, ly - .04, 2.55), (lx + (.42 if lx < 0 else -.42), ly + .04, 2.63), beam)
+            bx = lx + (.36 if lx < 0 else -.36)
+            m.span((bx - .10, ly - .10, 2.25), (bx + .10, ly + .10, 2.52), (1., .78, .36, .85, .3))
+            m.span((bx - .14, ly - .14, 2.50), (bx + .14, ly + .14, 2.58), iron_m)
+        # Hay bales beside the fence and barrels with iron hoops.
+        for hx, hy in ((-6.3, 1.8), (-6.8, 2.5), (6.5, 1.6)):
+            m.span((hx - .42, hy - .32, 0), (hx + .42, hy + .32, .52), (.74, .60, .24, 0., .92, 'cloth'))
         for x, y in ((-4.2, 3.4), (-4.75, 3.8), (4.6, 3.3), (-5.2, -1.4), (5., -1.1)):
-            m.tube((x, y, 0), (x, y, .42), .26, .32, (.40, .22, .11), 14), m.tube((x, y, .42), (x, y, .84), .32, .26, (.40, .22, .11), 14)
+            m.tube((x, y, 0), (x, y, .42), .26, .32, wood_m, 14), m.tube((x, y, .42), (x, y, .84), .32, .26, wood_m, 14)
             for z in (.16, .64):
-                m.tube((x, y, z), (x, y, z + .05), .325, .325, (.20, .20, .22), 14)
+                m.tube((x, y, z), (x, y, z + .05), .325, .325, iron_m, 14)
         for s in (-1, 1):
             for k in range(9):
                 y = -7 + k * 1.1
-                m.span((s * 5.6 - .05, y - .05, 0), (s * 5.6 + .05, y + .05, .85), (.52, .34, .18))
+                m.span((s * 5.6 - .05, y - .05, 0), (s * 5.6 + .05, y + .05, .85), wood_m)
             for z in (.35, .65):
-                m.span((s * 5.6 - .03, -7, z), (s * 5.6 + .03, 1.8, z + .09), (.56, .38, .21))
+                m.span((s * 5.6 - .03, -7, z), (s * 5.6 + .03, 1.8, z + .09), wood_m)
         self.put(m)
         m = Mesh('Village trees')
         for x, y, h in ((-7.5, 3.2, 4.6), (7.6, 3.6, 4.2), (-.6, 20, 6), (8.3, 12.5, 5.5), (-7.4, 11, 5.5), (-7.8, -3.4, 5.), (8.2, -3.6, 5.), (1.3, 27, 6.5), (-15, 9, 6), (15, 8, 6)):
-            self._tree(m, x, y, h, (.16, .44, .12))
+            self._tree(m, x, y, h, (.15, .40, .11))
         self.put(m, bevel=0)
         # Windmill on the right, castle on the hill.
         m = Mesh('Mill')
-        m.tube((0, 0, 0), (0, 0, 6.2), 2., 1.35, (.84, .76, .60), 12), m.tube((0, 0, 6.2), (0, 0, 7.9), 1.6, .05, (.56, .16, .10), 12), m.span((-.5, -2.05, 0), (.5, -1.6, 1.9), beam)
+        m.tube((0, 0, 0), (0, 0, 1.4), 2.08, 1.92, stone_m, 12)
+        m.tube((0, 0, 1.4), (0, 0, 6.2), 1.90, 1.35, plaster, 12), m.tube((0, 0, 6.2), (0, 0, 7.9), 1.6, .05, (.54, .16, .10, 0., .82, 'brick'), 12), m.span((-.5, -2.05, 0), (.5, -1.6, 1.9), beam)
         self.put(m, (8.5, 21, 0))
         m = Mesh('Sails')
+        sail_m = (.88, .84, .74, 0., .86, ('cloth', False))
         for k in range(4):
             a = pi / 2 * k
             u, v = (cos(a), sin(a)), (-sin(a), cos(a))
-            for w0, w1, l0, l1, c, y in ((-.06, .06, 0, 3.6, beam, 0.), (.06, .8, .7, 3.5, (.92, .88, .78), .03)):
+            for w0, w1, l0, l1, c, y in ((-.06, .06, 0, 3.6, beam, 0.), (.06, .8, .7, 3.5, sail_m, .03)):
                 p = [(u[0] * l + v[0] * w, y, u[1] * l + v[1] * w) for l, w in ((l0, w0), (l1, w0), (l1, w1), (l0, w1))]
                 m.poly(p + [(a_, b_ - .05, c_) for a_, b_, c_ in p], [(0, 1, 2, 3), (7, 6, 5, 4)], c)
         sails = self.put(m, (8.5, 19.15, 6.), bevel=0)
         self.live.append(lambda t: setattr(sails.rotation_euler, 'y', t * .55))
         m = Mesh('Castle')
-        stone = (.62, .62, .70)
+        cstone = (.56, .56, .64, 0., .86, ('stone', False, .12))
         for x, w, h in ((-9, 3, 17), (-3.5, 4, 24), (3, 3.4, 20), (8.5, 3, 15)):
-            m.span((x - w / 2, 0, 0), (x + w / 2, w, h), stone), m.span((x - w / 2 - .5, -.5, h), (x + w / 2 + .5, w + .5, h + 1.2), _grow(stone, .85))
-            m.poly([(x - w / 2 - .6, -.6, h + 1.2), (x + w / 2 + .6, -.6, h + 1.2), (x + w / 2 + .6, w + .6, h + 1.2), (x - w / 2 - .6, w + .6, h + 1.2), (x, w / 2, h + 7)], [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)], (.26, .30, .62))
-        m.span((-10, .5, 0), (9.5, 3, 10), stone)
+            m.span((x - w / 2, 0, 0), (x + w / 2, w, h), cstone), m.span((x - w / 2 - .5, -.5, h), (x + w / 2 + .5, w + .5, h + 1.2), _grow((.56, .56, .64), .85))
+            m.poly([(x - w / 2 - .6, -.6, h + 1.2), (x + w / 2 + .6, -.6, h + 1.2), (x + w / 2 + .6, w + .6, h + 1.2), (x - w / 2 - .6, w + .6, h + 1.2), (x, w / 2, h + 7)], [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)], (.24, .28, .58))
+        m.span((-10, .5, 0), (9.5, 3, 10), cstone)
         self.put(m, (-24, 92, 10), .2, shadow=False)
-        self._hills([(.20, .44, .14), (.26, .50, .17)], 48, 105, 15, 15)
-        self._peaks((.34, .40, .56), (.92, .95, 1.), 260, 10, 78)
+        self._hills([(.18, .40, .13), (.23, .46, .15)], 48, 105, 15, 15)
+        self._peaks((.32, .38, .52), (.88, .92, .98), 260, 10, 78)
 
     def _dungeon(self):
         stone, dark, rune = (.20, .19, .26), (.125, .12, .175), (.16, .75, 1., 2.6)

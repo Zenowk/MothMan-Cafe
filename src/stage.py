@@ -1149,7 +1149,7 @@ class Film:
         self.b = Builder(scene)
         self.rig = light_kit.Rig(scene, data['mood'])
         self._place(data['place'])
-        light_kit.grade(scene, .35 if self.inside else .6)
+        light_kit.grade(scene, .35 if self.inside else .48)
         self.props = {p['name']: prop(self.b, p) for p in data.get('props') or []}
         used = [n for line in data['lines'] for n in (*(line.get('take') or {}).values(), *(line.get('put') or {}), *(slapstick.spec(h).get('by') for h in (line.get('hit') or {}).values()))]
         for p in data.get('props') or []:
