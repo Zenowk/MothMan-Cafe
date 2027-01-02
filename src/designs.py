@@ -53,7 +53,7 @@ still blocky, and covered in sculpted hair, clothes, armour, straps, buttons, tr
       or {"style": "sculpted", "eyes": 2, "mouth": "plain", "wide": 1.25, "at": [0,0,0], "trim": tusks colour,
           "eye": {"shape": "round", "size": 1.2, "white": [..], "iris": [..], "pupil": "round"}}
                                         real eyes for aliens, monsters and cartoons, on every base. eyes 1-8, mouth plain, fangs, tusks, beak or none. "wide" and "tall" in studs
-                                        "row": true lines three eyes up. "brow" a colour, "brow_size" 1.3 thicker. Inside "eye", "lid" 0 to 0.9 is a heavy upper lid
+                                        "row": true lines three eyes up. "round": false flattens a face on a blocky head. "brow" a colour, "brow_size" 1.3 thicker (or one per eye, null skips). Inside "eye", "lid" 0 to 0.9 is a heavy upper lid; "size" and "lid" also take one value per eye (null skips)
                                         shape round, almond, tall or narrow, pupil round, slit, big or none, "glow": true for shining eyes
  "voice": "NPC_Male", "pitch": 2,
  "maps": true, "relief": false,         optional PBR map sets (on by default) and parallax relief (off by default, large flat faces only)
@@ -482,8 +482,11 @@ def _seen(d, base, key, hide):
     table = lambda v: v if isinstance(v, dict) else {}
     face, body = table(d.get('face')), table(d.get('body'))
     real = base != 'person' or face.get('style', 'sculpted' if 'head' in hide else 'drawn') == 'sculpted'
-    lids = real and table(face.get('eye')).get('lid') is not None
-    flesh = lids or real and face.get('eyes', 2) != 1 and not face.get('brow')      # lids and plain brows take the colour of the skin
+    lid = table(face.get('eye')).get('lid')
+    lids = real and (any(v is not None for v in lid) if isinstance(lid, (list, tuple)) else lid is not None)
+    bs = face.get('brow_size')
+    has_brow = face.get('eyes', 2) != 1 and (any(v is not None for v in bs) if isinstance(bs, (list, tuple)) else True)
+    flesh = lids or real and has_brow and not face.get('brow')      # lids and plain brows take the colour of the skin
     bare = lambda part: part in left and not table(body.get(part)).get('color')      # a part without its own colour borrows one
     if base != 'person':
         if key != 'torso':
@@ -508,7 +511,7 @@ def _check_face(face, base, hide, want, known, colour):
     if style == 'drawn' and not want(painted, 'face: the drawn face ' + ('is painted on the plain head, and `hide` removes that. Show the head or use "style": "sculpted"' if person else f'only fits a person. Use "style": "sculpted" on a {base}')):
         return
     want('glow' not in face or isinstance(face['glow'], bool) or _number(face['glow'], 0, 100), 'face.glow is true or a number from 0 to 100')
-    drawn, real = ('style', 'ink', 'white', 'glow', 'note'), ('style', 'eyes', 'mouth', 'wide', 'tall', 'at', 'trim', 'eye', 'brow', 'brow_size', 'row', 'glow', 'note', *(('round',) if person else ()))
+    drawn, real = ('style', 'ink', 'white', 'glow', 'note'), ('style', 'eyes', 'mouth', 'wide', 'tall', 'at', 'trim', 'eye', 'brow', 'brow_size', 'row', 'glow', 'note', 'round')
     if style == 'drawn':
         for key in face:
             want(key in drawn or key not in real, f'face.{key} only works on a sculpted face. Add "style": "sculpted" or remove it')
@@ -524,8 +527,12 @@ def _check_face(face, base, hide, want, known, colour):
     eyes = face.get('eyes', 2)
     want(isinstance(eyes, int) and _number(eyes, 1, 8), 'face.eyes is a whole number from 1 to 8')
     want('at' not in face or _numbers(face['at'], 3), 'face.at is 3 numbers')
-    for key in ('wide', 'tall', 'brow_size'):
+    want('round' not in face or isinstance(face['round'], bool), 'face.round is true or false')
+    for key in ('wide', 'tall'):
         want(key not in face or _number(face[key], .1, 20), f'face.{key} is a number from 0.1 to 20')
+    bs = face.get('brow_size')
+    bs_ok = bs is None or _number(bs, .1, 20) or (isinstance(eyes, int) and isinstance(bs, (list, tuple)) and len(bs) == eyes and all(v is None or _number(v, .1, 20) for v in bs))
+    want(bs_ok, 'face.brow_size is a number from 0.1 to 20, or one per eye (null skips a brow)')
     for key in ('trim', 'brow'):
         if key in face:
             colour(face[key], f'face.{key}')
@@ -539,8 +546,11 @@ def _check_face(face, base, hide, want, known, colour):
         want(key not in eye, f'face.eye.{key}: move {key} out of eye, into face')
     known({k: 0 for k in eye if k not in ('brow', 'brow_size')}, ('shape', 'size', 'white', 'iris', 'pupil', 'lid'), 'face.eye')
     want(_one(eye.get('shape', 'round'), ('round', 'almond', 'tall', 'narrow')) and _one(eye.get('pupil', 'round'), ('round', 'slit', 'big', 'none')), 'face.eye: shape is round, almond, tall or narrow, pupil is round, slit, big or none')
-    want(_number(eye.get('size', 1), .1, 10), 'face.eye.size is a number from 0.1 to 10')
-    want(eye.get('lid') is None or _number(eye['lid'], 0, .9), 'face.eye.lid is 0 to 0.9')
+    size_ok = _number(eye.get('size', 1), .1, 10) or (isinstance(eyes, int) and _numbers(eye.get('size'), eyes, .1, 10))
+    want(size_ok, 'face.eye.size is a number from 0.1 to 10, or one per eye')
+    lid = eye.get('lid')
+    lid_ok = lid is None or _number(lid, 0, .9) or (isinstance(eyes, int) and isinstance(lid, (list, tuple)) and len(lid) == eyes and all(v is None or _number(v, 0, .9) for v in lid))
+    want(lid_ok, 'face.eye.lid is 0 to 0.9, or one per eye (null skips a lid)')
     for key in ('white', 'iris'):
         if key in eye:
             colour(eye[key], f'face.eye.{key}')
@@ -732,6 +742,11 @@ def sheet(names, width=420):
     return made
 
 
+def _face_frame(body, base_scale):
+    """Height in metres for the sheet's face close-up so wide heads (floater, blob, beast) stay in frame."""
+    return max(.5, base_scale * max(.95, min(3.2, BUILT.get(body, {}).get('head', 1.4) * .68)))
+
+
 def _inside(width, *homes):
     """Blender side of `sheet`."""
     from math import cos, radians, sin
@@ -755,7 +770,7 @@ def _inside(width, *homes):
         mates = max(whole, 2.2, (right - left) * 4 / 3)
         head = Vector(p.head(1.))
         views = {'front': (.9, ((left + right) / 2, y, mates * .46), mates, 0, 3), 'side': (1., (x, y, whole * .45), whole, 42, 6), 'back': (1.1, (x, y, whole * .45), whole, 200, 10),
-                 'face': (4.9, (head.x, head.y, head.z), max(.5, p.base * (1.15 if p.spec['body'] != 'person' else .95)), -14, 2), 'power': (3., (x, y, whole * .45), whole * 1.05, -24, -4), 'shape': (.9, (x, y, whole * .47), whole, 0, 2)}
+                 'face': (4.9, (head.x, head.y, head.z), _face_frame(p.spec['body'], p.base), -14, 2), 'power': (3., (x, y, whole * .45), whole * 1.05, -24, -4), 'shape': (.9, (x, y, whole * .47), whole, 0, 2)}
         for key, (t, focus, high, turn, rise) in views.items():
             film.frame(t)
             cam, far = scene.camera, high * LENS / SENSOR

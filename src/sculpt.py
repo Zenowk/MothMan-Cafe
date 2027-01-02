@@ -49,9 +49,9 @@ SURFACES = {
     'skin': (.48, 0, 'noise', 7, .10, .10, {'Subsurface Weight': .08}), 'plastic': (.34, 0, None, 1, 0, .04, {'Coat Weight': .25}),
     'cloth': (.88, 0, 'weave', 10, .35, .16, {'Sheen Weight': .30}), 'leather': (.44, 0, 'cells', 24, .14, .12, {'Coat Weight': .18}),
     'metal': (.26, .88, 'brushed', 6, .10, .22, {}), 'gold': (.24, .9, 'noise', 9, .06, .14, {}), 'rust': (.72, .45, 'noise', 5, .5, .55, {}),
-    'scales': (.42, 0, 'scales', 7, .85, .30, {'Coat Weight': .3}), 'fur': (.92, 0, 'fur', 14, .55, .16, {'Sheen Weight': .5}),
+    'scales': (.42, 0, 'scales', 7, .85, .30, {'Coat Weight': .3}), 'fur': (.90, 0, 'fur', 16, .18, .09, {'Sheen Weight': .5}),
     'hair': (.64, 0, 'fur', 7, .5, .34, {'Coat Weight': .04}), 'bone': (.56, 0, 'noise', 6, .3, .22, {}), 'stone': (.88, 0, 'rock', 3.4, .9, .34, {}),
-    'wood': (.70, 0, 'wood', 2.6, .5, .40, {}), 'rubber': (.66, 0, None, 1, 0, .05, {}), 'slime': (.10, 0, 'noise', 2, .15, .18, {'Coat Weight': .9, 'Subsurface Weight': .3}),
+    'wood': (.70, 0, 'wood', 2.6, .5, .40, {}), 'rubber': (.66, 0, None, 1, 0, .05, {}), 'slime': (.10, 0, 'noise', 2, .10, .05, {'Coat Weight': .9, 'Subsurface Weight': .3}),
     'crystal': (.08, 0, 'rock', 1.6, .3, .45, {'Coat Weight': .8}), 'glass': (.05, 0, None, 1, 0, .03, {'Coat Weight': 1.}),
     'lava': (.80, 0, 'lava', 2.4, .8, .3, {}), 'glow': (.5, 0, None, 1, 0, 0, {}), 'plaster': (.88, 0, 'noise', 5, .16, .10, {}), 'tile': (.38, 0, 'tile', .9, .5, .10, {}),
     'brick': (.88, 0, 'rock', 3.2, .75, .28, {}), 'concrete': (.84, 0, 'noise', 4.5, .25, .14, {}), 'asphalt': (.82, 0, 'noise', 8., .35, .14, {}), 'rock': (.86, 0, 'rock', 3.0, .85, .30, {}),
@@ -498,7 +498,7 @@ def surface(kind, rgb, second=None, pattern=None, size=1., glow=0., real=None, m
     if not found or not normal_linked:
         tone = noise(1.7 if grain != 'rock' else 2.4)
         bump = {None: None, 'noise': lambda: noise(scale), 'brushed': lambda: noise(scale, (.35, .35, 6.)), 'cells': lambda: cells(scale), 'rock': lambda: cells(scale),
-                'scales': lambda: maths('SUBTRACT', 1., cells(scale)), 'fur': lambda: noise(scale, (2.2, 2.2, .30), 5.), 'wood': lambda: wave(scale, 'X', 5.),
+                'scales': lambda: maths('SUBTRACT', 1., cells(scale)), 'fur': lambda: noise(scale, (1.6, 1.6, .65), 4.), 'wood': lambda: wave(scale, 'X', 5.),
                 'weave': lambda: maths('MULTIPLY', wave(scale, 'X'), wave(scale, 'Z')), 'lava': lambda: cells(scale, 'DISTANCE_TO_EDGE'), 'tile': tiles}[grain]
         bump = bump() if bump else None
         if not found:
@@ -719,6 +719,7 @@ def mesh(s, mirrored=False, extra=None):
             bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], plane_co=(-reach + 2 * reach * i / n, 0, 0), plane_no=(1, 0, 0))
     worn = bm.verts.layers.float.new('Edge')
     if bevel:
+        bm.normal_update()
         sharp = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0.) > radians(32)]
         if sharp:
             made = bmesh.ops.bevel(bm, geom=sharp, offset=bevel, segments=3, profile=.6, affect='EDGES', clamp_overlap=True)
@@ -816,12 +817,12 @@ def picture(file, kind='cloth', glow=0., maps=None, relief=False):
     nt, (rough, metal, *_, more) = m.node_tree, SURFACES[kind]
     b, tex, gamma, level = nt.nodes['Principled BSDF'], nt.nodes.new('ShaderNodeTexImage'), nt.nodes.new('ShaderNodeGamma'), nt.nodes.new('ShaderNodeMix')
     tex.image, tex.extension = bpy.data.images.load(str(file), check_existing=True), 'EXTEND'
-    uv = None
-    if found:
-        uv = nt.nodes.new('ShaderNodeTexCoord').outputs['UV']
-        if use_relief:
-            uv = _uv_pom(nt, uv, found['height'], MAP_STYLE.get(kind, (.5, .6, .03))[2])
-        nt.links.new(uv, tex.inputs['Vector'])
+    uv_node = nt.nodes.new('ShaderNodeUVMap')
+    uv_node.uv_map = 'UVMap'
+    uv = uv_node.outputs['UV']
+    if found and use_relief:
+        uv = _uv_pom(nt, uv, found['height'], MAP_STYLE.get(kind, (.5, .6, .03))[2])
+    nt.links.new(uv, tex.inputs['Vector'])
     gamma.inputs[1].default_value = 1.7 / 2.2      # the same paint as `_deep`, so art and plain parts match
     level.data_type, level.inputs[0].default_value, level.inputs[6].default_value = 'RGBA', PAINT, (0, 0, 0, 1)
     nt.links.new(tex.outputs[0], gamma.inputs[0]), nt.links.new(gamma.outputs[0], level.inputs[7]), nt.links.new(level.outputs[2], b.inputs['Base Color'])

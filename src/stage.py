@@ -272,6 +272,9 @@ def weld(objects):
         gone |= {ob.name for ob in group[1:]}
         with bpy.context.temp_override(active_object=group[0], object=group[0], selected_objects=group, selected_editable_objects=group):
             bpy.ops.object.join()
+        uvs = getattr(group[0].data, 'uv_layers', None)
+        if uvs and not any(l.active_render for l in uvs):
+            uvs[0].active = uvs[0].active_render = True
     return gone
 
 

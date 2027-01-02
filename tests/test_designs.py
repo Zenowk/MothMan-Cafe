@@ -1188,6 +1188,134 @@ class PbrSurfaceTests(unittest.TestCase):
             self.assertIn('ShaderNodeTexImage', types)
             self.assertNotIn('ShaderNodeGroup', types)
 
+    def test_picture_uses_uvmap_node_and_weld_activates_uv_layers(self):
+        with TemporaryDirectory() as tmp:
+            front = Path(tmp) / 'torso-front.png'
+            Image.new('RGB', (16, 16), (40, 50, 90)).save(front)
+            bpy = fake_bpy()
+            with mock.patch.dict('sys.modules', bpy=bpy):
+                m = sculpt.picture(front, 'cloth')
+            uv_nodes = [n for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeUVMap']
+            self.assertEqual(len(uv_nodes), 1)
+            self.assertEqual(uv_nodes[0].uv_map, 'UVMap')
+            tex = next(n for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeTexImage')
+            self.assertIn((uv_nodes[0].outputs['UV'], tex.inputs['Vector']), m.node_tree.links.items)
+        # stage.weld() must reactivate UVMap when joining a UV-mapped mesh into a non-UV active object.
+        uv = SimpleNamespace(name='UVMap', active=False, active_render=False)
+        torso_mesh = SimpleNamespace(uv_layers=[])
+        pic_mesh = SimpleNamespace(uv_layers=[uv])
+
+        def fake_join():
+            torso_mesh.uv_layers = [uv]      # mirrors Blender 5.x leaving joined UVMap inactive
+
+        def make_ob(name, me):
+            ob = SimpleNamespace(name=name, type='MESH', hide_render=False, children=[], modifiers=[], parent=None,
+                                 parent_type='OBJECT', parent_bone='Torso', visible_shadow=True, material_slots=[], data=me)
+            ob.evaluated_get = lambda deps: ob
+            return ob
+
+        torso, pic = make_ob('Torso', torso_mesh), make_ob('Coat', pic_mesh)
+        fake_ctx = SimpleNamespace(view_layer=SimpleNamespace(update=lambda: None), evaluated_depsgraph_get=lambda: None,
+                                   temp_override=lambda **kw: mock.MagicMock(__enter__=lambda s: None, __exit__=lambda s, *a: None))
+        fake_b = SimpleNamespace(context=fake_ctx, data=SimpleNamespace(meshes=SimpleNamespace(new_from_object=lambda ob: ob.data)),
+                                 ops=SimpleNamespace(object=SimpleNamespace(join=fake_join)))
+        with mock.patch.object(stage, 'bpy', fake_b, create=True):
+            gone = stage.weld([torso, pic])
+        self.assertEqual(gone, {'Coat'})
+        self.assertTrue(uv.active)
+        self.assertTrue(uv.active_render)
+
+    def test_per_eye_size_lid_brow_and_flat_face_round_option(self):
+        for base in ('beast', 'floater', 'person'):
+            d = {'who': 'a test subject', 'base': base, 'hide': ['head'] if base != 'person' else [],
+                 'body': {'torso': {'color': [.4, .8, .7]}},
+                 'face': {'style': 'sculpted', 'eyes': 2, 'round': False, 'brow': [.1, .1, .1], 'brow_size': [.95, None],
+                          'eye': {'size': [.78, 1.5], 'lid': [.54, None]}}}
+            self.assertEqual(designs.check(d), [], base)
+        self.assertIn('one per eye', ' '.join(designs.check({'who': 'x', 'base': 'floater', 'face': {'style': 'sculpted', 'eyes': 2, 'eye': {'size': [1.0]}}})))
+        self.assertIn('one per eye', ' '.join(designs.check({'who': 'x', 'base': 'floater', 'face': {'style': 'sculpted', 'eyes': 2, 'eye': {'lid': [.4, .5, .6]}}})))
+        self.assertIn('one per eye', ' '.join(designs.check({'who': 'x', 'base': 'floater', 'face': {'style': 'sculpted', 'eyes': 2, 'brow_size': [1.0]}})))
+        self.assertIn('true or false', ' '.join(designs.check({'who': 'x', 'base': 'floater', 'face': {'style': 'sculpted', 'round': 'no'}})))
+        # Creatures Face builds per-eye size, skips None lid/brow, scales brow above large eyes, and respects round=False.
+        body = creatures.Body.__new__(creatures.Body)
+        body.b = SimpleNamespace(add=lambda *a, **k: SimpleNamespace(name=a[0], location=Vec((0, 0, 0)), rotation_euler=SimpleNamespace(x=0., y=0., z=0.), scale=(1, 1, 1)))
+        body.spec = {'eyes': 2, 'round': False, 'brow': [.1, .1, .1], 'brow_size': [.95, None], 'eye': {'size': [.8, 1.5], 'lid': [.5, None]}}
+        body.prepare(body.spec, (.4, .8, .7))
+        with mock.patch.dict('sys.modules', bpy=mock.MagicMock()), mock.patch.object(stage, 'material'), \
+                mock.patch.object(creatures.Face, 'ball', return_value=SimpleNamespace(name='B')), \
+                mock.patch.object(creatures.Face, 'box', return_value=SimpleNamespace(name='Box')), \
+                mock.patch.object(creatures.Face, '_mouth'):
+            body.face('head', 1., 0., -.5, 1., round_=True)
+        self.assertEqual(body.round, 0.)                 # round=False overrode floater/blob default round_=True
+        self.assertEqual(len(body.caps), 1)              # second eye lid=None skipped
+        self.assertEqual(len(body.brows), 1)             # second eye brow_size=None skipped
+        # Enlarged eye lifts its brow cleanly above the eyeball.
+        body2 = creatures.Body.__new__(creatures.Body)
+        body2.b = body.b
+        body2.spec = {'eyes': 2, 'brow': [.1, .1, .1], 'eye': {'size': [1.0, 1.6]}}
+        body2.prepare(body2.spec, (.4, .8, .7))
+        with mock.patch.dict('sys.modules', bpy=mock.MagicMock()), mock.patch.object(stage, 'material'), \
+                mock.patch.object(creatures.Face, 'ball', return_value=SimpleNamespace(name='B')), \
+                mock.patch.object(creatures.Face, 'box', return_value=SimpleNamespace(name='Box')), \
+                mock.patch.object(creatures.Face, '_mouth'):
+            body2.face('head', 1., 0., -.5, 1., round_=False)
+        self.assertGreater(body2.brows[1][2], body2.brows[0][2])
+
+    def test_face_frame_scales_for_wide_heads_and_fur_slime_stay_clean(self):
+        self.assertAlmostEqual(designs._face_frame('person', 1.), .952, places=3)
+        self.assertGreater(designs._face_frame('beast', 1.), designs._face_frame('person', 1.))
+        self.assertGreater(designs._face_frame('floater', 1.), 2.2)
+        self.assertLessEqual(sculpt.SURFACES['fur'][4], .25)
+        self.assertLessEqual(sculpt.SURFACES['slime'][5], .08)
+
+    def test_mesh_updates_normals_before_beveling_boxes(self):
+        # _shape builds boxes at z=0 then lifts verts; mesh() must call bm.normal_update() before calc_face_angle.
+        events = []
+
+        class FakeEdge:
+            def __init__(self, updated):
+                self.link_faces = [1, 2]
+                self._updated = updated
+
+            def calc_face_angle(self, default=0.):
+                return np.pi / 2 if self._updated[0] else 0.
+
+        updated = [False]
+
+        class FakeVerts(list):
+            def __init__(self):
+                super().__init__([type('V', (), {'co': Vec((0, 0, z)), '__setitem__': lambda s, k, v: None})() for z in (-1, 1)])
+                self.layers = SimpleNamespace(float=SimpleNamespace(new=lambda n: n), float_vector=SimpleNamespace(new=lambda n: n))
+
+        class FakeBM:
+            def __init__(self):
+                self.verts = FakeVerts()
+                self.edges = [FakeEdge(updated)]
+                self.faces = []
+
+            def normal_update(self):
+                updated[0] = True
+                events.append('normal_update')
+
+            def transform(self, m):
+                pass
+
+            def to_mesh(self, me):
+                pass
+
+            def free(self):
+                pass
+
+        bmesh_mod = ModuleType('bmesh')
+        bmesh_mod.new = FakeBM
+        bmesh_mod.ops = SimpleNamespace(bevel=lambda bm, **k: (events.append(('bevel', len(k['geom']))), {'faces': []})[1])
+        maths, bpy_mod = ModuleType('mathutils'), ModuleType('bpy')
+        maths.Matrix, maths.Vector, maths.Euler = Mat, Vec, Euler
+        bpy_mod.data = SimpleNamespace(meshes=SimpleNamespace(new=lambda n: SimpleNamespace(polygons=[], set_sharp_from_angle=lambda **k: None)))
+        with mock.patch.dict('sys.modules', bmesh=bmesh_mod, mathutils=maths, bpy=bpy_mod), mock.patch.object(sculpt, '_shape', return_value=.1):
+            sculpt.mesh({'kind': 'box', 'size': [2, 2, 2], 'bevel': .2})
+        self.assertEqual(events, ['normal_update', ('bevel', 1)])
+
 
 if __name__ == '__main__':
     unittest.main()

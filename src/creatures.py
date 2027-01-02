@@ -237,7 +237,9 @@ class Face:
             look, deep = self.spec.get('eye') or {}, lambda key, rgb: tuple(c ** 2.1 for c in look.get(key) or rgb)
             shape, side = look.get('shape', 'round'), (u > 0) - (u < 0)
             w, h = {'round': (1., 1.12), 'almond': (1.45, 1.05), 'tall': (.85, 1.5), 'narrow': (1.25, .62)}[shape]
-            k = float(look.get('size', 1.))
+            sizes, lids_ = look.get('size', 1.), look.get('lid')
+            k = float(sizes[i] if isinstance(sizes, (list, tuple)) else sizes)
+            lid_val = lids_[i] if isinstance(lids_, (list, tuple)) else lids_
             lid.rotation_euler.y = radians({'almond': -24, 'narrow': 12}.get(shape, 0) * side)
             white = deep('white', (1., .80, .16) if glow else (.97, .96, .94))
             self.ball((0, 0, 0), (r * w * k, r * .40 * k, r * h * k), white, lid, 2.2 if glow else 0., 26)
@@ -254,17 +256,21 @@ class Face:
                 self.ball((-r * .24 * k, -r * .18, r * .30 * k), (r * .15 * k, r * .06, r * .18 * k), (1., 1., 1.), pupil, 1.2, 12)
             self.pupils.append(pupil)
             self.lids.append(lid)
-            if look.get('lid') is not None:      # a heavy upper lid, the quickest way to bored, smug or tired
+            if lid_val is not None:      # a heavy upper lid, the quickest way to bored, smug or tired
                 cap = self.joint('eye lid', lid)
                 dome = self.ball((0, 0, 0), (r * w * k * 1.13, r * .66 * k, r * h * k * 1.13), self.skin, cap, 0., 26, .02)
                 dome.name = 'Lid'
                 self.ball((0, 0, -r * .03), (r * w * k * 1.17, r * .71 * k, r * .065), (.012, .012, .016), cap, 0., 26)      # the lash line follows the eye
-                self.caps.append((cap, r * h * k, float(look['lid'])))
+                self.caps.append((cap, r * h * k, float(lid_val)))
             if i < (3 if n == 3 else 2) and n > 1 and not (n == 3 and i == 2):      # one giant eye says it all with its lid
-                brow = self.joint('brow', parent, (x, front + back - r * .42, up + r * (1.28 if n > 1 else .98)))
-                b_ = float(self.spec.get('brow_size', 1.))
-                self.box((-r * 1.1 * b_, -r * .22, -r * .17 * b_), (r * 1.1 * b_, r * .22, r * .17 * b_), tuple(c ** 2.1 for c in self.spec['brow']) if self.spec.get('brow') else self.dark, brow, .01)
-                self.brows.append((brow, -1 if u > 0 else 1 if u < 0 else 0, up + r * (1.28 if n > 1 else .98), r))
+                bs = self.spec.get('brow_size', 1.)
+                b_val = bs[i] if isinstance(bs, (list, tuple)) else bs
+                if b_val is not None:
+                    brow_z = up + r * max(1.28, h * k * 1.15)
+                    brow = self.joint('brow', parent, (x, front + back - r * .42, brow_z))
+                    b_ = float(b_val)
+                    self.box((-r * 1.1 * b_, -r * .22, -r * .17 * b_), (r * 1.1 * b_, r * .22, r * .17 * b_), tuple(c ** 2.1 for c in self.spec['brow']) if self.spec.get('brow') else self.dark, brow, .01)
+                    self.brows.append((brow, -1 if u > 0 else 1 if u < 0 else 0, brow_z, r))
         self._mouth(parent, wide * (.54 if n != 1 else .46), z - (.20 if self.round else .26) * tall, front - .012 - lip)
 
     def _mouth(self, parent, wide, z, front):
@@ -381,7 +387,7 @@ class Body(Face):
         """A design may say how wide and tall its face is, in studs. Left out, it fits the body."""
         stud = 1.8 / 5.75
         size = lambda key, fit: self.spec[key] * stud if self.spec.get(key) else fit
-        super().face(parent, size('wide', wide), z, front, size('tall', tall or wide), round_, lip)
+        super().face(parent, size('wide', wide), z, front, size('tall', tall or wide), bool(self.spec.get('round', round_)), lip)
 
     # ---- bodies, all 1.8 tall and facing -Y
     def _limb(self, x, z, thick, upper, fore, parent, hand=None):
